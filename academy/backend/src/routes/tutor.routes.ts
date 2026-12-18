@@ -314,6 +314,27 @@ router.post('/uploads/slide', (req: Request, res: Response) => {
   });
 });
 
+router.patch('/cohorts/:id/outline', async (req: Request, res: Response) => {
+  const cohortId = String(req.params.id);
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(cohortId)) {
+    res.status(403).json({ error: 'Forbidden: cohort not assigned to your tutor account.' });
+    return;
+  }
+  const rawUrl = typeof req.body?.courseOutlineUrl === 'string' ? req.body.courseOutlineUrl : '';
+  const cleanUrl = rawUrl.trim() ? sanitizeHttpUrl(rawUrl) : null;
+  if (rawUrl.trim() && !cleanUrl) {
+    res.status(400).json({ error: 'Invalid course outline URL.' });
+    return;
+  }
+  const updated = await prisma.cohort.update({
+    where: { id: cohortId },
+    data: { courseOutlineUrl: cleanUrl },
+    select: { id: true, name: true, code: true, courseOutlineUrl: true },
+  });
+  res.json({ cohort: updated });
+});
+
 router.post('/assignments', async (req: Request, res: Response) => {
   const parsed = tutorAssignmentSchema.safeParse(req.body);
   if (!parsed.success) {

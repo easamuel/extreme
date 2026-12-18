@@ -77,7 +77,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
     return;
   }
 
-  const [cohort, modules, announcements, submissions, attempts, certificate, billing] = await Promise.all([
+  const [cohort, modules, announcements, submissions, attempts, certificate, billing, completions] = await Promise.all([
     prisma.cohort.findUnique({
       where: { id: cohortId },
       select: {
@@ -87,6 +87,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         track: true,
         startDate: true,
         endDate: true,
+        courseOutlineUrl: true,
         slackOrDiscordUrl: true,
       },
     }),
@@ -147,6 +148,10 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       },
     }),
     getStudentBillingSummary(userId),
+    prisma.moduleCompletion.findMany({
+      where: { userId },
+      select: { moduleId: true },
+    }),
   ]);
 
   const now = new Date();
@@ -167,10 +172,8 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
     approvedSubmissionIds.has(a.id)
   ).length;
 
-  const completedModulesCount = modules.filter((m) => {
-    if (m.assignments.length === 0) return Boolean(m.replayVideoUrl);
-    return m.assignments.every((a) => approvedSubmissionIds.has(a.id));
-  }).length;
+  const completedModuleSet = new Set(completions.map((c) => c.moduleId));
+  const completedModulesCount = modules.filter((m) => completedModuleSet.has(m.id)).length;
 
   const passedAssessmentsCount = attempts.filter((a) => a.passed).length;
   const averageScore =
@@ -183,8 +186,9 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         )
       : null;
 
-  const totalMilestones = Math.max(1, allAssignments.length + 1);
-  const completedMilestones = approvedAssignmentsCount + (passedAssessmentsCount > 0 ? 1 : 0);
+  const totalMilestones = Math.max(1, modules.length + allAssignments.length + (attempts.length > 0 ? 1 : 0));
+  const completedMilestones =
+    completedModulesCount + approvedAssignmentsCount + (passedAssessmentsCount > 0 ? 1 : 0);
   const overallProgressPercent = Math.min(
     100,
     Math.round((completedMilestones / totalMilestones) * 100)
@@ -228,11 +232,66 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         }
       : null,
     modules,
+    completedModuleIds: Array.from(completedModuleSet),
     announcements,
     attempts,
     certificate,
   });
 });
+
+/**
+ * Mark or unmark a lesson/module complete and return updated course progress percentage.
+ */
+router.post(
+  '/student/modules/:moduleId/complete',
+  requireAuth,
+  requireActiveEnrollment,
+  async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const moduleId = String(req.params.moduleId);
+    const markComplete = req.body?.completed !== false;
+
+    const mod = await prisma.module.findUnique({
+      where: { id: moduleId },
+      select: { id: true, cohortId: true, isPublished: true },
+    });
+
+    if (!mod || !mod.isPublished || (req.user!.role !== UserRole.ADMIN && mod.cohortId !== req.user!.cohortId)) {
+      res.status(404).json({ error: 'Module not found for your cohort.' });
+      return;
+    }
+
+    if (markComplete) {
+      await prisma.moduleCompletion.upsert({
+        where: { userId_moduleId: { userId, moduleId } },
+        update: {},
+        create: { userId, moduleId },
+      });
+    } else {
+      await prisma.moduleCompletion.deleteMany({
+        where: { userId, moduleId },
+      });
+    }
+
+    const [totalModules, completions] = await Promise.all([
+      prisma.module.count({ where: { cohortId: mod.cohortId, isPublished: true } }),
+      prisma.moduleCompletion.findMany({
+        where: { userId, module: { cohortId: mod.cohortId, isPublished: true } },
+        select: { moduleId: true },
+      }),
+    ]);
+
+    const completedModuleIds = completions.map((c) => c.moduleId);
+    const lessonProgressPercent =
+      totalModules > 0 ? Math.round((completedModuleIds.length / totalModules) * 100) : 0;
+
+    res.json({
+      completed: markComplete,
+      completedModuleIds,
+      lessonProgressPercent,
+    });
+  }
+);
 
 /**
  * List all assignments for the student's cohort with their own submission details.

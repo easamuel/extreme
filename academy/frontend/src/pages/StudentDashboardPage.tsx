@@ -58,6 +58,7 @@ interface OverviewResponse {
     track: string;
     startDate: string;
     endDate: string;
+    courseOutlineUrl?: string | null;
     slackOrDiscordUrl: string | null;
   };
   progress: {
@@ -91,6 +92,7 @@ interface OverviewResponse {
     zoomJoinUrl: string | null;
   } | null;
   modules: ModuleItem[];
+  completedModuleIds?: string[];
   announcements: AnnouncementItem[];
 }
 
@@ -119,6 +121,7 @@ interface AssignmentRow {
 
 interface AssessmentRow {
   id: string;
+  moduleId?: string | null;
   title: string;
   description: string;
   durationMinutes: number;
@@ -199,7 +202,9 @@ export const StudentDashboardPage: React.FC = () => {
   const [certificate, setCertificate] = useState<StudentCertificate | null>(null);
   const [certMissing, setCertMissing] = useState<string[]>([]);
   const [selectedReplay, setSelectedReplay] = useState<ModuleItem | null>(null);
-  const [courseStageMode, setCourseStageMode] = useState<'pdf' | 'video'>('pdf');
+  const [courseStageMode, setCourseStageMode] = useState<'outline' | 'pdf' | 'video'>('pdf');
+  const [completedModuleIds, setCompletedModuleIds] = useState<string[]>([]);
+  const [markingComplete, setMarkingComplete] = useState(false);
   const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({});
   const pdfContainerRef = useRef<HTMLDivElement | null>(null);
   const [assignmentTypeFilter, setAssignmentTypeFilter] = useState<
@@ -230,6 +235,7 @@ export const StudentDashboardPage: React.FC = () => {
         }>('/certificates/my'),
       ]);
       setOverview(ov);
+      setCompletedModuleIds(ov.completedModuleIds || []);
       setAssignments(asg.assignments);
       setAssessments(exm.assessments);
       setCertificate(cert.certificate);
@@ -287,6 +293,33 @@ export const StudentDashboardPage: React.FC = () => {
       setError(err instanceof ApiError ? err.message : 'Unable to submit assignment.');
     } finally {
       setSubmittingId(null);
+    }
+  };
+
+  const handleToggleModuleComplete = async (moduleId: string) => {
+    const isCurrentlyDone = completedModuleIds.includes(moduleId);
+    setMarkingComplete(true);
+    setError('');
+    try {
+      const res = await apiRequest<{
+        completed: boolean;
+        completedModuleIds: string[];
+        lessonProgressPercent: number;
+      }>(`/student/modules/${moduleId}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ completed: !isCurrentlyDone }),
+      });
+      setCompletedModuleIds(res.completedModuleIds);
+      setFeedbackBanner(
+        res.completed
+          ? `Lesson marked complete! Course reading progress: ${res.lessonProgressPercent}%.`
+          : 'Lesson marked incomplete.'
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to update lesson completion.');
+    } finally {
+      setMarkingComplete(false);
     }
   };
 
@@ -1447,12 +1480,28 @@ export const StudentDashboardPage: React.FC = () => {
               }
             };
 
-            const slideUrl = selectedReplay?.slideResourceUrl || null;
+            const slideUrl =
+              courseStageMode === 'outline'
+                ? overview.cohort.courseOutlineUrl || null
+                : selectedReplay?.slideResourceUrl || null;
             const downloadUrl = slideUrl
               ? slideUrl.startsWith('/api/uploads/slides/')
                 ? `${slideUrl}?download=1`
                 : slideUrl
               : null;
+
+            const isCurrentModuleDone = selectedReplay
+              ? completedModuleIds.includes(selectedReplay.id)
+              : false;
+            const lessonPercent =
+              overview.modules.length > 0
+                ? Math.round((completedModuleIds.length / overview.modules.length) * 100)
+                : 0;
+
+            const nextQuizForModule =
+              assessments.find((ex) => selectedReplay && ex.moduleId === selectedReplay.id) ||
+              assessments.find((ex) => !ex.attempt || ex.attempt.status === 'IN_PROGRESS') ||
+              null;
 
             return (
               <div className="grid lg:grid-cols-[310px_1fr] gap-5 items-start">
@@ -1467,14 +1516,37 @@ export const StudentDashboardPage: React.FC = () => {
                     </h2>
                     <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
                       <div
-                        className="h-full bg-[#00994d]"
-                        style={{ width: `${overview.progress.overallProgressPercent}%` }}
+                        className="h-full bg-[#00994d] transition-all"
+                        style={{ width: `${lessonPercent}%` }}
                       />
                     </div>
-                    <div className="mt-1 text-[11px] font-semibold text-slate-500">
-                      {overview.progress.overallProgressPercent}% complete
+                    <div className="mt-1 flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                      <span>{lessonPercent}% lessons complete</span>
+                      <span>
+                        {completedModuleIds.length}/{overview.modules.length}
+                      </span>
                     </div>
                   </div>
+
+                  {/* Course Outline Item (Top of Syllabus) */}
+                  {overview.cohort.courseOutlineUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setCourseStageMode('outline')}
+                      className={`w-full px-4 py-3 border-b border-slate-200 flex items-center gap-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+                        courseStageMode === 'outline'
+                          ? 'bg-[#0a192f] text-white'
+                          : 'bg-emerald-50/60 text-[#0a192f] hover:bg-emerald-50'
+                      }`}
+                    >
+                      <FileText
+                        className={`w-4 h-4 flex-shrink-0 ${
+                          courseStageMode === 'outline' ? 'text-[#00ff88]' : 'text-[#00994d]'
+                        }`}
+                      />
+                      <span>Course Outline (PDF)</span>
+                    </button>
+                  )}
 
                   <div className="divide-y divide-slate-100 max-h-[72vh] overflow-y-auto">
                     {overview.modules.map((mod) => {
@@ -1482,7 +1554,14 @@ export const StudentDashboardPage: React.FC = () => {
                       const modAssignments = assignments.filter(
                         (a) => a.weekNumber === mod.weekNumber
                       );
-                      const isModSelected = selectedReplay?.id === mod.id;
+                      const modQuizzes = assessments.filter(
+                        (ex) =>
+                          ex.moduleId === mod.id ||
+                          (!ex.moduleId && mod.weekNumber === overview.modules[overview.modules.length - 1]?.weekNumber)
+                      );
+                      const isModSelected =
+                        courseStageMode !== 'outline' && selectedReplay?.id === mod.id;
+                      const isModDone = completedModuleIds.includes(mod.id);
 
                       return (
                         <div key={mod.id}>
@@ -1496,12 +1575,19 @@ export const StudentDashboardPage: React.FC = () => {
                             }
                             className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-50 cursor-pointer"
                           >
-                            <div>
-                              <div className="text-xs font-bold text-[#0a192f]">
-                                Week {mod.weekNumber}
-                              </div>
-                              <div className="text-[11px] text-slate-500 line-clamp-1">
-                                {mod.title}
+                            <div className="flex items-start gap-2 min-w-0">
+                              <CheckCircle2
+                                className={`w-4 h-4 mt-0.5 flex-shrink-0 ${
+                                  isModDone ? 'text-[#00994d]' : 'text-slate-300'
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-[#0a192f]">
+                                  Week {mod.weekNumber}
+                                </div>
+                                <div className="text-[11px] text-slate-500 line-clamp-1">
+                                  {mod.title}
+                                </div>
                               </div>
                             </div>
                             <ChevronDown
@@ -1563,6 +1649,27 @@ export const StudentDashboardPage: React.FC = () => {
                                 </button>
                               )}
 
+                              {/* Post-Class Quiz directly inside the Course Flow */}
+                              {modQuizzes.map((ex) => (
+                                <Link
+                                  key={ex.id}
+                                  to={`/exams/${ex.id}`}
+                                  className="w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs text-slate-700 hover:bg-emerald-50 hover:text-[#0a192f]"
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <ShieldCheck className="w-3.5 h-3.5 text-[#00994d] flex-shrink-0" />
+                                    <span className="truncate font-semibold">{ex.title}</span>
+                                  </span>
+                                  {ex.attempt && ex.attempt.status !== 'IN_PROGRESS' ? (
+                                    <span className="rounded bg-emerald-100 text-emerald-800 px-1.5 py-0.5 text-[10px] font-bold">
+                                      {ex.attempt.scorePercent ?? 0}%
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-bold text-[#00994d]">Quiz</span>
+                                  )}
+                                </Link>
+                              ))}
+
                               {/* Week Assignments / Projects */}
                               {modAssignments.map((asg) => (
                                 <button
@@ -1594,16 +1701,27 @@ export const StudentDashboardPage: React.FC = () => {
                   <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
                     <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-[#00994d]">
-                        {selectedReplay ? `Week ${selectedReplay.weekNumber}` : 'Course Content'}
-                        {courseStageMode === 'pdf' && slideUrl ? ' · Slides & Resources' : ' · Class Lesson'}
+                        {courseStageMode === 'outline'
+                          ? `${overview.cohort.code} · Course Outline`
+                          : selectedReplay
+                            ? `Week ${selectedReplay.weekNumber} · ${
+                                courseStageMode === 'pdf' && slideUrl
+                                  ? 'Slides & Resources'
+                                  : 'Class Lesson'
+                              }`
+                            : 'Course Content'}
                       </div>
                       <h3 className="text-sm sm:text-base font-bold text-[#0a192f]">
-                        {selectedReplay ? selectedReplay.title : 'Select a Module'}
+                        {courseStageMode === 'outline'
+                          ? `${overview.cohort.name} — Course Outline`
+                          : selectedReplay
+                            ? selectedReplay.title
+                            : 'Select a Module'}
                       </h3>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {slideUrl && selectedReplay?.replayVideoUrl && (
+                      {courseStageMode !== 'outline' && slideUrl && selectedReplay?.replayVideoUrl && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1626,7 +1744,7 @@ export const StudentDashboardPage: React.FC = () => {
                           Download
                         </a>
                       )}
-                      {courseStageMode === 'pdf' && slideUrl && (
+                      {(courseStageMode === 'pdf' || courseStageMode === 'outline') && slideUrl && (
                         <button
                           type="button"
                           onClick={handleFullscreenPdf}
@@ -1640,14 +1758,14 @@ export const StudentDashboardPage: React.FC = () => {
                   </div>
 
                   {/* Viewer Body */}
-                  {courseStageMode === 'pdf' && slideUrl ? (
+                  {(courseStageMode === 'pdf' || courseStageMode === 'outline') && slideUrl ? (
                     <div
                       ref={pdfContainerRef}
                       className="bg-[#525659] w-full h-[72vh] min-h-[540px] relative"
                     >
                       <iframe
                         src={`${slideUrl}#toolbar=1&navpanes=0&scrollbar=1`}
-                        title={`${selectedReplay?.title || 'Module'} PDF Viewer`}
+                        title="Course PDF Viewer"
                         className="w-full h-full border-0"
                       />
                     </div>
@@ -1691,13 +1809,46 @@ export const StudentDashboardPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Summary + Bottom Continue Bar */}
-                  {selectedReplay && (
-                    <div className="p-5 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#f8fafc]">
-                      <p className="text-xs text-slate-600 leading-relaxed max-w-xl">
-                        {selectedReplay.summary}
-                      </p>
-                      <div className="flex items-center gap-2 flex-shrink-0">
+                  {/* Bottom Completion & Post-Class Quiz Action Bar */}
+                  {courseStageMode !== 'outline' && selectedReplay && (
+                    <div className="p-5 border-t border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#f8fafc]">
+                      <div className="space-y-1 max-w-md">
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {selectedReplay.summary}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                        <button
+                          type="button"
+                          disabled={markingComplete}
+                          onClick={() => void handleToggleModuleComplete(selectedReplay.id)}
+                          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold border transition-colors cursor-pointer ${
+                            isCurrentModuleDone
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                              : 'border-[#00994d] bg-[#00994d] text-white hover:bg-[#007d3f]'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          {markingComplete
+                            ? 'Updating...'
+                            : isCurrentModuleDone
+                              ? `Completed (${lessonPercent}% Done)`
+                              : `Mark Lesson Complete (${lessonPercent}% Done)`}
+                        </button>
+
+                        {isCurrentModuleDone && nextQuizForModule && (
+                          <Link
+                            to={`/exams/${nextQuizForModule.id}`}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-[#00ff88] hover:bg-[#1e3a5f]"
+                          >
+                            <ShieldCheck className="w-4 h-4" />
+                            {nextQuizForModule.attempt &&
+                            nextQuizForModule.attempt.status !== 'IN_PROGRESS'
+                              ? `Review Quiz (${nextQuizForModule.attempt.scorePercent ?? 0}%)`
+                              : 'Take Post-Class Quiz'}
+                          </Link>
+                        )}
+
                         {prevMod && (
                           <button
                             type="button"
@@ -1706,7 +1857,7 @@ export const StudentDashboardPage: React.FC = () => {
                               setExpandedWeeks((p) => ({ ...p, [prevMod.id]: true }));
                               setCourseStageMode(prevMod.slideResourceUrl ? 'pdf' : 'video');
                             }}
-                            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
                           >
                             Previous
                           </button>
@@ -1719,7 +1870,7 @@ export const StudentDashboardPage: React.FC = () => {
                               setExpandedWeeks((p) => ({ ...p, [nextMod.id]: true }));
                               setCourseStageMode(nextMod.slideResourceUrl ? 'pdf' : 'video');
                             }}
-                            className="rounded-xl bg-[#0a192f] px-5 py-2 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                            className="rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
                           >
                             Continue
                           </button>
@@ -1993,19 +2144,27 @@ export const StudentDashboardPage: React.FC = () => {
 
                     <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
                       {exam.attempt && exam.attempt.status !== 'IN_PROGRESS' ? (
-                        <div className="text-xs">
-                          <span
-                            className={`inline-block rounded px-2 py-0.5 font-bold uppercase ${
-                              exam.attempt.passed
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-red-100 text-red-800'
-                            }`}
+                        <div className="w-full flex items-center justify-between gap-2 text-xs">
+                          <div>
+                            <span
+                              className={`inline-block rounded px-2 py-0.5 font-bold uppercase ${
+                                exam.attempt.passed
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-red-100 text-red-800'
+                              }`}
+                            >
+                              {exam.attempt.passed ? 'PASSED' : 'NOT PASSED'}
+                            </span>
+                            <span className="ml-2 font-bold text-[#0a192f]">
+                              Score: {exam.attempt.scorePercent ?? 0}%
+                            </span>
+                          </div>
+                          <Link
+                            to={`/exams/${exam.id}`}
+                            className="rounded-lg border border-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white transition-colors"
                           >
-                            {exam.attempt.status.replace(/_/g, ' ')}
-                          </span>
-                          <span className="ml-2 font-bold text-[#0a192f]">
-                            Score: {exam.attempt.scorePercent ?? 0}%
-                          </span>
+                            Review Answers
+                          </Link>
                         </div>
                       ) : (
                         <Link

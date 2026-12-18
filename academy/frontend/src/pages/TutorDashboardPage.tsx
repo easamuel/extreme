@@ -37,6 +37,7 @@ interface TutorCohort {
   name: string;
   code: string;
   track: string;
+  courseOutlineUrl?: string | null;
   startDate: string;
   endDate: string;
   isActive: boolean;
@@ -199,7 +200,9 @@ export const TutorDashboardPage: React.FC = () => {
   });
   const [savingAsg, setSavingAsg] = useState(false);
   const [uploadingSlide, setUploadingSlide] = useState(false);
+  const [uploadingOutline, setUploadingOutline] = useState(false);
   const slideFileInputRef = useRef<HTMLInputElement | null>(null);
+  const outlineFileInputRef = useRef<HTMLInputElement | null>(null);
   const quizExcelInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tutor Post-Class Quiz + Question form
@@ -324,6 +327,26 @@ export const TutorDashboardPage: React.FC = () => {
       setError(err instanceof ApiError ? err.message : 'Unable to post announcement.');
     } finally {
       setSavingAnn(false);
+    }
+  };
+
+  const handleUploadCourseOutline = async (cohortId: string, file?: File | null) => {
+    if (!file || !cohortId) return;
+    setUploadingOutline(true);
+    setBanner('');
+    setError('');
+    try {
+      const uploaded = await uploadSlideFile('/tutor/uploads/slide', file);
+      await apiRequest(`/tutor/cohorts/${cohortId}/outline`, {
+        method: 'PATCH',
+        body: JSON.stringify({ courseOutlineUrl: uploaded.url }),
+      });
+      setBanner(`Course Outline "${uploaded.originalName}" uploaded and published to students.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to upload course outline.');
+    } finally {
+      setUploadingOutline(false);
     }
   };
 
@@ -1057,6 +1080,38 @@ export const TutorDashboardPage: React.FC = () => {
                   <PlusCircle className="w-4 h-4 text-[#00994d]" />
                   Publish / Update Weekly Module
                 </div>
+                {modForm.cohortId && (
+                  <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px]">
+                      <div className="font-bold text-[#0a192f]">Course Outline PDF</div>
+                      <div className="text-slate-500">
+                        {data.cohorts.find((c) => c.id === modForm.cohortId)?.courseOutlineUrl
+                          ? 'Outline uploaded'
+                          : 'Not uploaded yet'}
+                      </div>
+                    </div>
+                    <input
+                      ref={outlineFileInputRef}
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const picked = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        if (picked) void handleUploadCourseOutline(modForm.cohortId, picked);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingOutline}
+                      onClick={() => outlineFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                    >
+                      <Upload className="w-3 h-3" />
+                      {uploadingOutline ? 'Uploading...' : 'Upload Outline PDF'}
+                    </button>
+                  </div>
+                )}
                 <div className="grid sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">

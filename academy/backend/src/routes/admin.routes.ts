@@ -219,6 +219,21 @@ router.post('/cohorts', async (req: Request, res: Response) => {
   res.status(201).json({ cohort });
 });
 
+router.patch('/cohorts/:id/outline', async (req: Request, res: Response) => {
+  const rawUrl = typeof req.body?.courseOutlineUrl === 'string' ? req.body.courseOutlineUrl : '';
+  const cleanUrl = rawUrl.trim() ? sanitizeHttpUrl(rawUrl) : null;
+  if (rawUrl.trim() && !cleanUrl) {
+    res.status(400).json({ error: 'Invalid course outline URL.' });
+    return;
+  }
+  const updated = await prisma.cohort.update({
+    where: { id: String(req.params.id) },
+    data: { courseOutlineUrl: cleanUrl },
+    select: { id: true, name: true, code: true, courseOutlineUrl: true },
+  });
+  res.json({ cohort: updated });
+});
+
 const moduleSchema = z.object({
   cohortId: z.string().min(1),
   weekNumber: z.number().int().min(1).max(52),
@@ -456,6 +471,7 @@ router.get('/assessments', async (_req: Request, res: Response) => {
 
 const assessmentCreateSchema = z.object({
   cohortId: z.string().min(1),
+  moduleId: z.string().optional().or(z.literal('')),
   title: z.string().min(2).max(200),
   description: z.string().min(3).max(3000),
   durationMinutes: z.number().int().min(2).max(240),
@@ -481,6 +497,7 @@ router.post('/assessments', async (req: Request, res: Response) => {
   const assessment = await prisma.assessment.create({
     data: {
       cohortId: parsed.data.cohortId,
+      moduleId: parsed.data.moduleId || null,
       title: sanitizePlainText(parsed.data.title),
       description: sanitizePlainText(parsed.data.description),
       durationMinutes: parsed.data.durationMinutes,

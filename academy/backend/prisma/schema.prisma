@@ -125,6 +125,7 @@ model User {
   chatSessions            ChatSession[]           @relation("ChatUser")
   chatSessionsJoined      ChatSession[]           @relation("ChatAdmin")
   tutorAssignments        TutorCohortAssignment[]
+  moduleCompletions       ModuleCompletion[]
   refreshTokens           RefreshToken[]
 
   @@index([cohortId])
@@ -161,6 +162,7 @@ model Cohort {
   startDate        DateTime
   endDate          DateTime
   isActive         Boolean  @default(true)
+  courseOutlineUrl String?  @db.VarChar(1024)
   slackOrDiscordUrl String? @db.VarChar(512)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -221,8 +223,10 @@ model Module {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  cohort      Cohort       @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohort      Cohort             @relation(fields: [cohortId], references: [id], onDelete: Cascade)
   assignments Assignment[]
+  assessments Assessment[]
+  completions ModuleCompletion[]
 
   @@unique([cohortId, weekNumber])
   @@index([cohortId, isPublished])
@@ -276,6 +280,7 @@ model Submission {
 model Assessment {
   id                  String   @id @default(cuid())
   cohortId            String
+  moduleId            String?
   title               String   @db.VarChar(200)
   description         String   @db.Text
   durationMinutes     Int
@@ -288,11 +293,28 @@ model Assessment {
   updatedAt           DateTime @updatedAt
 
   cohort    Cohort        @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  module    Module?       @relation(fields: [moduleId], references: [id], onDelete: SetNull)
   questions Question[]
   attempts  ExamAttempt[]
 
   @@index([cohortId, isPublished])
+  @@index([moduleId])
   @@map("assessments")
+}
+
+model ModuleCompletion {
+  id          String   @id @default(cuid())
+  userId      String
+  moduleId    String
+  completedAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, moduleId])
+  @@index([userId])
+  @@index([moduleId])
+  @@map("module_completions")
 }
 
 model Question {

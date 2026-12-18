@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Clock, Maximize2, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Maximize2, ShieldAlert, XCircle } from 'lucide-react';
 import { ApiError, apiRequest } from '../lib/api';
 
 interface ExamQuestion {
@@ -10,6 +10,18 @@ interface ExamQuestion {
   optionsJson: string[];
   points: number;
   orderIndex: number;
+}
+
+interface ReviewItem {
+  questionId: string;
+  questionText: string;
+  codeSnippet: string | null;
+  options: string[];
+  selectedOptionIndex: number | null;
+  correctOptionIndex: number;
+  isCorrect: boolean;
+  points: number;
+  earnedPoints: number;
 }
 
 interface StartExamResponse {
@@ -43,9 +55,14 @@ export const ExamRoomPage: React.FC = () => {
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [violationCount, setViolationCount] = useState(0);
   const [violationModal, setViolationModal] = useState<string | null>(null);
-  const [result, setResult] = useState<{ status: string; scorePercent: number; passed: boolean } | null>(
-    null
-  );
+  const [result, setResult] = useState<{
+    status: string;
+    scorePercent: number;
+    passed: boolean;
+    review?: ReviewItem[];
+  } | null>(null);
+  const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
+  const [submittingExam, setSubmittingExam] = useState(false);
   const [savingStatus, setSavingStatus] = useState<'IDLE' | 'SAVING' | 'SAVED'>('IDLE');
   const [error, setError] = useState('');
 
@@ -53,14 +70,48 @@ export const ExamRoomPage: React.FC = () => {
   const violationCooldownRef = useRef(0);
   const activePhaseRef = useRef(false);
 
+  // If student already completed this quiz, load their score + full Correct/Incorrect review immediately
+  useEffect(() => {
+    if (!assessmentId) return;
+    apiRequest<{
+      assessment: StartExamResponse['assessment'];
+      attempt: {
+        status: string;
+        scorePercent: number | null;
+        passed: boolean;
+      } | null;
+      review?: ReviewItem[];
+    }>(`/exams/${assessmentId}`)
+      .then((res) => {
+        if (res.attempt && res.attempt.status !== 'IN_PROGRESS') {
+          setResult({
+            status: res.attempt.status,
+            scorePercent: res.attempt.scorePercent ?? 0,
+            passed: res.attempt.passed,
+            review: res.review || [],
+          });
+          setPhase(
+            res.attempt.status === 'TERMINATED_VIOLATION' ? 'TERMINATED' : 'FINISHED'
+          );
+        }
+      })
+      .catch(() => {
+        // stay in lobby
+      });
+  }, [assessmentId]);
+
   const handleSubmitExam = useCallback(async () => {
     if (!assessmentId) return;
+    setSubmittingExam(true);
     try {
-      const res = await apiRequest<{ status: string; scorePercent: number; passed: boolean }>(
-        `/exams/${assessmentId}/submit`,
-        { method: 'POST' }
-      );
+      const res = await apiRequest<{
+        status: string;
+        scorePercent: number;
+        passed: boolean;
+        review?: ReviewItem[];
+      }>(`/exams/${assessmentId}/submit`, { method: 'POST' });
       activePhaseRef.current = false;
+      setShowConfirmSubmit(false);
       setResult(res);
       setPhase('FINISHED');
       if (document.fullscreenElement) {
@@ -68,6 +119,8 @@ export const ExamRoomPage: React.FC = () => {
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to submit exam.');
+    } finally {
+      setSubmittingExam(false);
     }
   }, [assessmentId]);
 
@@ -317,55 +370,163 @@ export const ExamRoomPage: React.FC = () => {
   }
 
   if (phase === 'FINISHED' || phase === 'TERMINATED') {
+    const reviewItems = result?.review || [];
+    const correctCount = reviewItems.filter((r) => r.isCorrect).length;
+    const incorrectCount = reviewItems.length - correctCount;
+
     return (
-      <div className="min-h-[82vh] bg-[#f8fafc] py-12 px-4 sm:px-6 flex items-center justify-center">
-        <div className="max-w-lg w-full rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
-          <div
-            className={`px-6 py-6 ${
-              phase === 'TERMINATED' ? 'bg-red-950 text-white' : 'bg-[#0a192f] text-white'
-            }`}
-          >
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
-              {phase === 'TERMINATED' ? (
-                <>
-                  <ShieldAlert className="w-4 h-4 text-red-400" />
-                  <span className="text-red-300">Assessment Terminated — Security Violation</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-[#00ff88]" />
-                  <span className="text-[#00ff88]">Assessment Submitted &amp; Graded</span>
-                </>
-              )}
-            </div>
-            <h1 className="mt-2 text-2xl font-bold">
-              Final Score: {result?.scorePercent ?? 0}%
-            </h1>
-          </div>
-          <div className="p-6 space-y-4 text-xs sm:text-sm text-slate-600">
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-[#f8fafc] p-4">
-              <span>Status</span>
-              <span className="font-bold text-[#0a192f]">
-                {result?.status.replace(/_/g, ' ')}
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-[#f8fafc] p-4">
-              <span>Outcome</span>
-              <span
-                className={`font-bold ${
-                  result?.passed ? 'text-emerald-700' : 'text-red-700'
-                }`}
-              >
-                {result?.passed ? 'PASSED' : 'DID NOT PASS'}
-              </span>
-            </div>
-            <Link
-              to="/dashboard"
-              className="block w-full text-center rounded-lg bg-[#0c1f3a] px-5 py-3 text-xs font-bold text-white hover:bg-[#1e3a5f]"
+      <div className="min-h-screen bg-[#f6f8fb] py-10 px-4 sm:px-6">
+        <div className="mx-auto max-w-3xl space-y-6">
+          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+            <div
+              className={`px-6 py-6 ${
+                phase === 'TERMINATED' ? 'bg-red-950 text-white' : 'bg-[#0a192f] text-white'
+              }`}
             >
-              Return to Student Console
-            </Link>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+                {phase === 'TERMINATED' ? (
+                  <>
+                    <ShieldAlert className="w-4 h-4 text-red-400" />
+                    <span className="text-red-300">Assessment Terminated — Security Violation</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-[#00ff88]" />
+                    <span className="text-[#00ff88]">Quiz Submitted &amp; Graded</span>
+                  </>
+                )}
+              </div>
+              <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+                <h1 className="text-3xl font-bold">Final Score: {result?.scorePercent ?? 0}%</h1>
+                <span
+                  className={`rounded-lg px-3 py-1 text-xs font-bold uppercase ${
+                    result?.passed
+                      ? 'bg-[#00ff88] text-[#0a192f]'
+                      : 'bg-red-500/20 text-red-200 border border-red-400/40'
+                  }`}
+                >
+                  {result?.passed ? 'PASSED' : 'DID NOT PASS'}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {reviewItems.length > 0 && (
+                <div className="grid grid-cols-3 gap-3 text-center text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3">
+                    <div className="text-slate-500">Total Questions</div>
+                    <div className="text-lg font-bold text-[#0a192f] mt-0.5">
+                      {reviewItems.length}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                    <div className="text-emerald-700 font-semibold">Correct</div>
+                    <div className="text-lg font-bold text-emerald-800 mt-0.5">{correctCount}</div>
+                  </div>
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-3">
+                    <div className="text-red-700 font-semibold">Incorrect</div>
+                    <div className="text-lg font-bold text-red-800 mt-0.5">{incorrectCount}</div>
+                  </div>
+                </div>
+              )}
+
+              <Link
+                to="/dashboard"
+                className="block w-full text-center rounded-xl bg-[#0a192f] px-5 py-3 text-xs font-bold text-white hover:bg-[#00994d] transition-colors"
+              >
+                Return to Course Dashboard
+              </Link>
+            </div>
           </div>
+
+          {/* Full Question-by-Question Correct / Incorrect Answer Breakdown */}
+          {reviewItems.length > 0 && (
+            <div className="space-y-4">
+              <h2 className="text-sm font-bold text-[#0a192f] uppercase tracking-wider">
+                Answer Review ({correctCount} Correct · {incorrectCount} Incorrect)
+              </h2>
+
+              {reviewItems.map((item, idx) => (
+                <div
+                  key={item.questionId}
+                  className={`rounded-2xl border bg-white p-5 space-y-3 ${
+                    item.isCorrect ? 'border-emerald-200' : 'border-red-200'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-sm font-bold text-[#0a192f] leading-relaxed">
+                      <span className="text-slate-400 mr-1.5">Q{idx + 1}.</span>
+                      {item.questionText}
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-bold uppercase whitespace-nowrap ${
+                        item.isCorrect
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-red-100 text-red-700'
+                      }`}
+                    >
+                      {item.isCorrect ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Correct
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="w-3.5 h-3.5" /> Incorrect
+                        </>
+                      )}
+                    </span>
+                  </div>
+
+                  {item.codeSnippet && (
+                    <pre className="rounded-lg bg-[#0a192f] text-[#00ff88] p-3 text-xs font-mono overflow-x-auto">
+                      <code>{item.codeSnippet}</code>
+                    </pre>
+                  )}
+
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    {item.options.map((opt, optIdx) => {
+                      const isCorrectOpt = optIdx === item.correctOptionIndex;
+                      const isStudentChoice = optIdx === item.selectedOptionIndex;
+                      let styleClass = 'border-slate-200 bg-[#f8fafc] text-slate-600';
+                      if (isCorrectOpt) {
+                        styleClass =
+                          'border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold';
+                      } else if (isStudentChoice && !isCorrectOpt) {
+                        styleClass = 'border-red-400 bg-red-50 text-red-900 font-semibold';
+                      }
+                      return (
+                        <div
+                          key={optIdx}
+                          className={`rounded-lg border px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 ${styleClass}`}
+                        >
+                          <span>
+                            <strong className="mr-1.5">{String.fromCharCode(65 + optIdx)}.</strong>
+                            {opt}
+                          </span>
+                          {isCorrectOpt && (
+                            <span className="text-[10px] font-bold text-emerald-700 whitespace-nowrap">
+                              Correct Answer
+                            </span>
+                          )}
+                          {isStudentChoice && !isCorrectOpt && (
+                            <span className="text-[10px] font-bold text-red-700 whitespace-nowrap">
+                              Your Choice
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {item.selectedOptionIndex === null && (
+                    <div className="text-[11px] font-semibold text-amber-700">
+                      You did not select an answer for this question.
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -398,17 +559,83 @@ export const ExamRoomPage: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={handleSubmitExam}
+            onClick={() => setShowConfirmSubmit(true)}
             className="rounded-lg bg-[#00ff88] px-4 py-2 text-xs font-bold text-[#0a192f] hover:bg-[#00cc6a] cursor-pointer"
           >
-            Submit Exam
+            Submit Quiz
           </button>
         </div>
       </div>
 
-      {/* Main Question Canvas */}
+      {/* Main Question Canvas OR Submit Confirmation Screen */}
       <div className="flex-1 mx-auto w-full max-w-4xl px-4 sm:px-6 py-8">
-        {currentQ && (
+        {showConfirmSubmit ? (
+          <div className="rounded-2xl border border-white/15 bg-[#0f2444] p-6 sm:p-8 space-y-6">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#00ff88]">
+                Ready to Submit
+              </div>
+              <h2 className="mt-1 text-xl sm:text-2xl font-bold text-white">
+                Confirm Your Quiz Submission
+              </h2>
+              <p className="mt-1 text-xs sm:text-sm text-white/70">
+                You have answered{' '}
+                <strong className="text-white">
+                  {Object.keys(answers).length} of {questions.length}
+                </strong>{' '}
+                question(s). Click any question number below to review before submitting.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
+              {questions.map((q, idx) => {
+                const answered = typeof answers[q.id] === 'number';
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => {
+                      setCurrentIdx(idx);
+                      setShowConfirmSubmit(false);
+                    }}
+                    className={`rounded-lg py-2 text-xs font-bold border transition-colors cursor-pointer ${
+                      answered
+                        ? 'border-[#00ff88]/50 bg-[#00ff88]/15 text-[#00ff88]'
+                        : 'border-amber-400/50 bg-amber-500/10 text-amber-300'
+                    }`}
+                  >
+                    Q{idx + 1}
+                  </button>
+                );
+              })}
+            </div>
+
+            {Object.keys(answers).length < questions.length && (
+              <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+                {questions.length - Object.keys(answers).length} question(s) are still unanswered
+                (highlighted in amber above). You can go back or submit now.
+              </div>
+            )}
+
+            <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setShowConfirmSubmit(false)}
+                className="w-full sm:w-auto rounded-xl border border-white/25 px-5 py-3 text-xs font-bold text-white hover:bg-white/10 cursor-pointer"
+              >
+                Back to Questions
+              </button>
+              <button
+                type="button"
+                disabled={submittingExam}
+                onClick={() => void handleSubmitExam()}
+                className="w-full sm:w-auto rounded-xl bg-[#00ff88] px-7 py-3 text-sm font-bold text-[#0a192f] hover:bg-[#00cc6a] disabled:opacity-60 cursor-pointer"
+              >
+                {submittingExam ? 'Grading Quiz...' : 'Confirm & Submit Quiz'}
+              </button>
+            </div>
+          </div>
+        ) : currentQ && (
           <div className="rounded-2xl border border-white/10 bg-[#0f2444] p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between text-xs text-white/60">
               <span>
@@ -465,14 +692,23 @@ export const ExamRoomPage: React.FC = () => {
               >
                 Previous
               </button>
-              <button
-                type="button"
-                disabled={currentIdx >= questions.length - 1}
-                onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
-                className="rounded-lg bg-white text-[#0a192f] px-5 py-2 text-xs font-bold disabled:opacity-40 cursor-pointer"
-              >
-                Next Question
-              </button>
+              {currentIdx >= questions.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmSubmit(true)}
+                  className="rounded-lg bg-[#00ff88] text-[#0a192f] px-5 py-2.5 text-xs font-bold hover:bg-[#00cc6a] cursor-pointer"
+                >
+                  Review &amp; Submit Quiz
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
+                  className="rounded-lg bg-white text-[#0a192f] px-5 py-2 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                >
+                  Next Question
+                </button>
+              )}
             </div>
           </div>
         )}

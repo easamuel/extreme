@@ -93,6 +93,7 @@ interface CohortRow {
   code: string;
   track: string;
   tuitionAmountNgn: number;
+  courseOutlineUrl?: string | null;
   modules: Array<{
     id: string;
     weekNumber: number;
@@ -298,13 +299,16 @@ export const AdminDashboardPage: React.FC = () => {
     isRequired: true,
   });
   const [uploadingSlide, setUploadingSlide] = useState(false);
+  const [uploadingOutline, setUploadingOutline] = useState(false);
   const [slideUploadStatus, setSlideUploadStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const slideFileInputRef = useRef<HTMLInputElement | null>(null);
+  const outlineFileInputRef = useRef<HTMLInputElement | null>(null);
   const quizExcelInputRef = useRef<HTMLInputElement | null>(null);
 
   // Post-Class Quiz creation & Question Builder state
   const [quizForm, setQuizForm] = useState({
     cohortId: '',
+    moduleId: '',
     title: '',
     description: '',
     durationMinutes: '15',
@@ -702,6 +706,26 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const handleUploadCourseOutline = async (cohortId: string, file?: File | null) => {
+    if (!file || !cohortId) return;
+    setUploadingOutline(true);
+    setError('');
+    setBanner('');
+    try {
+      const uploaded = await uploadSlideFile('/admin/uploads/slide', file);
+      await apiRequest(`/admin/cohorts/${cohortId}/outline`, {
+        method: 'PATCH',
+        body: JSON.stringify({ courseOutlineUrl: uploaded.url }),
+      });
+      setBanner(`Course Outline "${uploaded.originalName}" uploaded and published to students.`);
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to upload course outline.');
+    } finally {
+      setUploadingOutline(false);
+    }
+  };
+
   const handleUploadSlidePdf = async (file?: File | null) => {
     if (!file) return;
     setUploadingSlide(true);
@@ -847,6 +871,7 @@ export const AdminDashboardPage: React.FC = () => {
           method: 'POST',
           body: JSON.stringify({
             cohortId: targetCohortId,
+            moduleId: quizForm.moduleId || undefined,
             title: quizForm.title,
             description: quizForm.description,
             durationMinutes: Number(quizForm.durationMinutes || 15),
@@ -3106,6 +3131,54 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </div>
 
+                    {/* Course Outline PDF Bar */}
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold text-[#0a192f]">Course Outline (PDF)</div>
+                        <div className="text-[11px] text-slate-500">
+                          {activeCohort.courseOutlineUrl
+                            ? 'Uploaded — visible at the top of every student course syllabus.'
+                            : 'No outline uploaded yet for this cohort.'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {activeCohort.courseOutlineUrl && (
+                          <a
+                            href={activeCohort.courseOutlineUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0a192f] hover:border-[#0a192f]"
+                          >
+                            Preview <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                        <input
+                          ref={outlineFileInputRef}
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0] ?? null;
+                            e.target.value = '';
+                            if (picked) void handleUploadCourseOutline(activeCohort.id, picked);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={uploadingOutline}
+                          onClick={() => outlineFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          {uploadingOutline
+                            ? 'Uploading...'
+                            : activeCohort.courseOutlineUrl
+                              ? 'Replace Outline PDF'
+                              : 'Upload Outline PDF'}
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="mt-3 space-y-2.5">
                       {activeCohort.modules.map((m) => (
                         <div
@@ -3156,6 +3229,7 @@ export const AdminDashboardPage: React.FC = () => {
                                   setQuizForm((f) => ({
                                     ...f,
                                     cohortId: activeCohort.id,
+                                    moduleId: m.id,
                                     title: `Week ${m.weekNumber} Quiz — ${m.title}`,
                                   }));
                                   setCompilerTool('quiz');

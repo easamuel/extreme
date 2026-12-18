@@ -104,6 +104,7 @@ router.get('/', requireAuth, requireActiveEnrollment, async (req: Request, res: 
       passingScorePercent: true,
       startWindow: true,
       endWindow: true,
+      moduleId: true,
       maxTabViolations: true,
       _count: { select: { questions: true } },
       attempts: {
@@ -127,6 +128,7 @@ router.get('/', requireAuth, requireActiveEnrollment, async (req: Request, res: 
     serverNow: new Date().toISOString(),
     assessments: assessments.map((a) => ({
       id: a.id,
+      moduleId: a.moduleId,
       title: a.title,
       description: a.description,
       durationMinutes: a.durationMinutes,
@@ -255,8 +257,39 @@ router.post(
   }
 );
 
+async function buildAttemptReview(assessmentId: string, answers: Record<string, number>) {
+  const questions = await prisma.question.findMany({
+    where: { assessmentId },
+    orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
+    select: {
+      id: true,
+      questionText: true,
+      codeSnippet: true,
+      optionsJson: true,
+      correctOptionIndex: true,
+      points: true,
+    },
+  });
+
+  return questions.map((q) => {
+    const selected = typeof answers[q.id] === 'number' ? answers[q.id] : null;
+    const isCorrect = selected !== null && selected === q.correctOptionIndex;
+    return {
+      questionId: q.id,
+      questionText: q.questionText,
+      codeSnippet: q.codeSnippet,
+      options: Array.isArray(q.optionsJson) ? (q.optionsJson as string[]) : [],
+      selectedOptionIndex: selected,
+      correctOptionIndex: q.correctOptionIndex,
+      isCorrect,
+      points: q.points,
+      earnedPoints: isCorrect ? q.points : 0,
+    };
+  });
+}
+
 /**
- * IDOR-protected fetch for a specific assessment attempt (never exposes correctOptionIndex).
+ * IDOR-protected fetch for a specific assessment attempt (never exposes correctOptionIndex while IN_PROGRESS).
  */
 router.get('/:id', requireAuth, requireActiveEnrollment, async (req: Request, res: Response) => {
   const assessmentId = String(req.params.id);
@@ -271,6 +304,7 @@ router.get('/:id', requireAuth, requireActiveEnrollment, async (req: Request, re
       passingScorePercent: true,
       startWindow: true,
       endWindow: true,
+      moduleId: true,
       maxTabViolations: true,
       isPublished: true,
       questions: {
@@ -301,6 +335,11 @@ router.get('/:id', requireAuth, requireActiveEnrollment, async (req: Request, re
     where: { assessmentId_userId: { assessmentId, userId: req.user!.id } },
   });
 
+  const review =
+    attempt && attempt.status !== ExamAttemptStatus.IN_PROGRESS
+      ? await buildAttemptReview(assessmentId, (attempt.answersJson as Record<string, number>) || {})
+      : [];
+
   res.json({
     serverNow: new Date().toISOString(),
     assessment: {
@@ -313,6 +352,7 @@ router.get('/:id', requireAuth, requireActiveEnrollment, async (req: Request, re
     },
     attempt,
     questions: attempt && attempt.status === ExamAttemptStatus.IN_PROGRESS ? assessment.questions : [],
+    review,
   });
 });
 
@@ -506,11 +546,16 @@ router.post(
     }
 
     if (attempt.status !== ExamAttemptStatus.IN_PROGRESS) {
+      const review = await buildAttemptReview(
+        assessmentId,
+        (attempt.answersJson as Record<string, number>) || {}
+      );
       res.json({
         status: attempt.status,
         scorePercent: attempt.scorePercent,
         passed: attempt.passed,
         submittedAt: attempt.submittedAt,
+        review,
       });
       return;
     }
@@ -521,19 +566,23 @@ router.post(
       ? ExamAttemptStatus.AUTO_SUBMITTED_TIMEOUT
       : ExamAttemptStatus.SUBMITTED;
 
+    const answersMap = (attempt.answersJson as Record<string, number>) || {};
     const finalAttempt = await finalizeAttempt(
       attempt.id,
       assessmentId,
       attempt.assessment.passingScorePercent,
-      (attempt.answersJson as Record<string, number>) || {},
+      answersMap,
       finalStatus
     );
+
+    const review = await buildAttemptReview(assessmentId, answersMap);
 
     res.json({
       status: finalAttempt.status,
       scorePercent: finalAttempt.scorePercent,
       passed: finalAttempt.passed,
       submittedAt: finalAttempt.submittedAt,
+      review,
     });
   }
 );
