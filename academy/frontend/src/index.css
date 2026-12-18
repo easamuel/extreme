@@ -19,38 +19,20 @@ body {
   color: #0a192f;
 }
 
-/* Rocket LMS-inspired smooth floating & entrance animations */
-@keyframes float-slow {
-  0%, 100% {
-    transform: translateY(0px);
+/* Framer-style smooth entrance & infinite marquee animations */
+@keyframes marquee-x {
+  0% {
+    transform: translateX(0%);
   }
-  50% {
-    transform: translateY(-10px);
-  }
-}
-
-@keyframes float-medium {
-  0%, 100% {
-    transform: translateY(0px) translateX(0px);
-  }
-  50% {
-    transform: translateY(-14px) translateX(4px);
+  100% {
+    transform: translateX(-50%);
   }
 }
 
-@keyframes float-reverse {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(10px);
-  }
-}
-
-@keyframes fade-up-enter {
+@keyframes fade-up-smooth {
   0% {
     opacity: 0;
-    transform: translateY(22px);
+    transform: translateY(24px);
   }
   100% {
     opacity: 1;
@@ -58,48 +40,70 @@ body {
   }
 }
 
-.animate-float-slow {
-  animation: float-slow 5.5s ease-in-out infinite;
+.animate-marquee-x {
+  display: flex;
+  width: max-content;
+  animation: marquee-x 32s linear infinite;
 }
 
-.animate-float-medium {
-  animation: float-medium 6.8s ease-in-out infinite;
-}
-
-.animate-float-reverse {
-  animation: float-reverse 6.2s ease-in-out infinite;
+.animate-marquee-x:hover {
+  animation-play-state: paused;
 }
 
 .animate-fade-up {
-  animation: fade-up-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fade-up-smooth 0.75s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.animate-fade-up-delay-1 {
-  animation: fade-up-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
+.animate-fade-up-1 {
+  animation: fade-up-smooth 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
 }
 
-.animate-fade-up-delay-2 {
-  animation: fade-up-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+.animate-fade-up-2 {
+  animation: fade-up-smooth 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
 }
 
-.animate-fade-up-delay-3 {
-  animation: fade-up-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.36s both;
+.animate-fade-up-3 {
+  animation: fade-up-smooth 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
 }
 
-/* Subtle architectural dot pattern on white hero */
-.hero-dot-grid {
-  background-image: radial-gradient(rgba(10, 25, 47, 0.08) 1px, transparent 1px);
-  background-size: 26px 26px;
+/* Cursor-reactive bento spotlight card */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.spotlight-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(
+    420px circle at var(--card-x, 50%) var(--card-y, 50%),
+    rgba(0, 153, 77, 0.09),
+    transparent 65%
+  );
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+/* Crisp subtle grid on white hero */
+.framer-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(10, 25, 47, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(10, 25, 47, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-float-slow,
-  .animate-float-medium,
-  .animate-float-reverse,
+  .animate-marquee-x,
   .animate-fade-up,
-  .animate-fade-up-delay-1,
-  .animate-fade-up-delay-2,
-  .animate-fade-up-delay-3 {
+  .animate-fade-up-1,
+  .animate-fade-up-2,
+  .animate-fade-up-3 {
     animation: none !important;
   }
 }

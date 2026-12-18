@@ -16,60 +16,63 @@ export const Navbar: React.FC = () => {
   };
 
   return (
-    <header className="no-print sticky top-0 z-40 w-full bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-[0_2px_12px_rgba(10,25,47,0.03)]">
-      <nav className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8" aria-label="Primary Navigation">
-        <div className="flex h-16 sm:h-[76px] items-center justify-between gap-4">
+    <header className="no-print sticky top-0 z-40 w-full px-4 sm:px-6 pt-3 pb-2 bg-gradient-to-b from-white via-white/90 to-transparent">
+      <nav
+        className="mx-auto max-w-6xl rounded-2xl sm:rounded-full bg-white/90 backdrop-blur-xl border border-slate-200/80 shadow-[0_8px_30px_rgba(10,25,47,0.06)] px-4 sm:px-6"
+        aria-label="Primary Navigation"
+      >
+        <div className="flex h-14 sm:h-16 items-center justify-between gap-4">
           <Link to="/" className="flex items-center hover:opacity-90 transition-opacity">
             <BrandLogo theme="light" />
           </Link>
 
-          <div className="hidden lg:flex items-center gap-8">
+          <div className="hidden lg:flex items-center gap-7">
             <a
-              href="/#categories"
-              className="text-[13.5px] font-medium text-slate-600 hover:text-[#00994d] transition-colors"
+              href="/#programmes"
+              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
             >
-              Categories
+              Programmes
             </a>
             <a
-              href="/#courses"
-              className="text-[13.5px] font-medium text-slate-600 hover:text-[#00994d] transition-colors"
+              href="/#features"
+              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
             >
-              Courses
+              Platform
             </a>
             <a
               href="/#how-it-works"
-              className="text-[13.5px] font-medium text-slate-600 hover:text-[#00994d] transition-colors"
+              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
             >
               How It Works
             </a>
             <a
-              href="/#faq"
-              className="text-[13.5px] font-medium text-slate-600 hover:text-[#00994d] transition-colors"
+              href="/#tuition"
+              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
             >
-              FAQ
+              Tuition
             </a>
             <Link
               to="/verify"
-              className="text-[13.5px] font-medium text-slate-600 hover:text-[#00994d] transition-colors"
+              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
             >
-              Verify Certificate
+              Verify
             </Link>
           </div>
 
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden md:flex items-center gap-2.5">
             {!user ? (
               <>
                 <Link
                   to="/login"
-                  className="rounded-xl px-4 py-2.5 text-xs sm:text-[13px] font-semibold text-[#0a192f] hover:bg-slate-100 transition-colors"
+                  className="rounded-full px-4 py-2 text-xs font-semibold text-[#0a192f] hover:bg-slate-100 transition-colors"
                 >
                   Login
                 </Link>
                 <Link
                   to="/register"
-                  className="rounded-xl bg-[#00994d] px-5 py-2.5 text-xs sm:text-[13px] font-semibold text-white shadow-md shadow-[#00994d]/20 hover:bg-[#007d3f] hover:-translate-y-0.5 transition-all"
+                  className="rounded-full bg-[#0a192f] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#00994d] transition-colors shadow-sm"
                 >
-                  Start Learning
+                  Enrol Now
                 </Link>
               </>
             ) : (
@@ -82,7 +85,7 @@ export const Navbar: React.FC = () => {
                         ? '/checkout'
                         : '/dashboard'
                   }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1e3a5f] transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0a192f] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1e3a5f] transition-colors"
                 >
                   {user.role === 'ADMIN' ? (
                     <ShieldCheck className="w-3.5 h-3.5 text-[#00ff88]" />
@@ -98,7 +101,7 @@ export const Navbar: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sign Out
@@ -110,7 +113,7 @@ export const Navbar: React.FC = () => {
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="md:hidden inline-flex items-center justify-center rounded-xl border border-slate-200 p-2 text-[#0a192f] hover:bg-slate-50"
+            className="md:hidden inline-flex items-center justify-center rounded-xl border border-slate-200 p-2 text-[#0a192f]"
             aria-label="Toggle Menu"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -120,18 +123,18 @@ export const Navbar: React.FC = () => {
         {mobileOpen && (
           <div className="md:hidden border-t border-slate-100 py-4 space-y-2">
             <a
-              href="/#categories"
+              href="/#programmes"
               onClick={() => setMobileOpen(false)}
               className="block py-2 text-sm font-medium text-slate-700"
             >
-              Categories
+              Programmes
             </a>
             <a
-              href="/#courses"
+              href="/#features"
               onClick={() => setMobileOpen(false)}
               className="block py-2 text-sm font-medium text-slate-700"
             >
-              Courses
+              Platform
             </a>
             <a
               href="/#how-it-works"
@@ -141,11 +144,11 @@ export const Navbar: React.FC = () => {
               How It Works
             </a>
             <a
-              href="/#faq"
+              href="/#tuition"
               onClick={() => setMobileOpen(false)}
               className="block py-2 text-sm font-medium text-slate-700"
             >
-              FAQ
+              Tuition
             </a>
             <Link
               to="/verify"
@@ -161,16 +164,16 @@ export const Navbar: React.FC = () => {
                   <Link
                     to="/login"
                     onClick={() => setMobileOpen(false)}
-                    className="w-full text-center rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#0a192f]"
+                    className="w-full text-center rounded-full border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#0a192f]"
                   >
                     Login
                   </Link>
                   <Link
                     to="/register"
                     onClick={() => setMobileOpen(false)}
-                    className="w-full text-center rounded-xl bg-[#00994d] px-4 py-2.5 text-xs font-semibold text-white"
+                    className="w-full text-center rounded-full bg-[#0a192f] px-4 py-2.5 text-xs font-semibold text-white"
                   >
-                    Start Learning
+                    Enrol Now
                   </Link>
                 </>
               ) : (
@@ -184,14 +187,14 @@ export const Navbar: React.FC = () => {
                           : '/dashboard'
                     }
                     onClick={() => setMobileOpen(false)}
-                    className="w-full text-center rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-semibold text-white"
+                    className="w-full text-center rounded-full bg-[#0a192f] px-4 py-2.5 text-xs font-semibold text-white"
                   >
                     {user.role === 'ADMIN' ? 'Admin Console' : 'My Portal'}
                   </Link>
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="w-full text-center rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-medium text-slate-700"
+                    className="w-full text-center rounded-full border border-slate-200 px-4 py-2.5 text-xs font-medium text-slate-700"
                   >
                     Sign Out
                   </button>
