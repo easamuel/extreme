@@ -35,7 +35,7 @@ export async function apiRequest<T>(
   const method = (options.method || 'GET').toUpperCase();
   const headers = new Headers(options.headers || {});
 
-  if (options.body && !headers.has('Content-Type')) {
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -90,4 +90,16 @@ export async function apiRequest<T>(
 
 export function formatNgn(amount: number): string {
   return `NGN ${new Intl.NumberFormat('en-NG').format(amount)}`;
+}
+
+export async function uploadSlideFile(
+  endpoint: '/admin/uploads/slide' | '/tutor/uploads/slide',
+  file: File
+): Promise<{ url: string; originalName: string; sizeBytes: number }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiRequest<{ url: string; originalName: string; sizeBytes: number }>(endpoint, {
+    method: 'POST',
+    body: formData,
+  });
 }

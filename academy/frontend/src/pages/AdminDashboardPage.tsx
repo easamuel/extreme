@@ -6,7 +6,9 @@ import {
   ChevronRight,
   ClipboardCheck,
   CreditCard,
+  Download,
   ExternalLink,
+  Eye,
   GraduationCap,
   LayoutDashboard,
   LogOut,
@@ -16,12 +18,19 @@ import {
   RotateCcw,
   ShieldCheck,
   Tag,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ApiError, apiRequest, formatNgn } from '../lib/api';
+import { ApiError, apiRequest, formatNgn, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
+import { QuizPreviewModal } from '../components/QuizPreviewModal';
+import {
+  downloadQuizExcelTemplate,
+  parseQuizSpreadsheet,
+  type ParsedQuizQuestion,
+} from '../lib/quizExcel';
 
 interface Metrics {
   totalActiveStudents: number;
@@ -96,6 +105,7 @@ interface CohortRow {
     isPublished: boolean;
     assignments?: Array<{
       id: string;
+      type?: 'ASSIGNMENT' | 'MINI_PROJECT' | 'FINAL_PROJECT';
       title: string;
       deadline: string;
       maxScore: number;
@@ -278,12 +288,14 @@ export const AdminDashboardPage: React.FC = () => {
   const [asgForm, setAsgForm] = useState({
     cohortId: '',
     moduleId: '',
+    type: 'ASSIGNMENT' as 'ASSIGNMENT' | 'MINI_PROJECT' | 'FINAL_PROJECT',
     title: '',
     instructions: '',
     deadline: '',
     maxScore: '100',
     isRequired: true,
   });
+  const [uploadingSlide, setUploadingSlide] = useState(false);
 
   // Post-Class Quiz creation & Question Builder state
   const [quizForm, setQuizForm] = useState({
@@ -296,8 +308,18 @@ export const AdminDashboardPage: React.FC = () => {
   });
   const [activeQuizId, setActiveQuizId] = useState('');
   const [quizQuestions, setQuizQuestions] = useState<
-    Array<{ id: string; questionText: string; optionsJson: string[]; correctOptionIndex: number; points: number }>
+    Array<{
+      id: string;
+      questionText: string;
+      codeSnippet?: string | null;
+      optionsJson: string[];
+      correctOptionIndex: number;
+      points: number;
+    }>
   >([]);
+  const [stagedExcelQuestions, setStagedExcelQuestions] = useState<ParsedQuizQuestion[]>([]);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [showQuizPreview, setShowQuizPreview] = useState(false);
   const [qForm, setQForm] = useState({
     questionText: '',
     codeSnippet: '',
@@ -633,6 +655,69 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const handleUploadSlidePdf = async (file?: File | null) => {
+    if (!file) return;
+    setUploadingSlide(true);
+    setError('');
+    setBanner('');
+    try {
+      const res = await uploadSlideFile('/admin/uploads/slide', file);
+      setModForm((f) => ({ ...f, slideResourceUrl: res.url }));
+      setBanner(`Uploaded "${res.originalName}" cleanly. Click Save & Publish Module to attach it.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to upload slide file.');
+    } finally {
+      setUploadingSlide(false);
+    }
+  };
+
+  const handleExcelFileSelected = async (file?: File | null) => {
+    if (!file) return;
+    setError('');
+    setBanner('');
+    try {
+      const parsed = await parseQuizSpreadsheet(file);
+      if (parsed.questions.length === 0) {
+        setError('No valid question rows found in that file. Download our Excel template for exact columns.');
+        setStagedExcelQuestions([]);
+        return;
+      }
+      setStagedExcelQuestions(parsed.questions);
+      setBanner(
+        `Parsed ${parsed.questions.length} question(s) from "${file.name}"${
+          parsed.skippedRows > 0 ? ` (${parsed.skippedRows} empty/incomplete row(s) skipped)` : ''
+        }. Review and click Import below.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to parse spreadsheet.');
+      setStagedExcelQuestions([]);
+    }
+  };
+
+  const handleImportStagedQuestions = async () => {
+    if (!activeQuizId || stagedExcelQuestions.length === 0) return;
+    setImportingExcel(true);
+    setError('');
+    setBanner('');
+    try {
+      const res = await apiRequest<{ importedCount: number }>(
+        `/admin/assessments/${activeQuizId}/questions/bulk`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ questions: stagedExcelQuestions }),
+        }
+      );
+      setBanner(`Imported ${res.importedCount} question(s) into the quiz.`);
+      setStagedExcelQuestions([]);
+      await loadQuizQuestions(activeQuizId);
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Bulk question import failed.');
+    } finally {
+      setImportingExcel(false);
+    }
+  };
+
   const handleCreateAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -642,6 +727,7 @@ export const AdminDashboardPage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           moduleId: asgForm.moduleId,
+          type: asgForm.type,
           title: asgForm.title,
           instructions: asgForm.instructions,
           deadline: asgForm.deadline,
@@ -649,7 +735,7 @@ export const AdminDashboardPage: React.FC = () => {
           isRequired: asgForm.isRequired,
         }),
       });
-      setBanner('Assignment published! Students can now see and submit it on their dashboard.');
+      setBanner('Deliverable published! Students can now see and submit it on their dashboard.');
       setAsgForm((f) => ({ ...f, title: '', instructions: '', deadline: '' }));
       await loadCore();
     } catch (err) {
@@ -2177,17 +2263,43 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">
-                          Slides / Notes URL
+                          Slides / Notes PDF (Upload or Paste URL)
                         </label>
-                        <input
-                          type="url"
-                          value={modForm.slideResourceUrl}
-                          onChange={(e) =>
-                            setModForm((f) => ({ ...f, slideResourceUrl: e.target.value }))
-                          }
-                          placeholder="https://drive.google.com/..."
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                        />
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={modForm.slideResourceUrl}
+                            onChange={(e) =>
+                              setModForm((f) => ({ ...f, slideResourceUrl: e.target.value }))
+                            }
+                            placeholder="Upload PDF/PPTX or paste URL"
+                            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                          />
+                          <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#00994d] px-3 py-2 text-[11px] font-bold text-white hover:bg-[#007d3f] cursor-pointer whitespace-nowrap">
+                            <Upload className="w-3.5 h-3.5" />
+                            {uploadingSlide ? 'Uploading...' : 'Upload PDF'}
+                            <input
+                              type="file"
+                              accept=".pdf,.ppt,.pptx"
+                              className="hidden"
+                              disabled={uploadingSlide}
+                              onChange={(e) => {
+                                void handleUploadSlidePdf(e.target.files?.[0]);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        </div>
+                        {modForm.slideResourceUrl && (
+                          <a
+                            href={modForm.slideResourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#00994d] hover:underline"
+                          >
+                            Preview attached slides <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
                       </div>
                     </div>
                     <button
@@ -2258,7 +2370,26 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Assignment Title
+                        3. Deliverable Category
+                      </label>
+                      <select
+                        value={asgForm.type}
+                        onChange={(e) =>
+                          setAsgForm((f) => ({
+                            ...f,
+                            type: e.target.value as 'ASSIGNMENT' | 'MINI_PROJECT' | 'FINAL_PROJECT',
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#0a192f]"
+                      >
+                        <option value="ASSIGNMENT">Weekly Assignment</option>
+                        <option value="MINI_PROJECT">Mini-Project (Mid-Cohort Milestone)</option>
+                        <option value="FINAL_PROJECT">Final Project (Overall Graduation Capstone)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Title
                       </label>
                       <input
                         type="text"
@@ -2432,18 +2563,30 @@ export const AdminDashboardPage: React.FC = () => {
                       </button>
                     </form>
 
-                    {/* Add Questions to Selected Quiz */}
-                    <form
-                      onSubmit={handleAddQuizQuestion}
-                      className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3"
-                    >
-                      <h3 className="text-sm font-bold text-[#0a192f]">Add Questions to Quiz</h3>
+                    {/* Add Questions to Selected Quiz (Single + Excel/CSV Bulk + Preview) */}
+                    <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-[#0a192f]">
+                          Manage &amp; Preview Quiz Questions
+                        </h3>
+                        {activeQuizId && (
+                          <button
+                            type="button"
+                            onClick={() => setShowQuizPreview(true)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0a192f] bg-white px-3 py-1.5 text-[11px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Preview Full Quiz ({quizQuestions.length})
+                          </button>
+                        )}
+                      </div>
+
                       <select
                         value={activeQuizId}
                         onChange={(e) => void loadQuizQuestions(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#0a192f]"
                       >
-                        <option value="">-- Select Quiz to Add Questions --</option>
+                        <option value="">-- Select Quiz to Manage Questions --</option>
                         {assessments.map((ex) => (
                           <option key={ex.id} value={ex.id}>
                             {ex.cohort.code} · {ex.title} ({ex._count.questions} Qs)
@@ -2453,122 +2596,222 @@ export const AdminDashboardPage: React.FC = () => {
 
                       {activeQuizId && (
                         <>
-                          <textarea
-                            rows={2}
-                            required
-                            placeholder="Enter question text..."
-                            value={qForm.questionText}
-                            onChange={(e) =>
-                              setQForm((f) => ({ ...f, questionText: e.target.value }))
-                            }
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                          />
-                          <textarea
-                            rows={2}
-                            placeholder="Optional code snippet..."
-                            value={qForm.codeSnippet}
-                            onChange={(e) =>
-                              setQForm((f) => ({ ...f, codeSnippet: e.target.value }))
-                            }
-                            className="w-full font-mono rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                          />
-                          <div className="grid sm:grid-cols-2 gap-2">
-                            <input
-                              type="text"
-                              required
-                              placeholder="Option A"
-                              value={qForm.optionA}
-                              onChange={(e) => setQForm((f) => ({ ...f, optionA: e.target.value }))}
-                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                            />
-                            <input
-                              type="text"
-                              required
-                              placeholder="Option B"
-                              value={qForm.optionB}
-                              onChange={(e) => setQForm((f) => ({ ...f, optionB: e.target.value }))}
-                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                            />
-                            <input
-                              type="text"
-                              placeholder="Option C (optional)"
-                              value={qForm.optionC}
-                              onChange={(e) => setQForm((f) => ({ ...f, optionC: e.target.value }))}
-                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                            />
-                            <input
-                              type="text"
-                              placeholder="Option D (optional)"
-                              value={qForm.optionD}
-                              onChange={(e) => setQForm((f) => ({ ...f, optionD: e.target.value }))}
-                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                            />
-                          </div>
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <div>
-                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                                Correct Answer
-                              </label>
-                              <select
-                                value={qForm.correctOptionIndex}
-                                onChange={(e) =>
-                                  setQForm((f) => ({ ...f, correctOptionIndex: e.target.value }))
-                                }
-                                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                              >
-                                <option value="0">Option A</option>
-                                <option value="1">Option B</option>
-                                <option value="2">Option C</option>
-                                <option value="3">Option D</option>
-                              </select>
+                          {/* Bulk Excel / CSV Template Import Strip */}
+                          <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-bold text-[#0a192f]">
+                                  Bulk Upload via Excel / CSV Template
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  Download our Excel template, fill in multiple questions, and import in one click.
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={downloadQuizExcelTemplate}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  Excel Template (.xlsx)
+                                </button>
+                                <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#00994d] cursor-pointer">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  Upload Excel / CSV
+                                  <input
+                                    type="file"
+                                    accept=".xlsx,.xls,.csv"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      void handleExcelFileSelected(e.target.files?.[0]);
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              </div>
                             </div>
-                            <div>
-                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                                Points
-                              </label>
+
+                            {stagedExcelQuestions.length > 0 && (
+                              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="font-bold text-emerald-900">
+                                    Ready to import {stagedExcelQuestions.length} question(s)
+                                  </span>
+                                  <div className="flex gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setStagedExcelQuestions([])}
+                                      className="text-[11px] font-semibold text-slate-600 hover:underline cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={importingExcel}
+                                      onClick={handleImportStagedQuestions}
+                                      className="rounded-lg bg-[#00994d] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                                    >
+                                      {importingExcel
+                                        ? 'Importing...'
+                                        : `Import ${stagedExcelQuestions.length} Questions`}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Single Question Form */}
+                          <form onSubmit={handleAddQuizQuestion} className="space-y-3 pt-1">
+                            <div className="text-xs font-bold text-slate-600">
+                              Or Add Single Question
+                            </div>
+                            <textarea
+                              rows={2}
+                              required
+                              placeholder="Enter question text..."
+                              value={qForm.questionText}
+                              onChange={(e) =>
+                                setQForm((f) => ({ ...f, questionText: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                            <textarea
+                              rows={2}
+                              placeholder="Optional code snippet..."
+                              value={qForm.codeSnippet}
+                              onChange={(e) =>
+                                setQForm((f) => ({ ...f, codeSnippet: e.target.value }))
+                              }
+                              className="w-full font-mono rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                            <div className="grid sm:grid-cols-2 gap-2">
                               <input
-                                type="number"
-                                min={1}
-                                value={qForm.points}
-                                onChange={(e) =>
-                                  setQForm((f) => ({ ...f, points: e.target.value }))
-                                }
-                                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                                type="text"
+                                required
+                                placeholder="Option A"
+                                value={qForm.optionA}
+                                onChange={(e) => setQForm((f) => ({ ...f, optionA: e.target.value }))}
+                                className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                              />
+                              <input
+                                type="text"
+                                required
+                                placeholder="Option B"
+                                value={qForm.optionB}
+                                onChange={(e) => setQForm((f) => ({ ...f, optionB: e.target.value }))}
+                                className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Option C (optional)"
+                                value={qForm.optionC}
+                                onChange={(e) => setQForm((f) => ({ ...f, optionC: e.target.value }))}
+                                className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Option D (optional)"
+                                value={qForm.optionD}
+                                onChange={(e) => setQForm((f) => ({ ...f, optionD: e.target.value }))}
+                                className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                               />
                             </div>
-                          </div>
-                          <button
-                            type="submit"
-                            className="w-full rounded-xl bg-[#00994d] py-2.5 text-xs font-bold text-white hover:bg-[#007d3f] cursor-pointer"
-                          >
-                            Add Question ({quizQuestions.length} added)
-                          </button>
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                  Correct Answer
+                                </label>
+                                <select
+                                  value={qForm.correctOptionIndex}
+                                  onChange={(e) =>
+                                    setQForm((f) => ({ ...f, correctOptionIndex: e.target.value }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                                >
+                                  <option value="0">Option A</option>
+                                  <option value="1">Option B</option>
+                                  <option value="2">Option C</option>
+                                  <option value="3">Option D</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                  Points
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={qForm.points}
+                                  onChange={(e) =>
+                                    setQForm((f) => ({ ...f, points: e.target.value }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                                />
+                              </div>
+                            </div>
+                            <button
+                              type="submit"
+                              className="w-full rounded-xl bg-[#00994d] py-2.5 text-xs font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                            >
+                              Add Question ({quizQuestions.length} total)
+                            </button>
+                          </form>
 
+                          {/* Rich Question Bank Preview */}
                           {quizQuestions.length > 0 && (
-                            <div className="pt-3 border-t border-slate-100 space-y-2 max-h-56 overflow-y-auto">
+                            <div className="pt-4 border-t border-slate-200 space-y-3 max-h-96 overflow-y-auto">
                               {quizQuestions.map((q, idx) => (
                                 <div
                                   key={q.id}
-                                  className="rounded-lg border border-slate-100 bg-[#f8fafc] p-2.5 text-xs flex items-start justify-between gap-2"
+                                  className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3.5 text-xs space-y-2"
                                 >
-                                  <div>
-                                    <span className="font-bold text-[#0a192f]">Q{idx + 1}:</span>{' '}
-                                    {q.questionText}
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="font-bold text-[#0a192f]">
+                                      <span className="text-[#00994d] mr-1">Q{idx + 1}.</span>
+                                      {q.questionText}
+                                    </div>
+                                    <div className="flex items-center gap-2 flex-shrink-0">
+                                      <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                        {q.points} pts
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteQuestion(q.id)}
+                                        className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteQuestion(q.id)}
-                                    className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
-                                  >
-                                    Remove
-                                  </button>
+                                  {q.codeSnippet && (
+                                    <pre className="rounded bg-[#0a192f] text-[#00ff88] p-2 text-[11px] font-mono overflow-x-auto">
+                                      <code>{q.codeSnippet}</code>
+                                    </pre>
+                                  )}
+                                  <div className="grid sm:grid-cols-2 gap-1.5">
+                                    {q.optionsJson.map((opt, optIdx) => (
+                                      <div
+                                        key={optIdx}
+                                        className={`rounded px-2.5 py-1.5 text-[11px] border ${
+                                          optIdx === q.correctOptionIndex
+                                            ? 'border-emerald-400 bg-emerald-50 text-emerald-950 font-semibold'
+                                            : 'border-slate-200 bg-white text-slate-600'
+                                        }`}
+                                      >
+                                        <strong>{['A', 'B', 'C', 'D'][optIdx] || optIdx + 1}.</strong>{' '}
+                                        {opt}
+                                      </div>
+                                    ))}
+                                  </div>
                                 </div>
                               ))}
                             </div>
                           )}
                         </>
                       )}
-                    </form>
+                    </div>
                   </div>
                 )}
 
@@ -2709,7 +2952,22 @@ export const AdminDashboardPage: React.FC = () => {
                                   className="flex items-center justify-between text-[11px] text-slate-700"
                                 >
                                   <span>
-                                    Assignment: <strong>{a.title}</strong> (Due{' '}
+                                    <span
+                                      className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-bold uppercase mr-1.5 ${
+                                        a.type === 'FINAL_PROJECT'
+                                          ? 'bg-[#0a192f] text-[#00ff88]'
+                                          : a.type === 'MINI_PROJECT'
+                                            ? 'bg-blue-100 text-blue-800'
+                                            : 'bg-slate-200 text-slate-700'
+                                      }`}
+                                    >
+                                      {a.type === 'FINAL_PROJECT'
+                                        ? 'Final Project'
+                                        : a.type === 'MINI_PROJECT'
+                                          ? 'Mini-Project'
+                                          : 'Assignment'}
+                                    </span>
+                                    <strong>{a.title}</strong> (Due{' '}
                                     {new Date(a.deadline).toLocaleDateString()})
                                   </span>
                                   <button
@@ -3406,6 +3664,16 @@ export const AdminDashboardPage: React.FC = () => {
           )}
         </main>
       </div>
+
+      {showQuizPreview && activeQuizId && (
+        <QuizPreviewModal
+          title={assessments.find((a) => a.id === activeQuizId)?.title || 'Quiz Preview'}
+          durationMinutes={assessments.find((a) => a.id === activeQuizId)?.durationMinutes}
+          passingScorePercent={assessments.find((a) => a.id === activeQuizId)?.passingScorePercent}
+          questions={quizQuestions}
+          onClose={() => setShowQuizPreview(false)}
+        />
+      )}
     </div>
   );
 };

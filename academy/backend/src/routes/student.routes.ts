@@ -260,6 +260,7 @@ router.get('/student/assignments', requireAuth, requireActiveEnrollment, async (
     assignments: assignments.map((a) => ({
       id: a.id,
       moduleId: a.moduleId,
+      type: a.type,
       weekNumber: a.module.weekNumber,
       moduleTitle: a.module.title,
       title: a.title,

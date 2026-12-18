@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import {
   AnnouncementPriority,
+  AssignmentType,
   ChatSenderType,
   ChatSessionStatus,
   CommunicationChannel,
@@ -18,6 +19,7 @@ import { env } from '../config/env';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { generatePaymentReference, generateSecureToken, hashPassword, sha256Hex } from '../utils/crypto';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
+import { slideUploadMiddleware } from '../utils/uploads';
 import {
   EMAIL_TEMPLATES,
   sendAcademyEmail,
@@ -271,6 +273,27 @@ router.delete('/modules/:id', async (req: Request, res: Response) => {
   res.json({ deleted: true });
 });
 
+/**
+ * Direct PDF / PPTX Slide Upload for Class Modules
+ */
+router.post('/uploads/slide', (req: Request, res: Response) => {
+  slideUploadMiddleware.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Slide upload failed.' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'Please select a PDF, PPT, or PPTX file to upload.' });
+      return;
+    }
+    res.status(201).json({
+      url: `/api/uploads/slides/${req.file.filename}`,
+      originalName: req.file.originalname,
+      sizeBytes: req.file.size,
+    });
+  });
+});
+
 router.patch('/modules/:id', async (req: Request, res: Response) => {
   const parsed = moduleSchema.partial().safeParse(req.body);
   if (!parsed.success) {
@@ -308,6 +331,7 @@ router.patch('/modules/:id', async (req: Request, res: Response) => {
  */
 const assignmentCreateSchema = z.object({
   moduleId: z.string().min(1),
+  type: z.nativeEnum(AssignmentType).default(AssignmentType.ASSIGNMENT),
   title: z.string().min(2).max(200),
   instructions: z.string().min(5).max(8000),
   deadline: z.string().min(4),
@@ -331,6 +355,7 @@ router.post('/assignments', async (req: Request, res: Response) => {
   const assignment = await prisma.assignment.create({
     data: {
       moduleId: parsed.data.moduleId,
+      type: parsed.data.type,
       title: sanitizePlainText(parsed.data.title),
       instructions: sanitizePlainText(parsed.data.instructions),
       deadline: deadlineDate,
@@ -517,6 +542,41 @@ router.post('/assessments/:id/questions', async (req: Request, res: Response) =>
   });
 
   res.status(201).json({ question });
+});
+
+const bulkQuestionsSchema = z.object({
+  questions: z.array(questionCreateSchema).min(1).max(200),
+});
+
+router.post('/assessments/:id/questions/bulk', async (req: Request, res: Response) => {
+  const parsed = bulkQuestionsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid bulk question rows. Ensure every row has question text, at least 2 options, and a valid correct option.',
+    });
+    return;
+  }
+
+  const assessmentId = String(req.params.id);
+  const existingCount = await prisma.question.count({ where: { assessmentId } });
+
+  const created = await prisma.$transaction(
+    parsed.data.questions.map((q, idx) =>
+      prisma.question.create({
+        data: {
+          assessmentId,
+          questionText: sanitizePlainText(q.questionText),
+          codeSnippet: q.codeSnippet ? q.codeSnippet.trim() : null,
+          optionsJson: q.options.map((o) => sanitizePlainText(o)),
+          correctOptionIndex: Math.min(q.correctOptionIndex, q.options.length - 1),
+          points: q.points ?? 10,
+          orderIndex: existingCount + idx,
+        },
+      })
+    )
+  );
+
+  res.status(201).json({ importedCount: created.length, questions: created });
 });
 
 router.get('/assessments/:id/attempts', async (req: Request, res: Response) => {

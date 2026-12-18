@@ -41,6 +41,12 @@ enum SubmissionStatus {
   APPROVED
 }
 
+enum AssignmentType {
+  ASSIGNMENT
+  MINI_PROJECT
+  FINAL_PROJECT
+}
+
 enum ExamAttemptStatus {
   IN_PROGRESS
   SUBMITTED
@@ -224,9 +230,10 @@ model Module {
 }
 
 model Assignment {
-  id           String   @id @default(cuid())
+  id           String         @id @default(cuid())
   moduleId     String
-  title        String   @db.VarChar(200)
+  type         AssignmentType @default(ASSIGNMENT)
+  title        String         @db.VarChar(200)
   instructions String   @db.Text
   deadline     DateTime
   maxScore     Int      @default(100)

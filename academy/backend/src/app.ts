@@ -1,8 +1,11 @@
 import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env';
 import { prisma } from './config/prisma';
+import { SLIDES_UPLOAD_DIR } from './utils/uploads';
 import {
   apiRateLimiter,
   ensureCsrfCookie,
@@ -81,6 +84,23 @@ export function createApp() {
       },
     });
     res.json({ cohorts });
+  });
+
+  // Secure slide PDF/PPTX file delivery (inline preview + strict filename validation)
+  app.get('/api/uploads/slides/:filename', (req, res) => {
+    const filename = String(req.params.filename || '');
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename) || filename.includes('..')) {
+      res.status(400).json({ error: 'Invalid filename.' });
+      return;
+    }
+    const filePath = path.join(SLIDES_UPLOAD_DIR, filename);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Slide file not found.' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.sendFile(filePath);
   });
 
   // Core API routes

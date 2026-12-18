@@ -1,9 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { AnnouncementPriority, SubmissionStatus, UserRole } from '@prisma/client';
+import { AnnouncementPriority, AssignmentType, SubmissionStatus, UserRole } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
+import { slideUploadMiddleware } from '../utils/uploads';
 
 const router = Router();
 
@@ -68,6 +69,10 @@ router.get('/overview', async (req: Request, res: Response) => {
       orderBy: [{ cohortId: 'asc' }, { weekNumber: 'asc' }],
       include: {
         cohort: { select: { id: true, name: true, code: true } },
+        assignments: {
+          orderBy: { deadline: 'asc' },
+          select: { id: true, type: true, title: true, deadline: true, maxScore: true, isRequired: true },
+        },
         _count: { select: { assignments: true } },
       },
     }),
@@ -283,11 +288,30 @@ router.post('/announcements', async (req: Request, res: Response) => {
 
 const tutorAssignmentSchema = z.object({
   moduleId: z.string().min(1),
+  type: z.nativeEnum(AssignmentType).default(AssignmentType.ASSIGNMENT),
   title: z.string().min(2).max(200),
   instructions: z.string().min(5).max(8000),
   deadline: z.string().min(4),
   maxScore: z.number().int().min(1).max(1000).default(100),
   isRequired: z.boolean().default(true),
+});
+
+router.post('/uploads/slide', (req: Request, res: Response) => {
+  slideUploadMiddleware.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Slide upload failed.' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'Please select a PDF, PPT, or PPTX file to upload.' });
+      return;
+    }
+    res.status(201).json({
+      url: `/api/uploads/slides/${req.file.filename}`,
+      originalName: req.file.originalname,
+      sizeBytes: req.file.size,
+    });
+  });
 });
 
 router.post('/assignments', async (req: Request, res: Response) => {
@@ -315,6 +339,7 @@ router.post('/assignments', async (req: Request, res: Response) => {
   const assignment = await prisma.assignment.create({
     data: {
       moduleId: parsed.data.moduleId,
+      type: parsed.data.type,
       title: sanitizePlainText(parsed.data.title),
       instructions: sanitizePlainText(parsed.data.instructions),
       deadline: new Date(parsed.data.deadline),
@@ -324,6 +349,24 @@ router.post('/assignments', async (req: Request, res: Response) => {
   });
 
   res.status(201).json({ assignment });
+});
+
+router.delete('/assignments/:id', async (req: Request, res: Response) => {
+  const asg = await prisma.assignment.findUnique({
+    where: { id: String(req.params.id) },
+    include: { module: { select: { cohortId: true } } },
+  });
+  if (!asg) {
+    res.status(404).json({ error: 'Assignment not found.' });
+    return;
+  }
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(asg.module.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: assignment belongs to an unassigned cohort.' });
+    return;
+  }
+  await prisma.assignment.delete({ where: { id: asg.id } });
+  res.json({ deleted: true });
 });
 
 const tutorAssessmentSchema = z.object({
@@ -407,6 +450,87 @@ router.post('/assessments/:id/questions', async (req: Request, res: Response) =>
   });
 
   res.status(201).json({ question });
+});
+
+router.get('/assessments/:id/questions', async (req: Request, res: Response) => {
+  const assessment = await prisma.assessment.findUnique({
+    where: { id: String(req.params.id) },
+    select: { id: true, cohortId: true },
+  });
+  if (!assessment) {
+    res.status(404).json({ error: 'Quiz not found.' });
+    return;
+  }
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(assessment.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: quiz belongs to an unassigned cohort.' });
+    return;
+  }
+  const questions = await prisma.question.findMany({
+    where: { assessmentId: assessment.id },
+    orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
+  });
+  res.json({ questions });
+});
+
+router.delete('/questions/:id', async (req: Request, res: Response) => {
+  const q = await prisma.question.findUnique({
+    where: { id: String(req.params.id) },
+    include: { assessment: { select: { cohortId: true } } },
+  });
+  if (!q) {
+    res.status(404).json({ error: 'Question not found.' });
+    return;
+  }
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(q.assessment.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: question belongs to an unassigned cohort.' });
+    return;
+  }
+  await prisma.question.delete({ where: { id: q.id } });
+  res.json({ deleted: true });
+});
+
+const tutorBulkQuestionsSchema = z.object({
+  questions: z.array(tutorQuestionSchema).min(1).max(200),
+});
+
+router.post('/assessments/:id/questions/bulk', async (req: Request, res: Response) => {
+  const parsed = tutorBulkQuestionsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid bulk question rows.' });
+    return;
+  }
+  const assessment = await prisma.assessment.findUnique({
+    where: { id: String(req.params.id) },
+    select: { id: true, cohortId: true },
+  });
+  if (!assessment) {
+    res.status(404).json({ error: 'Quiz not found.' });
+    return;
+  }
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(assessment.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: quiz belongs to an unassigned cohort.' });
+    return;
+  }
+  const existingCount = await prisma.question.count({ where: { assessmentId: assessment.id } });
+  const created = await prisma.$transaction(
+    parsed.data.questions.map((q, idx) =>
+      prisma.question.create({
+        data: {
+          assessmentId: assessment.id,
+          questionText: sanitizePlainText(q.questionText),
+          codeSnippet: q.codeSnippet ? q.codeSnippet.trim() : null,
+          optionsJson: q.options.map((o) => sanitizePlainText(o)),
+          correctOptionIndex: Math.min(q.correctOptionIndex, q.options.length - 1),
+          points: q.points ?? 10,
+          orderIndex: existingCount + idx,
+        },
+      })
+    )
+  );
+  res.status(201).json({ importedCount: created.length, questions: created });
 });
 
 export default router;

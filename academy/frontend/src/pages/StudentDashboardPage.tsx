@@ -93,6 +93,7 @@ interface OverviewResponse {
 
 interface AssignmentRow {
   id: string;
+  type?: 'ASSIGNMENT' | 'MINI_PROJECT' | 'FINAL_PROJECT';
   weekNumber: number;
   moduleTitle: string;
   title: string;
@@ -195,6 +196,10 @@ export const StudentDashboardPage: React.FC = () => {
   const [certificate, setCertificate] = useState<StudentCertificate | null>(null);
   const [certMissing, setCertMissing] = useState<string[]>([]);
   const [selectedReplay, setSelectedReplay] = useState<ModuleItem | null>(null);
+  const [showSlidePreview, setShowSlidePreview] = useState(false);
+  const [assignmentTypeFilter, setAssignmentTypeFilter] = useState<
+    'ALL' | 'ASSIGNMENT' | 'MINI_PROJECT' | 'FINAL_PROJECT'
+  >('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -1427,33 +1432,70 @@ export const StudentDashboardPage: React.FC = () => {
                     </h3>
                   </div>
                   {selectedReplay?.slideResourceUrl && (
-                    <a
-                      href={selectedReplay.slideResourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#0a192f] hover:bg-slate-50"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Slides &amp; Notes
-                    </a>
-                  )}
-                </div>
-
-                <div className="bg-[#0a192f] aspect-video flex items-center justify-center">
-                  {selectedReplay?.replayVideoUrl ? (
-                    <iframe
-                      src={selectedReplay.replayVideoUrl}
-                      title={selectedReplay.title}
-                      className="w-full h-full border-0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                    />
-                  ) : (
-                    <div className="text-center px-6 text-white/60 text-xs">
-                      Select a module with an uploaded class recording to watch here.
+                    <div className="flex items-center gap-2">
+                      {selectedReplay.slideResourceUrl.toLowerCase().endsWith('.pdf') && (
+                        <button
+                          type="button"
+                          onClick={() => setShowSlidePreview((v) => !v)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-[#00ff88]" />
+                          {showSlidePreview ? 'Show Video' : 'Preview PDF Slides'}
+                        </button>
+                      )}
+                      <a
+                        href={selectedReplay.slideResourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#0a192f] hover:bg-slate-50"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        Open / Download
+                      </a>
                     </div>
                   )}
                 </div>
+
+                {showSlidePreview && selectedReplay?.slideResourceUrl ? (
+                  <div className="bg-slate-100 h-[520px] w-full">
+                    <iframe
+                      src={selectedReplay.slideResourceUrl}
+                      title={`${selectedReplay.title} Slides`}
+                      className="w-full h-full border-0"
+                    />
+                  </div>
+                ) : (
+                  <div className="bg-[#0a192f] aspect-video flex items-center justify-center">
+                    {selectedReplay?.replayVideoUrl ? (
+                      <iframe
+                        src={selectedReplay.replayVideoUrl}
+                        title={selectedReplay.title}
+                        className="w-full h-full border-0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    ) : selectedReplay?.slideResourceUrl ? (
+                      <div className="text-center px-6 space-y-3">
+                        <p className="text-white/75 text-xs">
+                          Class slides are available for this module.
+                        </p>
+                        <a
+                          href={selectedReplay.slideResourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#00ff88] px-4 py-2 text-xs font-bold text-[#0a192f]"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Open Class Slides
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="text-center px-6 text-white/60 text-xs">
+                        Select a module with an uploaded class recording or slides to view here.
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {selectedReplay && (
                   <div className="p-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
@@ -1505,11 +1547,50 @@ export const StudentDashboardPage: React.FC = () => {
           )}
 
           {/* ============================================================== */}
-          {/* VIEW 4: ASSIGNMENTS PORTAL                                     */}
+          {/* VIEW 4: ASSIGNMENTS, MINI-PROJECTS & FINAL PROJECT PORTAL      */}
           {/* ============================================================== */}
           {activeView === 'assignments' && (
             <div className="space-y-5">
-              {assignments.map((asg) => {
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { key: 'ALL', label: `All (${assignments.length})` },
+                    {
+                      key: 'ASSIGNMENT',
+                      label: `Weekly Assignments (${assignments.filter((a) => !a.type || a.type === 'ASSIGNMENT').length})`,
+                    },
+                    {
+                      key: 'MINI_PROJECT',
+                      label: `Mini-Projects (${assignments.filter((a) => a.type === 'MINI_PROJECT').length})`,
+                    },
+                    {
+                      key: 'FINAL_PROJECT',
+                      label: `Final Project (${assignments.filter((a) => a.type === 'FINAL_PROJECT').length})`,
+                    },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setAssignmentTypeFilter(f.key)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-bold border transition-colors cursor-pointer ${
+                      assignmentTypeFilter === f.key
+                        ? 'bg-[#0a192f] text-white border-[#0a192f]'
+                        : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {assignments
+                .filter((asg) =>
+                  assignmentTypeFilter === 'ALL'
+                    ? true
+                    : (asg.type || 'ASSIGNMENT') === assignmentTypeFilter
+                )
+                .map((asg) => {
                 const vals = formState[asg.id] || {
                   repoUrl: '',
                   liveUrl: '',
@@ -1522,10 +1603,27 @@ export const StudentDashboardPage: React.FC = () => {
                   <div key={asg.id} className="rounded-2xl border border-slate-200 bg-white p-6">
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-100">
                       <div>
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#00994d]">
-                          Week {asg.weekNumber} · {asg.moduleTitle}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              asg.type === 'FINAL_PROJECT'
+                                ? 'bg-[#0a192f] text-[#00ff88]'
+                                : asg.type === 'MINI_PROJECT'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {asg.type === 'FINAL_PROJECT'
+                              ? 'Final Project'
+                              : asg.type === 'MINI_PROJECT'
+                                ? 'Mini-Project'
+                                : 'Weekly Assignment'}
+                          </span>
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#00994d]">
+                            Week {asg.weekNumber} · {asg.moduleTitle}
+                          </span>
                         </div>
-                        <h3 className="mt-1 text-lg font-bold text-[#0a192f]">{asg.title}</h3>
+                        <h3 className="mt-1.5 text-lg font-bold text-[#0a192f]">{asg.title}</h3>
                         <p className="mt-1.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
                           {asg.instructions}
                         </p>
