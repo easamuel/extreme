@@ -10,6 +10,7 @@ import { CheckoutPage } from './pages/CheckoutPage';
 import { StudentDashboardPage } from './pages/StudentDashboardPage';
 import { ExamRoomPage } from './pages/ExamRoomPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
 import { VerifyCertificatePage } from './pages/VerifyCertificatePage';
 
 const RequireAuthRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -51,8 +52,8 @@ const RequireAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" replace />;
-  if (user.role !== 'ADMIN') return <Navigate to="/dashboard" replace />;
+  if (!user) return <Navigate to="/jj/web/admin" replace />;
+  if (user.role !== 'ADMIN') return <Navigate to="/" replace />;
   return <>{children}</>;
 };
 
@@ -66,6 +67,7 @@ const AppShell: React.FC = () => {
           <Route path="/academy" element={<LandingPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/jj/web/admin" element={<AdminLoginPage />} />
           <Route path="/verify" element={<VerifyCertificatePage />} />
           <Route path="/verify/:serialNumber" element={<VerifyCertificatePage />} />
 

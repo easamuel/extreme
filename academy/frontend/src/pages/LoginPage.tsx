@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 
 export const LoginPage: React.FC = () => {
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -21,7 +21,9 @@ export const LoginPage: React.FC = () => {
     try {
       const user = await login(email, password);
       if (user.role === 'ADMIN') {
-        navigate('/admin');
+        await logout();
+        setError('Please sign in through the restricted administration portal.');
+        return;
       } else if (user.enrollmentStatus === 'PENDING_PAYMENT') {
         navigate('/checkout');
       } else {
