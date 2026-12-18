@@ -210,6 +210,10 @@ export const StudentDashboardPage: React.FC = () => {
   const [courseStageMode, setCourseStageMode] = useState<'outline' | 'pdf' | 'video'>('pdf');
   const [completedModuleIds, setCompletedModuleIds] = useState<string[]>([]);
   const [markingComplete, setMarkingComplete] = useState(false);
+  const [completionStatusMsg, setCompletionStatusMsg] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({});
   const pdfContainerRef = useRef<HTMLDivElement | null>(null);
   const [assignmentTypeFilter, setAssignmentTypeFilter] = useState<
@@ -225,8 +229,10 @@ export const StudentDashboardPage: React.FC = () => {
   >({});
   const [feedbackBanner, setFeedbackBanner] = useState('');
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) {
+      setLoading(true);
+    }
     setError('');
     try {
       const [ov, asg, exm, cert] = await Promise.all([
@@ -248,8 +254,14 @@ export const StudentDashboardPage: React.FC = () => {
 
       const firstReplay =
         ov.modules.find((m) => m.slideResourceUrl || m.replayVideoUrl) ?? ov.modules[0] ?? null;
-      setSelectedReplay((prev) => prev ?? firstReplay);
-      if (firstReplay) {
+      setSelectedReplay((prev) => {
+        if (prev) {
+          const freshMatch = ov.modules.find((m) => m.id === prev.id);
+          if (freshMatch) return freshMatch;
+        }
+        return firstReplay;
+      });
+      if (firstReplay && !opts?.silent) {
         setCourseStageMode(firstReplay.slideResourceUrl ? 'pdf' : 'video');
         setExpandedWeeks((prev) =>
           Object.keys(prev).length > 0 ? prev : { [firstReplay.id]: true }
@@ -272,7 +284,9 @@ export const StudentDashboardPage: React.FC = () => {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load student portal data.');
     } finally {
-      setLoading(false);
+      if (!opts?.silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -304,25 +318,46 @@ export const StudentDashboardPage: React.FC = () => {
   const handleToggleModuleComplete = async (moduleId: string) => {
     const isCurrentlyDone = completedModuleIds.includes(moduleId);
     setMarkingComplete(true);
+    setCompletionStatusMsg(null);
     setError('');
     try {
       const res = await apiRequest<{
         completed: boolean;
         completedModuleIds: string[];
         lessonProgressPercent: number;
+        modulesCompleted: number;
+        modulesTotal: number;
+        overallProgressPercent: number;
       }>(`/student/modules/${moduleId}/complete`, {
         method: 'POST',
         body: JSON.stringify({ completed: !isCurrentlyDone }),
       });
       setCompletedModuleIds(res.completedModuleIds);
-      setFeedbackBanner(
-        res.completed
-          ? `Lesson marked complete! Course reading progress: ${res.lessonProgressPercent}%.`
-          : 'Lesson marked incomplete.'
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              completedModuleIds: res.completedModuleIds,
+              progress: {
+                ...prev.progress,
+                modulesCompleted: res.modulesCompleted,
+                modulesTotal: res.modulesTotal,
+                overallProgressPercent: res.overallProgressPercent,
+              },
+            }
+          : prev
       );
-      await loadAll();
+      const msg = res.completed
+        ? `Lesson marked complete! Course reading progress: ${res.lessonProgressPercent}%.`
+        : 'Lesson marked incomplete.';
+      setFeedbackBanner(msg);
+      setCompletionStatusMsg({ type: 'success', text: msg });
+      await loadAll({ silent: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to update lesson completion.');
+      const errMsg =
+        err instanceof ApiError ? err.message : 'Unable to update lesson completion.';
+      setError(errMsg);
+      setCompletionStatusMsg({ type: 'error', text: errMsg });
     } finally {
       setMarkingComplete(false);
     }
@@ -1947,6 +1982,17 @@ export const StudentDashboardPage: React.FC = () => {
                         <p className="text-xs text-slate-600 leading-relaxed">
                           {selectedReplay.summary}
                         </p>
+                        {completionStatusMsg && (
+                          <p
+                            className={`text-xs font-semibold ${
+                              completionStatusMsg.type === 'error'
+                                ? 'text-red-600'
+                                : 'text-[#00994d]'
+                            }`}
+                          >
+                            {completionStatusMsg.text}
+                          </p>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
                         <button

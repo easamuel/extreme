@@ -69,6 +69,7 @@ router.get('/verify/:serialNumber', async (req: Request, res: Response) => {
  * Student Portal Overview: Progress, Next Live Class, Replay Vault, Notice Board, Graduation Checklist.
  */
 router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const userId = req.user!.id;
   const cohortId = req.user!.cohortId;
 
@@ -254,49 +255,89 @@ router.post(
   requireAuth,
   requireActiveEnrollment,
   async (req: Request, res: Response) => {
-    const userId = req.user!.id;
-    const moduleId = String(req.params.moduleId);
-    const markComplete = req.body?.completed !== false;
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+      const userId = req.user!.id;
+      const moduleId = String(req.params.moduleId);
+      const markComplete = req.body?.completed !== false;
 
-    const mod = await prisma.module.findUnique({
-      where: { id: moduleId },
-      select: { id: true, cohortId: true, isPublished: true },
-    });
-
-    if (!mod || !mod.isPublished || (req.user!.role !== UserRole.ADMIN && mod.cohortId !== req.user!.cohortId)) {
-      res.status(404).json({ error: 'Module not found for your cohort.' });
-      return;
-    }
-
-    if (markComplete) {
-      await prisma.moduleCompletion.upsert({
-        where: { userId_moduleId: { userId, moduleId } },
-        update: {},
-        create: { userId, moduleId },
+      const mod = await prisma.module.findUnique({
+        where: { id: moduleId },
+        select: { id: true, cohortId: true, isPublished: true },
       });
-    } else {
-      await prisma.moduleCompletion.deleteMany({
-        where: { userId, moduleId },
+
+      if (!mod || !mod.isPublished || (req.user!.role !== UserRole.ADMIN && mod.cohortId !== req.user!.cohortId)) {
+        res.status(404).json({ error: 'Module not found for your cohort.' });
+        return;
+      }
+
+      if (markComplete) {
+        await prisma.moduleCompletion.upsert({
+          where: { userId_moduleId: { userId, moduleId } },
+          update: { completedAt: new Date() },
+          create: { userId, moduleId },
+        });
+      } else {
+        await prisma.moduleCompletion.deleteMany({
+          where: { userId, moduleId },
+        });
+      }
+
+      const [modules, completions, submissions, attempts] = await Promise.all([
+        prisma.module.findMany({
+          where: { cohortId: mod.cohortId, isPublished: true },
+          select: {
+            id: true,
+            assignments: { select: { id: true } },
+          },
+        }),
+        prisma.moduleCompletion.findMany({
+          where: { userId, module: { cohortId: mod.cohortId, isPublished: true } },
+          select: { moduleId: true },
+        }),
+        prisma.submission.findMany({
+          where: { userId, status: SubmissionStatus.APPROVED },
+          select: { assignmentId: true },
+        }),
+        prisma.examAttempt.findMany({
+          where: { userId },
+          select: { passed: true },
+        }),
+      ]);
+
+      const completedModuleIds = completions.map((c) => c.moduleId);
+      const totalModules = modules.length;
+      const completedModulesCount = completedModuleIds.length;
+      const lessonProgressPercent =
+        totalModules > 0 ? Math.round((completedModulesCount / totalModules) * 100) : 0;
+
+      const allAssignments = modules.flatMap((m) => m.assignments);
+      const approvedIds = new Set(submissions.map((s) => s.assignmentId));
+      const approvedAssignmentsCount = allAssignments.filter((a) => approvedIds.has(a.id)).length;
+      const passedAssessmentsCount = attempts.filter((a) => a.passed).length;
+      const totalMilestones = Math.max(
+        1,
+        totalModules + allAssignments.length + (attempts.length > 0 ? 1 : 0)
+      );
+      const completedMilestones =
+        completedModulesCount + approvedAssignmentsCount + (passedAssessmentsCount > 0 ? 1 : 0);
+      const overallProgressPercent = Math.min(
+        100,
+        Math.round((completedMilestones / totalMilestones) * 100)
+      );
+
+      res.json({
+        completed: markComplete,
+        completedModuleIds,
+        lessonProgressPercent,
+        modulesCompleted: completedModulesCount,
+        modulesTotal: totalModules,
+        overallProgressPercent,
       });
+    } catch (err) {
+      console.error('[student/complete] failed:', err);
+      res.status(500).json({ error: 'Unable to save lesson completion. Please try again.' });
     }
-
-    const [totalModules, completions] = await Promise.all([
-      prisma.module.count({ where: { cohortId: mod.cohortId, isPublished: true } }),
-      prisma.moduleCompletion.findMany({
-        where: { userId, module: { cohortId: mod.cohortId, isPublished: true } },
-        select: { moduleId: true },
-      }),
-    ]);
-
-    const completedModuleIds = completions.map((c) => c.moduleId);
-    const lessonProgressPercent =
-      totalModules > 0 ? Math.round((completedModuleIds.length / totalModules) * 100) : 0;
-
-    res.json({
-      completed: markComplete,
-      completedModuleIds,
-      lessonProgressPercent,
-    });
   }
 );
 

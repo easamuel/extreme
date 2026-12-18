@@ -18,10 +18,10 @@ export class ApiError extends Error {
 
 let csrfInitialized = false;
 
-async function ensureCsrf(): Promise<string> {
+async function ensureCsrf(forceRefresh = false): Promise<string> {
   let token = getCookie('es_csrf');
-  if (!token || !csrfInitialized) {
-    await fetch(`${API_BASE}/auth/csrf`, { credentials: 'include' });
+  if (forceRefresh || !token || !csrfInitialized) {
+    await fetch(`${API_BASE}/auth/csrf`, { credentials: 'include', cache: 'no-store' });
     csrfInitialized = true;
     token = getCookie('es_csrf');
   }
@@ -30,7 +30,7 @@ async function ensureCsrf(): Promise<string> {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { skipAuthRefresh?: boolean } = {}
+  options: RequestInit & { skipAuthRefresh?: boolean; skipCsrfRetry?: boolean } = {}
 ): Promise<T> {
   const method = (options.method || 'GET').toUpperCase();
   const headers = new Headers(options.headers || {});
@@ -51,6 +51,7 @@ export async function apiRequest<T>(
     method,
     headers,
     credentials: 'include',
+    cache: 'no-store',
   });
 
   if (
@@ -64,6 +65,7 @@ export async function apiRequest<T>(
     const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       credentials: 'include',
+      cache: 'no-store',
       headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
     });
 
@@ -76,6 +78,18 @@ export async function apiRequest<T>(
   const data = contentType.includes('application/json')
     ? ((await response.json()) as Record<string, unknown>)
     : {};
+
+  // Auto-recover once if CSRF cookie rotated or expired
+  if (
+    response.status === 403 &&
+    !options.skipCsrfRetry &&
+    !['GET', 'HEAD', 'OPTIONS'].includes(method) &&
+    typeof data.error === 'string' &&
+    data.error.toLowerCase().includes('csrf')
+  ) {
+    await ensureCsrf(true);
+    return apiRequest<T>(path, { ...options, skipCsrfRetry: true });
+  }
 
   if (!response.ok) {
     const message =
