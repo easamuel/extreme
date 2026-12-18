@@ -69,6 +69,20 @@ enum SpecialRequestStatus {
   PAID
 }
 
+enum ChatSessionStatus {
+  AI_ACTIVE
+  ADMIN_REQUESTED
+  ADMIN_JOINED
+  CLOSED
+}
+
+enum ChatSenderType {
+  USER
+  AI
+  ADMIN
+  SYSTEM
+}
+
 model User {
   id               String           @id @default(cuid())
   fullName         String           @db.VarChar(160)
@@ -99,6 +113,8 @@ model User {
   couponsCreated          Coupon[]                @relation("CouponAuthor")
   specialRequests         SpecialPaymentRequest[] @relation("SpecialRequestStudent")
   specialRequestsReviewed SpecialPaymentRequest[] @relation("SpecialRequestAdmin")
+  chatSessions            ChatSession[]           @relation("ChatUser")
+  chatSessionsJoined      ChatSession[]           @relation("ChatAdmin")
   refreshTokens           RefreshToken[]
 
   @@index([cohortId])
@@ -408,4 +424,39 @@ model SpecialPaymentRequest {
   @@index([userId, status])
   @@index([status, createdAt])
   @@map("special_payment_requests")
+}
+
+model ChatSession {
+  id            String            @id @default(cuid())
+  visitorToken  String            @unique @db.VarChar(128)
+  userId        String?
+  visitorName   String?           @db.VarChar(160)
+  visitorEmail  String?           @db.VarChar(255)
+  status        ChatSessionStatus @default(AI_ACTIVE)
+  adminJoinedBy String?
+  lastMessageAt DateTime          @default(now())
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  user     User?         @relation("ChatUser", fields: [userId], references: [id], onDelete: SetNull)
+  admin    User?         @relation("ChatAdmin", fields: [adminJoinedBy], references: [id], onDelete: SetNull)
+  messages ChatMessage[]
+
+  @@index([status, lastMessageAt])
+  @@index([lastMessageAt])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id         String         @id @default(cuid())
+  sessionId  String
+  senderType ChatSenderType
+  senderName String         @db.VarChar(120)
+  body       String         @db.Text
+  createdAt  DateTime       @default(now())
+
+  session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("chat_messages")
 }

@@ -16,6 +16,7 @@ import webhookRoutes from './routes/webhooks.routes';
 import studentRoutes from './routes/student.routes';
 import examRoutes from './routes/exams.routes';
 import adminRoutes from './routes/admin.routes';
+import chatRoutes from './routes/chat.routes';
 
 export function createApp() {
   const app = express();
@@ -86,6 +87,7 @@ export function createApp() {
   app.use('/api/payments', paymentRoutes);
   app.use('/api/exams', examRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/chat', chatRoutes);
   app.use('/api', studentRoutes);
 
   // 404 JSON fallback

@@ -37,6 +37,11 @@ const envSchema = z.object({
   WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),
   WHATSAPP_ACCESS_TOKEN: z.string().default(''),
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
+
+  // AI Assistant (Compatible with xAI Grok & Groq OpenAI-compatible APIs)
+  AI_API_URL: z.string().url().default('https://api.x.ai/v1/chat/completions'),
+  AI_API_KEY: z.string().default(''),
+  AI_MODEL: z.string().default('grok-2-latest'),
 });
 
 const parsed = envSchema.safeParse(process.env);

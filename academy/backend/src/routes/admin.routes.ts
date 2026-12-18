@@ -2,6 +2,8 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import {
   AnnouncementPriority,
+  ChatSenderType,
+  ChatSessionStatus,
   CommunicationChannel,
   DiscountType,
   EnrollmentStatus,
@@ -1043,6 +1045,179 @@ router.post('/students/:id/unblock', async (req: Request, res: Response) => {
   }).catch((e) => console.error('[Access Unblocked Email Error]', e));
 
   res.json({ student: updated });
+});
+
+/**
+ * Live Support Chat Monitor & Admin Takeover (Admin can view all live chats and join anytime)
+ */
+router.get('/chats', async (_req: Request, res: Response) => {
+  const sessions = await prisma.chatSession.findMany({
+    orderBy: [{ lastMessageAt: 'desc' }],
+    take: 80,
+    include: {
+      user: { select: { id: true, fullName: true, email: true, enrollmentStatus: true } },
+      messages: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+      },
+      _count: { select: { messages: true } },
+    },
+  });
+
+  // Sort ADMIN_REQUESTED to the top so admin sees urgent requests immediately
+  sessions.sort((a, b) => {
+    if (a.status === ChatSessionStatus.ADMIN_REQUESTED && b.status !== ChatSessionStatus.ADMIN_REQUESTED) {
+      return -1;
+    }
+    if (b.status === ChatSessionStatus.ADMIN_REQUESTED && a.status !== ChatSessionStatus.ADMIN_REQUESTED) {
+      return 1;
+    }
+    return b.lastMessageAt.getTime() - a.lastMessageAt.getTime();
+  });
+
+  res.json({ sessions });
+});
+
+router.get('/chats/:sessionId', async (req: Request, res: Response) => {
+  const session = await prisma.chatSession.findUnique({
+    where: { id: String(req.params.sessionId) },
+    include: {
+      user: { select: { id: true, fullName: true, email: true, phoneNumber: true, enrollmentStatus: true } },
+      messages: { orderBy: { createdAt: 'asc' }, take: 200 },
+    },
+  });
+
+  if (!session) {
+    res.status(404).json({ error: 'Chat session not found.' });
+    return;
+  }
+
+  res.json({ session });
+});
+
+router.post('/chats/:sessionId/join', async (req: Request, res: Response) => {
+  const sessionId = String(req.params.sessionId);
+  const existing = await prisma.chatSession.findUnique({ where: { id: sessionId } });
+  if (!existing) {
+    res.status(404).json({ error: 'Chat session not found.' });
+    return;
+  }
+
+  if (existing.status !== ChatSessionStatus.ADMIN_JOINED) {
+    await prisma.$transaction([
+      prisma.chatSession.update({
+        where: { id: sessionId },
+        data: {
+          status: ChatSessionStatus.ADMIN_JOINED,
+          adminJoinedBy: req.user!.id,
+          lastMessageAt: new Date(),
+        },
+      }),
+      prisma.chatMessage.create({
+        data: {
+          sessionId,
+          senderType: ChatSenderType.SYSTEM,
+          senderName: 'System',
+          body: `${req.user!.fullName} (ExtremeSolutions Admin) has joined the conversation.`,
+        },
+      }),
+    ]);
+  }
+
+  const updated = await prisma.chatSession.findUnique({
+    where: { id: sessionId },
+    include: { messages: { orderBy: { createdAt: 'asc' }, take: 200 } },
+  });
+
+  res.json({ session: updated });
+});
+
+const adminChatMessageSchema = z.object({
+  body: z.string().min(1).max(2000),
+});
+
+router.post('/chats/:sessionId/message', async (req: Request, res: Response) => {
+  const parsed = adminChatMessageSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Reply cannot be empty.' });
+    return;
+  }
+
+  const sessionId = String(req.params.sessionId);
+  const existing = await prisma.chatSession.findUnique({ where: { id: sessionId } });
+  if (!existing) {
+    res.status(404).json({ error: 'Chat session not found.' });
+    return;
+  }
+
+  const cleanBody = sanitizePlainText(parsed.data.body);
+
+  // Auto-join if admin replies directly without clicking Join first
+  const ops = [];
+  if (existing.status !== ChatSessionStatus.ADMIN_JOINED) {
+    ops.push(
+      prisma.chatMessage.create({
+        data: {
+          sessionId,
+          senderType: ChatSenderType.SYSTEM,
+          senderName: 'System',
+          body: `${req.user!.fullName} (ExtremeSolutions Admin) has joined the conversation.`,
+        },
+      })
+    );
+  }
+
+  ops.push(
+    prisma.chatSession.update({
+      where: { id: sessionId },
+      data: {
+        status: ChatSessionStatus.ADMIN_JOINED,
+        adminJoinedBy: req.user!.id,
+        lastMessageAt: new Date(),
+      },
+    }),
+    prisma.chatMessage.create({
+      data: {
+        sessionId,
+        senderType: ChatSenderType.ADMIN,
+        senderName: `${req.user!.fullName} (Admin)`,
+        body: cleanBody,
+      },
+    })
+  );
+
+  await prisma.$transaction(ops);
+
+  const updated = await prisma.chatSession.findUnique({
+    where: { id: sessionId },
+    include: { messages: { orderBy: { createdAt: 'asc' }, take: 200 } },
+  });
+
+  res.status(201).json({ session: updated });
+});
+
+router.post('/chats/:sessionId/handback-ai', async (req: Request, res: Response) => {
+  const sessionId = String(req.params.sessionId);
+  await prisma.$transaction([
+    prisma.chatSession.update({
+      where: { id: sessionId },
+      data: { status: ChatSessionStatus.AI_ACTIVE, lastMessageAt: new Date() },
+    }),
+    prisma.chatMessage.create({
+      data: {
+        sessionId,
+        senderType: ChatSenderType.SYSTEM,
+        senderName: 'System',
+        body: 'The Academy Assistant has resumed support for this conversation.',
+      },
+    }),
+  ]);
+
+  const updated = await prisma.chatSession.findUnique({
+    where: { id: sessionId },
+    include: { messages: { orderBy: { createdAt: 'asc' }, take: 200 } },
+  });
+  res.json({ session: updated });
 });
 
 export default router;

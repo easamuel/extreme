@@ -157,7 +157,18 @@ interface SpecialRequestRow {
   } | null;
 }
 
-type AdminTab = 'ledger' | 'specialRequests' | 'coupons' | 'cohorts' | 'reviews' | 'exams' | 'followup';
+interface AdminChatSessionRow {
+  id: string;
+  visitorName: string | null;
+  visitorEmail: string | null;
+  status: 'AI_ACTIVE' | 'ADMIN_REQUESTED' | 'ADMIN_JOINED' | 'CLOSED';
+  lastMessageAt: string;
+  user?: { fullName: string; email: string; enrollmentStatus: string } | null;
+  messages: Array<{ id: string; senderType: string; senderName: string; body: string; createdAt: string }>;
+  _count?: { messages: number };
+}
+
+type AdminTab = 'ledger' | 'chats' | 'specialRequests' | 'coupons' | 'cohorts' | 'reviews' | 'exams' | 'followup';
 
 export const AdminDashboardPage: React.FC = () => {
   const [tab, setTab] = useState<AdminTab>('ledger');
@@ -172,6 +183,9 @@ export const AdminDashboardPage: React.FC = () => {
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
   const [specialRequests, setSpecialRequests] = useState<SpecialRequestRow[]>([]);
   const [specialNotes, setSpecialNotes] = useState<Record<string, string>>({});
+  const [chatSessions, setChatSessions] = useState<AdminChatSessionRow[]>([]);
+  const [activeChat, setActiveChat] = useState<AdminChatSessionRow | null>(null);
+  const [adminChatReply, setAdminChatReply] = useState('');
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [studentFilter, setStudentFilter] = useState<string>('ALL');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
@@ -233,7 +247,7 @@ export const AdminDashboardPage: React.FC = () => {
   const loadCore = useCallback(async () => {
     setError('');
     try {
-      const [mRes, txRes, cohRes, subRes, exRes, certRes, cpnRes, spRes] = await Promise.all([
+      const [mRes, txRes, cohRes, subRes, exRes, certRes, cpnRes, spRes, chRes] = await Promise.all([
         apiRequest<{ metrics: Metrics }>('/admin/metrics'),
         apiRequest<{ transactions: TransactionRow[] }>('/admin/transactions'),
         apiRequest<{ cohorts: CohortRow[] }>('/admin/cohorts'),
@@ -242,6 +256,7 @@ export const AdminDashboardPage: React.FC = () => {
         apiRequest<{ certificates: CertRow[] }>('/admin/certificates'),
         apiRequest<{ coupons: CouponRow[] }>('/admin/coupons'),
         apiRequest<{ requests: SpecialRequestRow[] }>('/admin/special-requests'),
+        apiRequest<{ sessions: AdminChatSessionRow[] }>('/admin/chats'),
       ]);
       setMetrics(mRes.metrics);
       setTransactions(txRes.transactions);
@@ -251,6 +266,7 @@ export const AdminDashboardPage: React.FC = () => {
       setCertificates(certRes.certificates);
       setCoupons(cpnRes.coupons);
       setSpecialRequests(spRes.requests);
+      setChatSessions(chRes.sessions);
       if (cohRes.cohorts[0] && !modForm.cohortId) {
         setModForm((f) => ({ ...f, cohortId: cohRes.cohorts[0].id }));
       }
@@ -277,6 +293,80 @@ export const AdminDashboardPage: React.FC = () => {
   useEffect(() => {
     void loadStudents(studentFilter);
   }, [studentFilter, loadStudents]);
+
+  // Real-time live polling for Admin Live Chats (sees every message as users chat)
+  useEffect(() => {
+    if (tab !== 'chats') return;
+    const poll = async () => {
+      try {
+        const listRes = await apiRequest<{ sessions: AdminChatSessionRow[] }>('/admin/chats');
+        setChatSessions(listRes.sessions);
+        if (activeChat?.id) {
+          const detailRes = await apiRequest<{ session: AdminChatSessionRow }>(
+            `/admin/chats/${activeChat.id}`
+          );
+          setActiveChat(detailRes.session);
+        }
+      } catch {
+        // ignore transient errors
+      }
+    };
+    void poll();
+    const interval = window.setInterval(() => void poll(), 3000);
+    return () => window.clearInterval(interval);
+  }, [tab, activeChat?.id]);
+
+  const openAdminChat = async (sessionId: string) => {
+    try {
+      const res = await apiRequest<{ session: AdminChatSessionRow }>(`/admin/chats/${sessionId}`);
+      setActiveChat(res.session);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleJoinChat = async (sessionId: string) => {
+    try {
+      const res = await apiRequest<{ session: AdminChatSessionRow }>(
+        `/admin/chats/${sessionId}/join`,
+        { method: 'POST' }
+      );
+      setActiveChat(res.session);
+      setBanner('You joined the live conversation. AI assistant is paused for this chat.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to join chat.');
+    }
+  };
+
+  const handleSendAdminChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeChat || !adminChatReply.trim()) return;
+    const text = adminChatReply.trim();
+    setAdminChatReply('');
+    try {
+      const res = await apiRequest<{ session: AdminChatSessionRow }>(
+        `/admin/chats/${activeChat.id}/message`,
+        { method: 'POST', body: JSON.stringify({ body: text }) }
+      );
+      setActiveChat(res.session);
+    } catch (err) {
+      setAdminChatReply(text);
+      setError(err instanceof ApiError ? err.message : 'Unable to send reply.');
+    }
+  };
+
+  const handleHandbackToAi = async (sessionId: string) => {
+    try {
+      const res = await apiRequest<{ session: AdminChatSessionRow }>(
+        `/admin/chats/${sessionId}/handback-ai`,
+        { method: 'POST' }
+      );
+      setActiveChat(res.session);
+      setBanner('Conversation handed back to the AI Assistant.');
+    } catch {
+      // ignore
+    }
+  };
 
   const handleCreateCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -627,7 +717,16 @@ export const AdminDashboardPage: React.FC = () => {
             {(
               [
                 { key: 'ledger', label: 'Financial Ledger', icon: CreditCard },
-                { key: 'specialRequests', label: `Special Requests (${specialRequests.filter((r) => r.status === 'PENDING').length})`, icon: Mail },
+                {
+                  key: 'chats',
+                  label: `Live Chats (${chatSessions.filter((c) => c.status === 'ADMIN_REQUESTED').length})`,
+                  icon: MessageSquare,
+                },
+                {
+                  key: 'specialRequests',
+                  label: `Special Requests (${specialRequests.filter((r) => r.status === 'PENDING').length})`,
+                  icon: Mail,
+                },
                 { key: 'coupons', label: 'Coupons & Scholarships', icon: Tag },
                 { key: 'cohorts', label: 'Cohorts & Zoom Replays', icon: BookOpen },
                 { key: 'reviews', label: 'Assignment Queue', icon: ClipboardCheck },
@@ -739,6 +838,152 @@ export const AdminDashboardPage: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: LIVE SUPPORT CHATS (REAL-TIME MONITOR + ADMIN TAKEOVER) */}
+        {tab === 'chats' && (
+          <div className="grid lg:grid-cols-[340px_1fr] gap-6">
+            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-slate-200 bg-[#f8fafc]">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#0a192f]">
+                  Active &amp; Recent Conversations ({chatSessions.length})
+                </h2>
+              </div>
+              <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+                {chatSessions.map((sess) => {
+                  const selected = activeChat?.id === sess.id;
+                  const preview = sess.messages[0]?.body || 'New conversation';
+                  return (
+                    <button
+                      key={sess.id}
+                      type="button"
+                      onClick={() => openAdminChat(sess.id)}
+                      className={`w-full text-left p-4 transition-colors cursor-pointer ${
+                        selected ? 'bg-[#0a192f]/5' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0a192f] truncate">
+                          {sess.user?.fullName || sess.visitorName || 'Visitor'}
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-[9px] font-bold uppercase ${
+                            sess.status === 'ADMIN_REQUESTED'
+                              ? 'bg-red-100 text-red-800'
+                              : sess.status === 'ADMIN_JOINED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {sess.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">{preview}</p>
+                    </button>
+                  );
+                })}
+                {chatSessions.length === 0 && (
+                  <div className="p-6 text-center text-xs text-slate-500">
+                    No live chats yet. Conversations appear here in real time as visitors chat.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white flex flex-col h-[580px] overflow-hidden">
+              {activeChat ? (
+                <>
+                  <div className="px-5 py-3.5 border-b border-slate-200 bg-[#f8fafc] flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-bold text-[#0a192f]">
+                        {activeChat.user?.fullName || activeChat.visitorName || 'Visitor'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {activeChat.user?.email || activeChat.visitorEmail || 'Guest Visitor'} · Status:{' '}
+                        <strong>{activeChat.status.replace('_', ' ')}</strong>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {activeChat.status !== 'ADMIN_JOINED' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleJoinChat(activeChat.id)}
+                          className="rounded-lg bg-[#00994d] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                        >
+                          Join Chat (Pause AI)
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleHandbackToAi(activeChat.id)}
+                          className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          Hand Back to AI
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#f8fafc]">
+                    {activeChat.messages.map((m) => (
+                      <div
+                        key={m.id}
+                        className={`flex flex-col ${
+                          m.senderType === 'ADMIN'
+                            ? 'items-end'
+                            : m.senderType === 'SYSTEM'
+                              ? 'items-center'
+                              : 'items-start'
+                        }`}
+                      >
+                        {m.senderType !== 'SYSTEM' && (
+                          <span className="text-[10px] font-semibold text-slate-400 mb-1">
+                            {m.senderName} ({m.senderType})
+                          </span>
+                        )}
+                        <div
+                          className={`max-w-[80%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                            m.senderType === 'ADMIN'
+                              ? 'bg-[#00994d] text-white'
+                              : m.senderType === 'AI'
+                                ? 'bg-[#0a192f] text-white'
+                                : m.senderType === 'SYSTEM'
+                                  ? 'bg-white border border-slate-200 text-slate-500 text-[11px]'
+                                  : 'bg-white border border-slate-200 text-[#0a192f]'
+                          }`}
+                        >
+                          {m.body}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={handleSendAdminChat}
+                    className="p-3.5 border-t border-slate-200 bg-white flex items-center gap-2.5"
+                  >
+                    <input
+                      type="text"
+                      value={adminChatReply}
+                      onChange={(e) => setAdminChatReply(e.target.value)}
+                      placeholder="Type a live reply as Admin (auto-joins if not already joined)..."
+                      className="flex-1 rounded-lg border border-slate-300 px-3.5 py-2.5 text-xs text-[#0a192f] focus:border-[#00994d] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#0a192f] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                    >
+                      Send Live Reply
+                    </button>
+                  </form>
+                </>
+              ) : (
+                <div className="flex-1 flex items-center justify-center text-xs text-slate-500 p-6 text-center">
+                  Select any conversation on the left to monitor live messages or join the chat directly.
+                </div>
+              )}
             </div>
           </div>
         )}

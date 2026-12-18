@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
+import { SupportChatWidget } from './components/SupportChatWidget';
 import { LandingPage } from './pages/LandingPage';
 import { ProgrammesPage } from './pages/ProgrammesPage';
 import { CourseDetailPage } from './pages/CourseDetailPage';
@@ -134,6 +135,7 @@ const AppShell: React.FC = () => {
         </Suspense>
       </main>
       <Footer />
+      <SupportChatWidget />
     </div>
   );
 };
