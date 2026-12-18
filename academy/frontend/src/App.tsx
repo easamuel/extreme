@@ -77,11 +77,14 @@ const ScrollToTop: React.FC = () => {
 };
 
 const AppShell: React.FC = () => {
+  const { pathname } = useLocation();
+  const isWorkspaceRoute = pathname.startsWith('/dashboard');
+
   return (
     <div className="min-h-screen flex flex-col bg-white">
       <ScrollToTop />
-      <Navbar />
-      <main className="flex-1 pt-[76px] sm:pt-[84px]">
+      {!isWorkspaceRoute && <Navbar />}
+      <main className={isWorkspaceRoute ? 'flex-1' : 'flex-1 pt-[76px] sm:pt-[84px]'}>
         <Suspense fallback={<RouteLoader />}>
           <Routes>
             <Route path="/" element={<LandingPage />} />
@@ -134,7 +137,7 @@ const AppShell: React.FC = () => {
           </Routes>
         </Suspense>
       </main>
-      <Footer />
+      {!isWorkspaceRoute && <Footer />}
       <SupportChatWidget />
     </div>
   );
