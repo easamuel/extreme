@@ -9,6 +9,7 @@ datasource db {
 
 enum UserRole {
   STUDENT
+  TUTOR
   ADMIN
 }
 
@@ -94,10 +95,12 @@ model User {
   track            Track            @default(AI_SOFTWARE_DEVELOPMENT)
   enrollmentStatus EnrollmentStatus @default(PENDING_PAYMENT)
   cohortId            String?
-  emailVerifiedAt     DateTime?
+  emailVerifiedAt      DateTime?
   emailVerifyTokenHash String?          @unique @db.VarChar(128)
   emailVerifyExpiresAt DateTime?
-  accessBlockedReason String?           @db.Text
+  inviteTokenHash      String?          @unique @db.VarChar(128)
+  inviteExpiresAt      DateTime?
+  accessBlockedReason  String?          @db.Text
   lastLoginAt         DateTime?
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
@@ -115,6 +118,7 @@ model User {
   specialRequestsReviewed SpecialPaymentRequest[] @relation("SpecialRequestAdmin")
   chatSessions            ChatSession[]           @relation("ChatUser")
   chatSessionsJoined      ChatSession[]           @relation("ChatAdmin")
+  tutorAssignments        TutorCohortAssignment[]
   refreshTokens           RefreshToken[]
 
   @@index([cohortId])
@@ -162,6 +166,7 @@ model Cohort {
   announcements   Announcement[]
   certificates    Certificate[]
   specialRequests SpecialPaymentRequest[]
+  tutors          TutorCohortAssignment[]
 
   @@index([track, isActive])
   @@map("cohorts")
@@ -459,4 +464,19 @@ model ChatMessage {
 
   @@index([sessionId, createdAt])
   @@map("chat_messages")
+}
+
+model TutorCohortAssignment {
+  id         String   @id @default(cuid())
+  tutorId    String
+  cohortId   String
+  assignedAt DateTime @default(now())
+
+  tutor  User   @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  cohort Cohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+
+  @@unique([tutorId, cohortId])
+  @@index([tutorId])
+  @@index([cohortId])
+  @@map("tutor_cohort_assignments")
 }

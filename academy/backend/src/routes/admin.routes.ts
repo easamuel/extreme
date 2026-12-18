@@ -14,8 +14,9 @@ import {
   UserRole,
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
+import { env } from '../config/env';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { generatePaymentReference } from '../utils/crypto';
+import { generatePaymentReference, generateSecureToken, hashPassword, sha256Hex } from '../utils/crypto';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
 import {
   EMAIL_TEMPLATES,
@@ -23,6 +24,7 @@ import {
   sendAccessStatusEmail,
   sendEnrollmentActivationEmail,
   sendSpecialRequestDecisionEmail,
+  sendTutorInviteEmail,
 } from '../services/email.service';
 import { dispatchWhatsAppMessage } from '../services/whatsapp.service';
 import { getStudentBillingSummary } from './payments.routes';
@@ -1218,6 +1220,189 @@ router.post('/chats/:sessionId/handback-ai', async (req: Request, res: Response)
     include: { messages: { orderBy: { createdAt: 'asc' }, take: 200 } },
   });
   res.json({ session: updated });
+});
+
+/**
+ * Admin-Only Tutor Invitation & Course/Cohort Assignment System
+ */
+const inviteTutorSchema = z.object({
+  fullName: z.string().min(2).max(160),
+  email: z.string().email().max(255),
+  phoneNumber: z.string().min(7).max(32).optional().or(z.literal('')),
+  cohortIds: z.array(z.string().min(1)).default([]),
+});
+
+const updateTutorCohortsSchema = z.object({
+  cohortIds: z.array(z.string().min(1)),
+});
+
+router.get('/tutors', async (_req: Request, res: Response) => {
+  const tutors = await prisma.user.findMany({
+    where: { role: UserRole.TUTOR },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      phoneNumber: true,
+      enrollmentStatus: true,
+      emailVerifiedAt: true,
+      inviteTokenHash: true,
+      inviteExpiresAt: true,
+      lastLoginAt: true,
+      createdAt: true,
+      tutorAssignments: {
+        include: {
+          cohort: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              track: true,
+              _count: { select: { students: true, modules: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  res.json({
+    tutors: tutors.map((t) => ({
+      id: t.id,
+      fullName: t.fullName,
+      email: t.email,
+      phoneNumber: t.phoneNumber,
+      status: t.inviteTokenHash ? 'INVITE_PENDING' : t.enrollmentStatus,
+      lastLoginAt: t.lastLoginAt,
+      createdAt: t.createdAt,
+      cohorts: t.tutorAssignments.map((a) => ({
+        id: a.cohort.id,
+        name: a.cohort.name,
+        code: a.cohort.code,
+        track: a.cohort.track,
+        studentCount: a.cohort._count.students,
+        moduleCount: a.cohort._count.modules,
+      })),
+    })),
+  });
+});
+
+router.post('/tutors/invite', async (req: Request, res: Response) => {
+  const parsed = inviteTutorSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide tutor name and a valid email address.' });
+    return;
+  }
+
+  const email = parsed.data.email.trim().toLowerCase();
+  const fullName = sanitizePlainText(parsed.data.fullName);
+  const phone = sanitizePlainText(parsed.data.phoneNumber || 'Not provided');
+
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing) {
+    res.status(409).json({ error: 'An account with this email already exists.' });
+    return;
+  }
+
+  const rawInviteToken = generateSecureToken(32);
+  const inviteTokenHash = sha256Hex(rawInviteToken);
+  const inviteExpiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+  const placeholderPasswordHash = await hashPassword(generateSecureToken(24));
+
+  const validCohorts = parsed.data.cohortIds.length
+    ? await prisma.cohort.findMany({
+        where: { id: { in: parsed.data.cohortIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+
+  const tutor = await prisma.user.create({
+    data: {
+      fullName,
+      email,
+      phoneNumber: phone,
+      whatsappNumber: phone,
+      passwordHash: placeholderPasswordHash,
+      role: UserRole.TUTOR,
+      enrollmentStatus: EnrollmentStatus.ACTIVE,
+      inviteTokenHash,
+      inviteExpiresAt,
+      tutorAssignments: {
+        create: validCohorts.map((c) => ({ cohortId: c.id })),
+      },
+    },
+    select: { id: true, fullName: true, email: true },
+  });
+
+  const inviteUrl = `${env.APP_URL}/tutor-invite?token=${encodeURIComponent(rawInviteToken)}`;
+  const emailResult = await sendTutorInviteEmail({
+    to: tutor.email,
+    fullName: tutor.fullName,
+    cohortNames: validCohorts.map((c) => c.name),
+    inviteUrl,
+  });
+
+  res.status(201).json({
+    tutor,
+    inviteSent: emailResult.sent,
+    inviteUrl: emailResult.sent ? undefined : inviteUrl,
+  });
+});
+
+router.patch('/tutors/:id/cohorts', async (req: Request, res: Response) => {
+  const parsed = updateTutorCohortsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide a valid list of cohort IDs.' });
+    return;
+  }
+
+  const tutorId = String(req.params.id);
+  const tutor = await prisma.user.findFirst({ where: { id: tutorId, role: UserRole.TUTOR } });
+  if (!tutor) {
+    res.status(404).json({ error: 'Tutor not found.' });
+    return;
+  }
+
+  await prisma.$transaction([
+    prisma.tutorCohortAssignment.deleteMany({ where: { tutorId } }),
+    ...parsed.data.cohortIds.map((cohortId) =>
+      prisma.tutorCohortAssignment.create({ data: { tutorId, cohortId } })
+    ),
+  ]);
+
+  res.json({ updated: true });
+});
+
+router.post('/tutors/:id/resend-invite', async (req: Request, res: Response) => {
+  const tutorId = String(req.params.id);
+  const tutor = await prisma.user.findFirst({
+    where: { id: tutorId, role: UserRole.TUTOR },
+    include: { tutorAssignments: { include: { cohort: { select: { name: true } } } } },
+  });
+  if (!tutor) {
+    res.status(404).json({ error: 'Tutor not found.' });
+    return;
+  }
+
+  const rawInviteToken = generateSecureToken(32);
+  const inviteTokenHash = sha256Hex(rawInviteToken);
+  const inviteExpiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+
+  await prisma.user.update({
+    where: { id: tutor.id },
+    data: { inviteTokenHash, inviteExpiresAt },
+  });
+
+  const inviteUrl = `${env.APP_URL}/tutor-invite?token=${encodeURIComponent(rawInviteToken)}`;
+  const emailResult = await sendTutorInviteEmail({
+    to: tutor.email,
+    fullName: tutor.fullName,
+    cohortNames: tutor.tutorAssignments.map((a) => a.cohort.name),
+    inviteUrl,
+  });
+
+  res.json({ resent: true, inviteSent: emailResult.sent });
 });
 
 export default router;

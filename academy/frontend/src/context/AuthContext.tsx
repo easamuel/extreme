@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 
-export type UserRole = 'STUDENT' | 'ADMIN';
+export type UserRole = 'STUDENT' | 'TUTOR' | 'ADMIN';
 export type Track =
   | 'AI_SOFTWARE_DEVELOPMENT'
   | 'AI_AUTOMATION'

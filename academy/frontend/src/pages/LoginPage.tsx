@@ -25,6 +25,8 @@ export const LoginPage: React.FC = () => {
         await logout();
         setError('Please sign in through the restricted administration portal.');
         return;
+      } else if (user.role === 'TUTOR') {
+        navigate('/tutor');
       } else if (user.enrollmentStatus === 'PENDING_PAYMENT') {
         navigate('/checkout');
       } else {

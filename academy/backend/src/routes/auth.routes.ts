@@ -485,4 +485,146 @@ router.get('/users/:id', requireAuth, async (req: Request, res: Response) => {
   res.json({ user });
 });
 
+const acceptTutorInviteSchema = z.object({
+  token: z.string().min(16),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  phoneNumber: z.string().min(7).max(32).optional(),
+});
+
+/**
+ * Verify a Tutor invitation token before rendering the password setup screen.
+ */
+router.get('/tutor-invite/verify', async (req: Request, res: Response) => {
+  const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+  if (!token) {
+    res.status(400).json({ valid: false, error: 'Missing invitation token.' });
+    return;
+  }
+
+  const tokenHash = sha256Hex(token);
+  const tutor = await prisma.user.findUnique({
+    where: { inviteTokenHash: tokenHash },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      role: true,
+      inviteExpiresAt: true,
+      tutorAssignments: {
+        include: { cohort: { select: { id: true, name: true, code: true } } },
+      },
+    },
+  });
+
+  if (!tutor || tutor.role !== UserRole.TUTOR) {
+    res.status(400).json({ valid: false, error: 'Invitation link is invalid or already used.' });
+    return;
+  }
+
+  if (tutor.inviteExpiresAt && tutor.inviteExpiresAt < new Date()) {
+    res.status(400).json({
+      valid: false,
+      error: 'This invitation link has expired. Ask the administrator to resend your invite.',
+    });
+    return;
+  }
+
+  res.json({
+    valid: true,
+    tutor: {
+      fullName: tutor.fullName,
+      email: tutor.email,
+      cohorts: tutor.tutorAssignments.map((a) => a.cohort),
+    },
+  });
+});
+
+/**
+ * Accept a Tutor invitation: sets password, verifies email, and signs the Tutor in.
+ */
+router.post('/accept-tutor-invite', authRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = acceptTutorInviteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const first = Object.values(parsed.error.flatten().fieldErrors).flat().find(Boolean);
+      res.status(400).json({ error: first || 'Invalid password or token.' });
+      return;
+    }
+
+    const tokenHash = sha256Hex(parsed.data.token.trim());
+    const tutor = await prisma.user.findUnique({
+      where: { inviteTokenHash: tokenHash },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        track: true,
+        enrollmentStatus: true,
+        inviteExpiresAt: true,
+      },
+    });
+
+    if (!tutor || tutor.role !== UserRole.TUTOR) {
+      res.status(400).json({ error: 'Invitation link is invalid or has already been used.' });
+      return;
+    }
+
+    if (tutor.inviteExpiresAt && tutor.inviteExpiresAt < new Date()) {
+      res.status(400).json({ error: 'Invitation link has expired. Ask Admin to resend.' });
+      return;
+    }
+
+    const passwordHash = await hashPassword(parsed.data.password);
+    const updated = await prisma.user.update({
+      where: { id: tutor.id },
+      data: {
+        passwordHash,
+        emailVerifiedAt: new Date(),
+        enrollmentStatus: EnrollmentStatus.ACTIVE,
+        inviteTokenHash: null,
+        inviteExpiresAt: null,
+        lastLoginAt: new Date(),
+        ...(parsed.data.phoneNumber
+          ? {
+              phoneNumber: sanitizePlainText(parsed.data.phoneNumber),
+              whatsappNumber: sanitizePlainText(parsed.data.phoneNumber),
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        track: true,
+        enrollmentStatus: true,
+        emailVerifiedAt: true,
+      },
+    });
+
+    const rawRefreshToken = generateSecureToken(48);
+    const refreshHash = sha256Hex(rawRefreshToken);
+    const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+    await prisma.refreshToken.create({
+      data: {
+        userId: updated.id,
+        tokenHash: refreshHash,
+        expiresAt: refreshExpiresAt,
+        userAgent: req.header('user-agent')?.slice(0, 500) ?? null,
+        ipAddress: req.ip?.slice(0, 64) ?? null,
+      },
+    });
+
+    const accessToken = signAccessToken(updated.id, updated.role);
+    setAuthCookies(res, accessToken, rawRefreshToken);
+
+    res.json({ user: updated });
+  } catch (err) {
+    console.error('[Accept Tutor Invite Error]', err);
+    res.status(500).json({ error: 'Unable to activate tutor account right now.' });
+  }
+});
+
 export default router;

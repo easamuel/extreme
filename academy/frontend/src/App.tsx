@@ -26,6 +26,12 @@ const ExamRoomPage = lazy(() =>
 const AdminDashboardPage = lazy(() =>
   import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
 );
+const TutorDashboardPage = lazy(() =>
+  import('./pages/TutorDashboardPage').then((m) => ({ default: m.TutorDashboardPage }))
+);
+const AcceptTutorInvitePage = lazy(() =>
+  import('./pages/AcceptTutorInvitePage').then((m) => ({ default: m.AcceptTutorInvitePage }))
+);
 const AdminLoginPage = lazy(() =>
   import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
 );
@@ -68,6 +74,14 @@ const RequireAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }
   return <>{children}</>;
 };
 
+const RequireTutorRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, loading } = useAuth();
+  if (loading) return <RouteLoader />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== 'TUTOR' && user.role !== 'ADMIN') return <Navigate to="/dashboard" replace />;
+  return <>{children}</>;
+};
+
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
   useEffect(() => {
@@ -78,7 +92,10 @@ const ScrollToTop: React.FC = () => {
 
 const AppShell: React.FC = () => {
   const { pathname } = useLocation();
-  const isWorkspaceRoute = pathname.startsWith('/dashboard');
+  const isWorkspaceRoute =
+    pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/tutor') && !pathname.startsWith('/tutor-invite') ||
+    pathname.startsWith('/admin');
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -97,6 +114,7 @@ const AppShell: React.FC = () => {
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/tutor-invite" element={<AcceptTutorInvitePage />} />
             <Route path="/jj/web/admin" element={<AdminLoginPage />} />
             <Route path="/verify" element={<VerifyCertificatePage />} />
             <Route path="/verify/:serialNumber" element={<VerifyCertificatePage />} />
@@ -123,6 +141,14 @@ const AppShell: React.FC = () => {
                 <RequireActiveStudentRoute>
                   <ExamRoomPage />
                 </RequireActiveStudentRoute>
+              }
+            />
+            <Route
+              path="/tutor"
+              element={
+                <RequireTutorRoute>
+                  <TutorDashboardPage />
+                </RequireTutorRoute>
               }
             />
             <Route

@@ -52,6 +52,10 @@ interface BillingSummary {
   totalPaidNgn: number;
   remainingBalanceNgn: number;
   paidInstallmentsCount: number;
+  paidRegularInstallmentsCount?: number;
+  hasPaidSpecialRequest?: boolean;
+  splitHalfAmountNgn?: number;
+  canRequestSpecialPayment?: boolean;
   maxInstallments: number;
   minFirstPaymentNgn: number;
   isFullyPaid: boolean;
@@ -108,15 +112,21 @@ export const CheckoutPage: React.FC = () => {
       setSummary(sumRes);
       setTransactions(txRes.transactions);
 
+      const paidRegular = sumRes.paidRegularInstallmentsCount ?? sumRes.paidInstallmentsCount;
+      const isPostSpecialFirst = Boolean(sumRes.hasPaidSpecialRequest) && paidRegular === 0;
+
       if (!initialTabSetRef.current) {
         initialTabSetRef.current = true;
-        if (sumRes.specialRequests.some((r) => r.status === 'APPROVED')) {
+        if (!sumRes.hasPaidSpecialRequest && sumRes.specialRequests.some((r) => r.status === 'APPROVED')) {
           setActiveTab('special');
         }
       }
 
-      if (sumRes.paidInstallmentsCount >= 1) {
+      if (paidRegular >= 1) {
         setCustomAmount(String(sumRes.remainingBalanceNgn));
+      } else if (isPostSpecialFirst) {
+        const half = sumRes.splitHalfAmountNgn ?? Math.ceil(sumRes.remainingBalanceNgn / 2);
+        setCustomAmount(String(half));
       } else if (sumRes.remainingBalanceNgn > 0) {
         setCustomAmount((prev) => {
           const num = Number(prev);
@@ -347,6 +357,10 @@ export const CheckoutPage: React.FC = () => {
     ? appliedCoupon.finalPayableNgn
     : (summary?.remainingBalanceNgn ?? user?.cohort?.tuitionAmountNgn ?? 150000);
   const paidInstallments = summary?.paidInstallmentsCount ?? 0;
+  const paidRegularInstallments = summary?.paidRegularInstallmentsCount ?? paidInstallments;
+  const hasPaidSpecialRequest = Boolean(summary?.hasPaidSpecialRequest);
+  const splitHalfNgn = Math.ceil(remainingBalanceNgn / 2);
+  const showSpecialTab = !hasPaidSpecialRequest && paidInstallments === 0;
   const isFullyPaid = Boolean(summary?.isFullyPaid);
 
   const approvedSpecial = summary?.specialRequests.find((r) => r.status === 'APPROVED') ?? null;
@@ -459,7 +473,9 @@ export const CheckoutPage: React.FC = () => {
                   </div>
                   <div className="border-x border-slate-200">
                     <div className="text-[10px] uppercase tracking-wider text-slate-500">
-                      Paid ({paidInstallments}/2)
+                      {hasPaidSpecialRequest
+                        ? `Installments (${paidRegularInstallments}/2)`
+                        : `Paid (${paidInstallments}/2)`}
                     </div>
                     <div className="text-xs sm:text-sm font-bold text-[#00994d] mt-0.5">
                       {formatNgn(summary?.totalPaidNgn ?? 0)}
@@ -508,7 +524,11 @@ export const CheckoutPage: React.FC = () => {
                 {/* Payment Option Selector: loads ONLY the selected screen */}
                 {!isFullyPaid && (
                   <div className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div
+                      className={`grid grid-cols-1 gap-2 ${
+                        showSpecialTab ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => setActiveTab('installment')}
@@ -533,17 +553,19 @@ export const CheckoutPage: React.FC = () => {
                         Coupon{appliedCoupon ? ' (Applied)' : ''}
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('special')}
-                        className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border transition-colors cursor-pointer text-left sm:text-center ${
-                          activeTab === 'special'
-                            ? 'bg-[#0a192f] text-white border-[#0a192f]'
-                            : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
-                        }`}
-                      >
-                        Special Request ({specialStatusLabel})
-                      </button>
+                      {showSpecialTab && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('special')}
+                          className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border transition-colors cursor-pointer text-left sm:text-center ${
+                            activeTab === 'special'
+                              ? 'bg-[#0a192f] text-white border-[#0a192f]'
+                              : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
+                          }`}
+                        >
+                          Special Request ({specialStatusLabel})
+                        </button>
+                      )}
                     </div>
 
                     {/* SCREEN 1: INSTALLMENT */}
@@ -551,27 +573,68 @@ export const CheckoutPage: React.FC = () => {
                       <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                         <div className="flex items-center justify-between text-xs">
                           <label className="font-bold text-[#0a192f]">
-                            {paidInstallments === 0 ? 'Amount to Pay (Min ₦50,000)' : 'Final Balance'}
+                            {paidRegularInstallments >= 1
+                              ? 'Final Installment (2 of 2)'
+                              : hasPaidSpecialRequest
+                                ? `Installment 1 of 2 (Min ${formatNgn(splitHalfNgn)})`
+                                : 'Amount to Pay (Min ₦50,000)'}
                           </label>
-                          <span className="text-slate-500">Max 2 payments</span>
+                          <span className="text-slate-500">
+                            {hasPaidSpecialRequest
+                              ? 'Remaining split into 2'
+                              : 'Max 2 payments'}
+                          </span>
                         </div>
+
+                        {hasPaidSpecialRequest && paidRegularInstallments === 0 && (
+                          <div className="grid grid-cols-2 gap-2.5 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => setCustomAmount(String(splitHalfNgn))}
+                              className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                                Number(customAmount) === splitHalfNgn
+                                  ? 'border-[#0a192f] bg-[#0a192f] text-white'
+                                  : 'border-slate-200 bg-[#f8fafc] text-[#0a192f] hover:border-[#0a192f]'
+                              }`}
+                            >
+                              <div className="text-[10px] uppercase opacity-75">1st Split (50%)</div>
+                              <div className="text-sm font-bold mt-0.5">{formatNgn(splitHalfNgn)}</div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCustomAmount(String(remainingBalanceNgn))}
+                              className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                                Number(customAmount) === remainingBalanceNgn
+                                  ? 'border-[#0a192f] bg-[#0a192f] text-white'
+                                  : 'border-slate-200 bg-[#f8fafc] text-[#0a192f] hover:border-[#0a192f]'
+                              }`}
+                            >
+                              <div className="text-[10px] uppercase opacity-75">Full Balance</div>
+                              <div className="text-sm font-bold mt-0.5">
+                                {formatNgn(remainingBalanceNgn)}
+                              </div>
+                            </button>
+                          </div>
+                        )}
 
                         <input
                           type="number"
                           min={
-                            paidInstallments === 0
-                              ? Math.min(50000, remainingBalanceNgn)
-                              : remainingBalanceNgn
+                            paidRegularInstallments >= 1
+                              ? remainingBalanceNgn
+                              : hasPaidSpecialRequest
+                                ? splitHalfNgn
+                                : Math.min(50000, remainingBalanceNgn)
                           }
                           max={remainingBalanceNgn}
-                          step={1000}
-                          disabled={paidInstallments >= 1}
+                          step={500}
+                          disabled={paidRegularInstallments >= 1}
                           value={customAmount}
                           onChange={(e) => setCustomAmount(e.target.value)}
                           className="w-full rounded-xl border border-slate-300 px-4 py-3 text-lg font-bold text-[#0a192f] focus:border-[#00994d] focus:outline-none disabled:bg-slate-100"
                         />
 
-                        {paidInstallments === 0 && (
+                        {!hasPaidSpecialRequest && paidRegularInstallments === 0 && (
                           <div className="flex flex-wrap gap-2">
                             {[50000, 75000, 100000, remainingBalanceNgn]
                               .filter((v, idx, arr) => v <= remainingBalanceNgn && arr.indexOf(v) === idx)
@@ -670,7 +733,7 @@ export const CheckoutPage: React.FC = () => {
                     )}
 
                     {/* SCREEN 3: SPECIAL REQUEST */}
-                    {activeTab === 'special' && (
+                    {showSpecialTab && activeTab === 'special' && (
                       <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                         {approvedSpecial ? (
                           <div className="space-y-3">

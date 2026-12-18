@@ -68,6 +68,7 @@ export async function getStudentBillingSummary(userId: string) {
   const paidTransactions = await prisma.transaction.findMany({
     where: { userId, status: TransactionStatus.PAID },
     orderBy: { verifiedAt: 'asc' },
+    include: { specialRequest: { select: { id: true } } },
   });
 
   const totalPaidNgn = paidTransactions.reduce((sum, tx) => sum + tx.amountPaid, 0);
@@ -86,6 +87,14 @@ export async function getStudentBillingSummary(userId: string) {
     },
   });
 
+  const paidSpecialCount = paidTransactions.filter((tx) => Boolean(tx.specialRequest)).length;
+  const hasPaidSpecialRequest =
+    paidSpecialCount > 0 || specialRequests.some((r) => r.status === SpecialRequestStatus.PAID);
+  const paidRegularInstallmentsCount = hasPaidSpecialRequest
+    ? Math.max(0, paidTransactions.length - Math.max(1, paidSpecialCount))
+    : paidTransactions.length;
+  const splitHalfAmountNgn = Math.ceil(remainingBalanceNgn / 2);
+
   return {
     user,
     cohort,
@@ -95,6 +104,10 @@ export async function getStudentBillingSummary(userId: string) {
     totalPaidNgn,
     remainingBalanceNgn,
     paidInstallmentsCount,
+    paidRegularInstallmentsCount,
+    hasPaidSpecialRequest,
+    splitHalfAmountNgn,
+    canRequestSpecialPayment: !hasPaidSpecialRequest && paidTransactions.length === 0,
     maxInstallments: MAX_INSTALLMENTS,
     minFirstPaymentNgn: MIN_FIRST_PAYMENT_NGN,
     isFullyPaid: remainingBalanceNgn === 0 && (totalPaidNgn > 0 || totalDiscountNgn >= baseTuitionNgn),
@@ -171,6 +184,10 @@ router.get('/summary', requireAuth, async (req: Request, res: Response) => {
     totalPaidNgn: summary.totalPaidNgn,
     remainingBalanceNgn: summary.remainingBalanceNgn,
     paidInstallmentsCount: summary.paidInstallmentsCount,
+    paidRegularInstallmentsCount: summary.paidRegularInstallmentsCount,
+    hasPaidSpecialRequest: summary.hasPaidSpecialRequest,
+    splitHalfAmountNgn: summary.splitHalfAmountNgn,
+    canRequestSpecialPayment: summary.canRequestSpecialPayment,
     maxInstallments: summary.maxInstallments,
     minFirstPaymentNgn: summary.minFirstPaymentNgn,
     isFullyPaid: summary.isFullyPaid,
@@ -449,19 +466,41 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
     // Determine exact installment amount
     let chargeAmountNgn = parsed.data.customAmountNgn ?? maxPayableNgn;
 
-    if (summary.paidInstallmentsCount === 0) {
+    if (summary.hasPaidSpecialRequest) {
+      // After initial special payment: remaining balance can be split into 2 equal installments
+      if (summary.paidRegularInstallmentsCount === 0) {
+        const halfSplitMin = Math.ceil(maxPayableNgn / 2);
+        if (chargeAmountNgn < halfSplitMin) {
+          res.status(400).json({
+            error: `Your remaining balance can be split into 2 installments. Minimum for this installment is NGN ${new Intl.NumberFormat('en-NG').format(halfSplitMin)} (50% of remaining balance).`,
+          });
+          return;
+        }
+        if (chargeAmountNgn > maxPayableNgn) {
+          chargeAmountNgn = maxPayableNgn;
+        }
+      } else {
+        if (chargeAmountNgn < maxPayableNgn) {
+          res.status(400).json({
+            error: `This is your final installment and must settle the remaining balance of NGN ${new Intl.NumberFormat('en-NG').format(maxPayableNgn)}.`,
+          });
+          return;
+        }
+        chargeAmountNgn = maxPayableNgn;
+      }
+    } else if (summary.paidInstallmentsCount === 0) {
       // First installment: minimum NGN 50,000 (or full balance if discounted below 50k)
       const effectiveMin = Math.min(MIN_FIRST_PAYMENT_NGN, maxPayableNgn);
       if (chargeAmountNgn < effectiveMin) {
         res.status(400).json({
-          error: `Minimum initial payment is NGN ${new Intl.NumberFormat('en-NG').format(effectiveMin)}. Use "Request Special Initial Payment" if you need to start with a smaller amount.`,
+          error: `Minimum initial payment is NGN ${new Intl.NumberFormat('en-NG').format(effectiveMin)}. Use "Special Request" if you need to start with a smaller amount.`,
         });
         return;
       }
       if (chargeAmountNgn > maxPayableNgn) {
         chargeAmountNgn = maxPayableNgn;
       }
-    } else if (summary.paidInstallmentsCount === 1) {
+    } else if (summary.paidInstallmentsCount >= 1) {
       // Second and final installment must settle the full remaining balance
       if (chargeAmountNgn < maxPayableNgn) {
         res.status(400).json({

@@ -448,6 +448,35 @@ export async function sendAccessStatusEmail(params: {
   });
 }
 
+export async function sendTutorInviteEmail(params: {
+  to: string;
+  fullName: string;
+  cohortNames: string[];
+  inviteUrl: string;
+}): Promise<SendEmailResult> {
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: 'You Have Been Invited as a Tutor — ExtremeSolutions Academy',
+    template: {
+      title: 'Tutor Account Invitation',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs: [
+        'You have been invited by the ExtremeSolutions Academy administration to join as a Cohort Tutor.',
+        'Click the button below to set your password and access your Tutor Dashboard.',
+      ],
+      summaryItems: [
+        {
+          label: 'Assigned Courses',
+          value: params.cohortNames.length > 0 ? params.cohortNames.join(', ') : 'Assigned upon onboarding',
+        },
+        { label: 'Invite Link Expires', value: '72 Hours' },
+      ],
+      ctaLabel: 'Accept Invitation & Set Password',
+      ctaUrl: params.inviteUrl,
+    },
+  });
+}
+
 export const EMAIL_TEMPLATES = {
   TUITION_REMINDER: {
     id: 'TUITION_REMINDER',
