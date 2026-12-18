@@ -179,6 +179,36 @@ export const TutorDashboardPage: React.FC = () => {
   });
   const [savingAnn, setSavingAnn] = useState(false);
 
+  // Tutor Assignment creation form
+  const [asgForm, setAsgForm] = useState({
+    moduleId: '',
+    title: '',
+    instructions: '',
+    deadline: '',
+    maxScore: '100',
+  });
+  const [savingAsg, setSavingAsg] = useState(false);
+
+  // Tutor Post-Class Quiz + Question form
+  const [quizForm, setQuizForm] = useState({
+    cohortId: '',
+    title: '',
+    description: '',
+    durationMinutes: '15',
+    passingScorePercent: '70',
+  });
+  const [savingQuiz, setSavingQuiz] = useState(false);
+  const [selectedQuizId, setSelectedQuizId] = useState('');
+  const [qForm, setQForm] = useState({
+    questionText: '',
+    optionA: '',
+    optionB: '',
+    optionC: '',
+    optionD: '',
+    correctOptionIndex: '0',
+    points: '10',
+  });
+
   // Submission review form state
   const [reviewDrafts, setReviewDrafts] = useState<
     Record<string, { score: string; feedback: string }>
@@ -194,6 +224,10 @@ export const TutorDashboardPage: React.FC = () => {
       if (res.cohorts.length > 0) {
         setModForm((prev) => ({ ...prev, cohortId: prev.cohortId || res.cohorts[0].id }));
         setAnnForm((prev) => ({ ...prev, cohortId: prev.cohortId || res.cohorts[0].id }));
+        setQuizForm((prev) => ({ ...prev, cohortId: prev.cohortId || res.cohorts[0].id }));
+      }
+      if (res.modules.length > 0) {
+        setAsgForm((prev) => ({ ...prev, moduleId: prev.moduleId || res.modules[0].id }));
       }
       const drafts: Record<string, { score: string; feedback: string }> = {};
       for (const s of res.submissions) {
@@ -264,6 +298,101 @@ export const TutorDashboardPage: React.FC = () => {
       setError(err instanceof ApiError ? err.message : 'Unable to post announcement.');
     } finally {
       setSavingAnn(false);
+    }
+  };
+
+  const handleCreateAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAsg(true);
+    setBanner('');
+    setError('');
+    try {
+      await apiRequest('/tutor/assignments', {
+        method: 'POST',
+        body: JSON.stringify({
+          moduleId: asgForm.moduleId,
+          title: asgForm.title,
+          instructions: asgForm.instructions,
+          deadline: asgForm.deadline,
+          maxScore: Number(asgForm.maxScore || 100),
+          isRequired: true,
+        }),
+      });
+      setBanner('Assignment published to cohort students.');
+      setAsgForm((prev) => ({ ...prev, title: '', instructions: '', deadline: '' }));
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to create assignment.');
+    } finally {
+      setSavingAsg(false);
+    }
+  };
+
+  const handleCreateQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingQuiz(true);
+    setBanner('');
+    setError('');
+    try {
+      const res = await apiRequest<{ assessment: { id: string; title: string } }>(
+        '/tutor/assessments',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            cohortId: quizForm.cohortId,
+            title: quizForm.title,
+            description: quizForm.description,
+            durationMinutes: Number(quizForm.durationMinutes || 15),
+            passingScorePercent: Number(quizForm.passingScorePercent || 70),
+          }),
+        }
+      );
+      setBanner(`Post-class quiz "${res.assessment.title}" created! Add questions below.`);
+      setSelectedQuizId(res.assessment.id);
+      setQuizForm((prev) => ({ ...prev, title: '', description: '' }));
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to create quiz.');
+    } finally {
+      setSavingQuiz(false);
+    }
+  };
+
+  const handleAddQuizQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedQuizId) return;
+    const options = [qForm.optionA, qForm.optionB, qForm.optionC, qForm.optionD]
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (options.length < 2) {
+      setError('Provide at least 2 options.');
+      return;
+    }
+    setBanner('');
+    setError('');
+    try {
+      await apiRequest(`/tutor/assessments/${selectedQuizId}/questions`, {
+        method: 'POST',
+        body: JSON.stringify({
+          questionText: qForm.questionText,
+          options,
+          correctOptionIndex: Math.min(Number(qForm.correctOptionIndex), options.length - 1),
+          points: Number(qForm.points || 10),
+        }),
+      });
+      setBanner('Question added to quiz.');
+      setQForm({
+        questionText: '',
+        optionA: '',
+        optionB: '',
+        optionC: '',
+        optionD: '',
+        correctOptionIndex: '0',
+        points: '10',
+      });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to add question.');
     }
   };
 
@@ -891,10 +1020,73 @@ export const TutorDashboardPage: React.FC = () => {
                 </button>
               </form>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
-                <h3 className="text-sm font-bold text-[#0a192f]">
-                  Published Modules ({data.modules.length})
-                </h3>
+              <div className="space-y-6">
+                <form
+                  onSubmit={handleCreateAssignment}
+                  className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3.5"
+                >
+                  <div className="text-sm font-bold text-[#0a192f]">
+                    Add Assignment to Published Module
+                  </div>
+                  <select
+                    required
+                    value={asgForm.moduleId}
+                    onChange={(e) => setAsgForm({ ...asgForm, moduleId: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    <option value="">-- Select Module --</option>
+                    {data.modules.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.cohort.code} · Week {m.weekNumber}: {m.title}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Assignment title"
+                    value={asgForm.title}
+                    onChange={(e) => setAsgForm({ ...asgForm, title: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    required
+                    placeholder="Instructions for students..."
+                    value={asgForm.instructions}
+                    onChange={(e) => setAsgForm({ ...asgForm, instructions: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-3">
+                    <input
+                      type="datetime-local"
+                      required
+                      value={asgForm.deadline}
+                      onChange={(e) => setAsgForm({ ...asgForm, deadline: e.target.value })}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={asgForm.maxScore}
+                      onChange={(e) => setAsgForm({ ...asgForm, maxScore: e.target.value })}
+                      placeholder="Max Score"
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingAsg || data.modules.length === 0}
+                    className="w-full rounded-xl bg-[#00994d] py-2.5 text-xs font-bold text-white hover:bg-[#007d3f] disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingAsg ? 'Publishing...' : 'Publish Assignment'}
+                  </button>
+                </form>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
+                  <h3 className="text-sm font-bold text-[#0a192f]">
+                    Published Modules ({data.modules.length})
+                  </h3>
                 <div className="space-y-2.5 max-h-[520px] overflow-y-auto">
                   {data.modules.map((m) => (
                     <div key={m.id} className="rounded-xl border border-slate-200 p-3.5 text-xs">
@@ -911,6 +1103,7 @@ export const TutorDashboardPage: React.FC = () => {
                   {data.modules.length === 0 && (
                     <p className="text-xs text-slate-400">No modules published yet.</p>
                   )}
+                </div>
                 </div>
               </div>
             </div>
@@ -1076,26 +1269,184 @@ export const TutorDashboardPage: React.FC = () => {
             </div>
           )}
 
-          {/* VIEW 6: ASSESSMENTS */}
+          {/* VIEW 6: ASSESSMENTS & POST-CLASS QUIZ BUILDER */}
           {activeView === 'assessments' && data && (
-            <div className="grid md:grid-cols-2 gap-4">
-              {data.assessments.map((ex) => (
-                <div key={ex.id} className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <div className="text-[10px] font-bold uppercase text-[#00994d]">
-                    {ex.cohort.code} · {ex.durationMinutes} min · Pass {ex.passingScorePercent}%
+            <div className="grid lg:grid-cols-2 gap-6">
+              <div className="space-y-5">
+                <form
+                  onSubmit={handleCreateQuiz}
+                  className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3.5"
+                >
+                  <h3 className="text-sm font-bold text-[#0a192f]">Create Post-Class Quiz</h3>
+                  <select
+                    value={quizForm.cohortId}
+                    onChange={(e) => setQuizForm({ ...quizForm, cohortId: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    {data.cohorts.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Quiz title (e.g. Week 1 Post-Class Quiz)"
+                    value={quizForm.title}
+                    onChange={(e) => setQuizForm({ ...quizForm, title: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    required
+                    placeholder="Quiz instructions..."
+                    value={quizForm.description}
+                    onChange={(e) => setQuizForm({ ...quizForm, description: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-3">
+                    <input
+                      type="number"
+                      min={2}
+                      value={quizForm.durationMinutes}
+                      onChange={(e) =>
+                        setQuizForm({ ...quizForm, durationMinutes: e.target.value })
+                      }
+                      placeholder="Duration (min)"
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={quizForm.passingScorePercent}
+                      onChange={(e) =>
+                        setQuizForm({ ...quizForm, passingScorePercent: e.target.value })
+                      }
+                      placeholder="Pass Mark (%)"
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
                   </div>
-                  <div className="mt-1 text-base font-bold text-[#0a192f]">{ex.title}</div>
-                  <div className="mt-3 flex gap-4 text-xs text-slate-500">
-                    <span>{ex._count.questions} questions</span>
-                    <span>{ex._count.attempts} attempts</span>
+                  <button
+                    type="submit"
+                    disabled={savingQuiz || data.cohorts.length === 0}
+                    className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                  >
+                    {savingQuiz ? 'Creating...' : 'Create & Publish Quiz'}
+                  </button>
+                </form>
+
+                <form
+                  onSubmit={handleAddQuizQuestion}
+                  className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3"
+                >
+                  <h3 className="text-sm font-bold text-[#0a192f]">Add Question to Quiz</h3>
+                  <select
+                    required
+                    value={selectedQuizId}
+                    onChange={(e) => setSelectedQuizId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    <option value="">-- Select Quiz --</option>
+                    {data.assessments.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.cohort.code} · {ex.title} ({ex._count.questions} Qs)
+                      </option>
+                    ))}
+                  </select>
+                  {selectedQuizId && (
+                    <>
+                      <textarea
+                        rows={2}
+                        required
+                        placeholder="Question text..."
+                        value={qForm.questionText}
+                        onChange={(e) => setQForm({ ...qForm, questionText: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          required
+                          placeholder="Option A"
+                          value={qForm.optionA}
+                          onChange={(e) => setQForm({ ...qForm, optionA: e.target.value })}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          required
+                          placeholder="Option B"
+                          value={qForm.optionB}
+                          onChange={(e) => setQForm({ ...qForm, optionB: e.target.value })}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Option C"
+                          value={qForm.optionC}
+                          onChange={(e) => setQForm({ ...qForm, optionC: e.target.value })}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Option D"
+                          value={qForm.optionD}
+                          onChange={(e) => setQForm({ ...qForm, optionD: e.target.value })}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <select
+                        value={qForm.correctOptionIndex}
+                        onChange={(e) =>
+                          setQForm({ ...qForm, correctOptionIndex: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        <option value="0">Correct: Option A</option>
+                        <option value="1">Correct: Option B</option>
+                        <option value="2">Correct: Option C</option>
+                        <option value="3">Correct: Option D</option>
+                      </select>
+                      <button
+                        type="submit"
+                        className="w-full rounded-xl bg-[#00994d] py-2.5 text-xs font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                      >
+                        Add Question
+                      </button>
+                    </>
+                  )}
+                </form>
+              </div>
+
+              <div className="space-y-3">
+                {data.assessments.map((ex) => (
+                  <div key={ex.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                    <div className="text-[10px] font-bold uppercase text-[#00994d]">
+                      {ex.cohort.code} · {ex.durationMinutes} min · Pass {ex.passingScorePercent}%
+                    </div>
+                    <div className="mt-1 text-base font-bold text-[#0a192f]">{ex.title}</div>
+                    <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
+                      <span>
+                        {ex._count.questions} questions · {ex._count.attempts} attempts
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedQuizId(ex.id)}
+                        className="font-bold text-[#00994d] hover:underline cursor-pointer"
+                      >
+                        + Add Questions
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
-              {data.assessments.length === 0 && (
-                <div className="md:col-span-2 rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-                  No assessments in your assigned cohorts yet.
-                </div>
-              )}
+                ))}
+                {data.assessments.length === 0 && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+                    No quizzes created yet.
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

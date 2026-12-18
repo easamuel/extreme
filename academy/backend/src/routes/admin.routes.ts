@@ -220,10 +220,10 @@ router.post('/cohorts', async (req: Request, res: Response) => {
 const moduleSchema = z.object({
   cohortId: z.string().min(1),
   weekNumber: z.number().int().min(1).max(52),
-  title: z.string().min(3).max(200),
-  summary: z.string().min(3).max(4000),
+  title: z.string().min(2).max(200),
+  summary: z.string().min(2).max(4000),
   zoomJoinUrl: z.string().max(1024).optional().or(z.literal('')),
-  scheduledAt: z.string().datetime().optional().or(z.literal('')),
+  scheduledAt: z.string().optional().or(z.literal('')),
   replayVideoUrl: z.string().max(1024).optional().or(z.literal('')),
   slideResourceUrl: z.string().max(1024).optional().or(z.literal('')),
   isPublished: z.boolean().default(true),
@@ -236,21 +236,39 @@ router.post('/modules', async (req: Request, res: Response) => {
     return;
   }
 
-  const mod = await prisma.module.create({
-    data: {
+  const dataPayload = {
+    title: sanitizePlainText(parsed.data.title),
+    summary: sanitizePlainText(parsed.data.summary),
+    zoomJoinUrl: parsed.data.zoomJoinUrl ? sanitizeHttpUrl(parsed.data.zoomJoinUrl) : null,
+    scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
+    replayVideoUrl: parsed.data.replayVideoUrl ? sanitizeHttpUrl(parsed.data.replayVideoUrl) : null,
+    slideResourceUrl: parsed.data.slideResourceUrl
+      ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
+      : null,
+    isPublished: parsed.data.isPublished,
+  };
+
+  const mod = await prisma.module.upsert({
+    where: {
+      cohortId_weekNumber: {
+        cohortId: parsed.data.cohortId,
+        weekNumber: parsed.data.weekNumber,
+      },
+    },
+    update: dataPayload,
+    create: {
       cohortId: parsed.data.cohortId,
       weekNumber: parsed.data.weekNumber,
-      title: sanitizePlainText(parsed.data.title),
-      summary: sanitizePlainText(parsed.data.summary),
-      zoomJoinUrl: sanitizeHttpUrl(parsed.data.zoomJoinUrl),
-      scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
-      replayVideoUrl: sanitizeHttpUrl(parsed.data.replayVideoUrl),
-      slideResourceUrl: sanitizeHttpUrl(parsed.data.slideResourceUrl),
-      isPublished: parsed.data.isPublished,
+      ...dataPayload,
     },
   });
 
   res.status(201).json({ module: mod });
+});
+
+router.delete('/modules/:id', async (req: Request, res: Response) => {
+  await prisma.module.delete({ where: { id: String(req.params.id) } });
+  res.json({ deleted: true });
 });
 
 router.patch('/modules/:id', async (req: Request, res: Response) => {
@@ -290,9 +308,9 @@ router.patch('/modules/:id', async (req: Request, res: Response) => {
  */
 const assignmentCreateSchema = z.object({
   moduleId: z.string().min(1),
-  title: z.string().min(3).max(200),
+  title: z.string().min(2).max(200),
   instructions: z.string().min(5).max(8000),
-  deadline: z.string().datetime(),
+  deadline: z.string().min(4),
   maxScore: z.number().int().min(1).max(1000).default(100),
   isRequired: z.boolean().default(true),
 });
@@ -304,18 +322,29 @@ router.post('/assignments', async (req: Request, res: Response) => {
     return;
   }
 
+  const deadlineDate = new Date(parsed.data.deadline);
+  if (Number.isNaN(deadlineDate.getTime())) {
+    res.status(400).json({ error: 'Please select a valid deadline date and time.' });
+    return;
+  }
+
   const assignment = await prisma.assignment.create({
     data: {
       moduleId: parsed.data.moduleId,
       title: sanitizePlainText(parsed.data.title),
       instructions: sanitizePlainText(parsed.data.instructions),
-      deadline: new Date(parsed.data.deadline),
+      deadline: deadlineDate,
       maxScore: parsed.data.maxScore,
       isRequired: parsed.data.isRequired,
     },
   });
 
   res.status(201).json({ assignment });
+});
+
+router.delete('/assignments/:id', async (req: Request, res: Response) => {
+  await prisma.assignment.delete({ where: { id: String(req.params.id) } });
+  res.json({ deleted: true });
 });
 
 router.get('/submissions', async (req: Request, res: Response) => {
@@ -402,12 +431,12 @@ router.get('/assessments', async (_req: Request, res: Response) => {
 
 const assessmentCreateSchema = z.object({
   cohortId: z.string().min(1),
-  title: z.string().min(3).max(200),
-  description: z.string().min(5).max(3000),
-  durationMinutes: z.number().int().min(5).max(240),
+  title: z.string().min(2).max(200),
+  description: z.string().min(3).max(3000),
+  durationMinutes: z.number().int().min(2).max(240),
   passingScorePercent: z.number().int().min(1).max(100).default(70),
-  startWindow: z.string().datetime(),
-  endWindow: z.string().datetime(),
+  startWindow: z.string().optional().or(z.literal('')),
+  endWindow: z.string().optional().or(z.literal('')),
   maxTabViolations: z.number().int().min(1).max(10).default(2),
   isPublished: z.boolean().default(true),
 });
@@ -419,6 +448,11 @@ router.post('/assessments', async (req: Request, res: Response) => {
     return;
   }
 
+  const startDate = parsed.data.startWindow ? new Date(parsed.data.startWindow) : new Date();
+  const endDate = parsed.data.endWindow
+    ? new Date(parsed.data.endWindow)
+    : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
   const assessment = await prisma.assessment.create({
     data: {
       cohortId: parsed.data.cohortId,
@@ -426,14 +460,32 @@ router.post('/assessments', async (req: Request, res: Response) => {
       description: sanitizePlainText(parsed.data.description),
       durationMinutes: parsed.data.durationMinutes,
       passingScorePercent: parsed.data.passingScorePercent,
-      startWindow: new Date(parsed.data.startWindow),
-      endWindow: new Date(parsed.data.endWindow),
+      startWindow: startDate,
+      endWindow: endDate,
       maxTabViolations: parsed.data.maxTabViolations,
       isPublished: parsed.data.isPublished,
     },
   });
 
   res.status(201).json({ assessment });
+});
+
+router.get('/assessments/:id/questions', async (req: Request, res: Response) => {
+  const questions = await prisma.question.findMany({
+    where: { assessmentId: String(req.params.id) },
+    orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
+  });
+  res.json({ questions });
+});
+
+router.delete('/questions/:id', async (req: Request, res: Response) => {
+  await prisma.question.delete({ where: { id: String(req.params.id) } });
+  res.json({ deleted: true });
+});
+
+router.delete('/assessments/:id', async (req: Request, res: Response) => {
+  await prisma.assessment.delete({ where: { id: String(req.params.id) } });
+  res.json({ deleted: true });
 });
 
 const questionCreateSchema = z.object({

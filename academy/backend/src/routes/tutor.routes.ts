@@ -281,4 +281,132 @@ router.post('/announcements', async (req: Request, res: Response) => {
   res.status(201).json({ announcement: ann });
 });
 
+const tutorAssignmentSchema = z.object({
+  moduleId: z.string().min(1),
+  title: z.string().min(2).max(200),
+  instructions: z.string().min(5).max(8000),
+  deadline: z.string().min(4),
+  maxScore: z.number().int().min(1).max(1000).default(100),
+  isRequired: z.boolean().default(true),
+});
+
+router.post('/assignments', async (req: Request, res: Response) => {
+  const parsed = tutorAssignmentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid assignment payload.' });
+    return;
+  }
+
+  const mod = await prisma.module.findUnique({
+    where: { id: parsed.data.moduleId },
+    select: { cohortId: true },
+  });
+  if (!mod) {
+    res.status(404).json({ error: 'Module not found.' });
+    return;
+  }
+
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(mod.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: module belongs to an unassigned cohort.' });
+    return;
+  }
+
+  const assignment = await prisma.assignment.create({
+    data: {
+      moduleId: parsed.data.moduleId,
+      title: sanitizePlainText(parsed.data.title),
+      instructions: sanitizePlainText(parsed.data.instructions),
+      deadline: new Date(parsed.data.deadline),
+      maxScore: parsed.data.maxScore,
+      isRequired: parsed.data.isRequired,
+    },
+  });
+
+  res.status(201).json({ assignment });
+});
+
+const tutorAssessmentSchema = z.object({
+  cohortId: z.string().min(1),
+  title: z.string().min(2).max(200),
+  description: z.string().min(3).max(3000),
+  durationMinutes: z.number().int().min(2).max(240).default(15),
+  passingScorePercent: z.number().int().min(1).max(100).default(70),
+  maxTabViolations: z.number().int().min(1).max(10).default(2),
+});
+
+router.post('/assessments', async (req: Request, res: Response) => {
+  const parsed = tutorAssessmentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid quiz payload.' });
+    return;
+  }
+
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(parsed.data.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: cohort not assigned to your tutor account.' });
+    return;
+  }
+
+  const assessment = await prisma.assessment.create({
+    data: {
+      cohortId: parsed.data.cohortId,
+      title: sanitizePlainText(parsed.data.title),
+      description: sanitizePlainText(parsed.data.description),
+      durationMinutes: parsed.data.durationMinutes,
+      passingScorePercent: parsed.data.passingScorePercent,
+      startWindow: new Date(),
+      endWindow: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      maxTabViolations: parsed.data.maxTabViolations,
+      isPublished: true,
+    },
+  });
+
+  res.status(201).json({ assessment });
+});
+
+const tutorQuestionSchema = z.object({
+  questionText: z.string().min(5).max(4000),
+  codeSnippet: z.string().max(4000).optional().or(z.literal('')),
+  options: z.array(z.string().min(1).max(1000)).min(2).max(6),
+  correctOptionIndex: z.number().int().min(0).max(5),
+  points: z.number().int().min(1).max(100).default(5),
+});
+
+router.post('/assessments/:id/questions', async (req: Request, res: Response) => {
+  const parsed = tutorQuestionSchema.safeParse(req.body);
+  if (!parsed.success || parsed.data.correctOptionIndex >= parsed.data.options.length) {
+    res.status(400).json({ error: 'Invalid question payload.' });
+    return;
+  }
+
+  const assessment = await prisma.assessment.findUnique({
+    where: { id: String(req.params.id) },
+    select: { id: true, cohortId: true },
+  });
+  if (!assessment) {
+    res.status(404).json({ error: 'Quiz not found.' });
+    return;
+  }
+
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(assessment.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: quiz belongs to an unassigned cohort.' });
+    return;
+  }
+
+  const question = await prisma.question.create({
+    data: {
+      assessmentId: assessment.id,
+      questionText: sanitizePlainText(parsed.data.questionText),
+      codeSnippet: parsed.data.codeSnippet ? parsed.data.codeSnippet.trim() : null,
+      optionsJson: parsed.data.options.map((o) => sanitizePlainText(o)),
+      correctOptionIndex: parsed.data.correctOptionIndex,
+      points: parsed.data.points,
+    },
+  });
+
+  res.status(201).json({ question });
+});
+
 export default router;

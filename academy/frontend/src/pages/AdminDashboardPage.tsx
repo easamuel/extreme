@@ -88,11 +88,21 @@ interface CohortRow {
     id: string;
     weekNumber: number;
     title: string;
+    summary?: string;
+    scheduledAt?: string | null;
     zoomJoinUrl: string | null;
     replayVideoUrl: string | null;
     slideResourceUrl: string | null;
     isPublished: boolean;
+    assignments?: Array<{
+      id: string;
+      title: string;
+      deadline: string;
+      maxScore: number;
+      isRequired: boolean;
+    }>;
   }>;
+  _count?: { students: number; assessments: number };
 }
 
 interface AssessmentRow {
@@ -252,12 +262,59 @@ export const AdminDashboardPage: React.FC = () => {
   // New module form
   const [modForm, setModForm] = useState({
     cohortId: '',
-    weekNumber: '2',
+    weekNumber: '1',
     title: '',
     summary: '',
+    scheduledAt: '',
     zoomJoinUrl: '',
     replayVideoUrl: '',
     slideResourceUrl: '',
+  });
+
+  // Course Compiler sub-tool selector
+  const [compilerTool, setCompilerTool] = useState<'module' | 'assignment' | 'quiz' | 'announcement'>('module');
+
+  // Assignment creation form
+  const [asgForm, setAsgForm] = useState({
+    cohortId: '',
+    moduleId: '',
+    title: '',
+    instructions: '',
+    deadline: '',
+    maxScore: '100',
+    isRequired: true,
+  });
+
+  // Post-Class Quiz creation & Question Builder state
+  const [quizForm, setQuizForm] = useState({
+    cohortId: '',
+    title: '',
+    description: '',
+    durationMinutes: '15',
+    passingScorePercent: '70',
+    maxTabViolations: '2',
+  });
+  const [activeQuizId, setActiveQuizId] = useState('');
+  const [quizQuestions, setQuizQuestions] = useState<
+    Array<{ id: string; questionText: string; optionsJson: string[]; correctOptionIndex: number; points: number }>
+  >([]);
+  const [qForm, setQForm] = useState({
+    questionText: '',
+    codeSnippet: '',
+    optionA: '',
+    optionB: '',
+    optionC: '',
+    optionD: '',
+    correctOptionIndex: '0',
+    points: '10',
+  });
+
+  // Announcement creation form
+  const [annForm, setAnnForm] = useState({
+    cohortId: '',
+    title: '',
+    body: '',
+    priority: 'NORMAL' as 'NORMAL' | 'URGENT',
   });
 
   // Follow-up drawer state
@@ -318,8 +375,12 @@ export const AdminDashboardPage: React.FC = () => {
       setSpecialRequests(spRes.requests);
       setChatSessions(chRes.sessions);
       setTutors(tutRes.tutors);
-      if (cohRes.cohorts[0] && !modForm.cohortId) {
-        setModForm((f) => ({ ...f, cohortId: cohRes.cohorts[0].id }));
+      if (cohRes.cohorts[0]) {
+        const firstId = cohRes.cohorts[0].id;
+        if (!modForm.cohortId) setModForm((f) => ({ ...f, cohortId: firstId }));
+        setAsgForm((f) => ({ ...f, cohortId: f.cohortId || firstId }));
+        setQuizForm((f) => ({ ...f, cohortId: f.cohortId || firstId }));
+        setAnnForm((f) => ({ ...f, cohortId: f.cohortId || firstId }));
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load admin console.');
@@ -548,24 +609,192 @@ export const AdminDashboardPage: React.FC = () => {
           weekNumber: Number(modForm.weekNumber),
           title: modForm.title,
           summary: modForm.summary,
-          zoomJoinUrl: modForm.zoomJoinUrl,
-          replayVideoUrl: modForm.replayVideoUrl,
-          slideResourceUrl: modForm.slideResourceUrl,
+          scheduledAt: modForm.scheduledAt || undefined,
+          zoomJoinUrl: modForm.zoomJoinUrl || undefined,
+          replayVideoUrl: modForm.replayVideoUrl || undefined,
+          slideResourceUrl: modForm.slideResourceUrl || undefined,
           isPublished: true,
         }),
       });
-      setBanner('Module published to student dashboards.');
+      setBanner(`Week ${modForm.weekNumber} module saved and published to Student Dashboard.`);
       setModForm((f) => ({
         ...f,
+        weekNumber: String(Number(f.weekNumber) + 1),
         title: '',
         summary: '',
+        scheduledAt: '',
         zoomJoinUrl: '',
         replayVideoUrl: '',
         slideResourceUrl: '',
       }));
       await loadCore();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to create module.');
+      setError(err instanceof ApiError ? err.message : 'Unable to save module.');
+    }
+  };
+
+  const handleCreateAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest('/admin/assignments', {
+        method: 'POST',
+        body: JSON.stringify({
+          moduleId: asgForm.moduleId,
+          title: asgForm.title,
+          instructions: asgForm.instructions,
+          deadline: asgForm.deadline,
+          maxScore: Number(asgForm.maxScore || 100),
+          isRequired: asgForm.isRequired,
+        }),
+      });
+      setBanner('Assignment published! Students can now see and submit it on their dashboard.');
+      setAsgForm((f) => ({ ...f, title: '', instructions: '', deadline: '' }));
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to create assignment.');
+    }
+  };
+
+  const handleDeleteAssignment = async (id: string) => {
+    setError('');
+    try {
+      await apiRequest(`/admin/assignments/${id}`, { method: 'DELETE' });
+      setBanner('Assignment deleted.');
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to delete assignment.');
+    }
+  };
+
+  const handleDeleteModule = async (id: string) => {
+    setError('');
+    try {
+      await apiRequest(`/admin/modules/${id}`, { method: 'DELETE' });
+      setBanner('Module removed.');
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to delete module.');
+    }
+  };
+
+  const loadQuizQuestions = async (assessmentId: string) => {
+    setActiveQuizId(assessmentId);
+    try {
+      const res = await apiRequest<{
+        questions: Array<{
+          id: string;
+          questionText: string;
+          optionsJson: string[];
+          correctOptionIndex: number;
+          points: number;
+        }>;
+      }>(`/admin/assessments/${assessmentId}/questions`);
+      setQuizQuestions(res.questions);
+    } catch {
+      setQuizQuestions([]);
+    }
+  };
+
+  const handleCreateQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBanner('');
+    try {
+      const res = await apiRequest<{ assessment: { id: string; title: string } }>(
+        '/admin/assessments',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            cohortId: quizForm.cohortId,
+            title: quizForm.title,
+            description: quizForm.description,
+            durationMinutes: Number(quizForm.durationMinutes || 15),
+            passingScorePercent: Number(quizForm.passingScorePercent || 70),
+            maxTabViolations: Number(quizForm.maxTabViolations || 2),
+            isPublished: true,
+          }),
+        }
+      );
+      setBanner(`Quiz "${res.assessment.title}" created! Now add questions below.`);
+      setQuizForm((f) => ({ ...f, title: '', description: '' }));
+      await loadCore();
+      await loadQuizQuestions(res.assessment.id);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to create quiz.');
+    }
+  };
+
+  const handleAddQuizQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeQuizId) {
+      setError('Create or select a quiz first.');
+      return;
+    }
+    const options = [qForm.optionA, qForm.optionB, qForm.optionC, qForm.optionD]
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (options.length < 2) {
+      setError('Provide at least 2 answer options.');
+      return;
+    }
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest(`/admin/assessments/${activeQuizId}/questions`, {
+        method: 'POST',
+        body: JSON.stringify({
+          questionText: qForm.questionText,
+          codeSnippet: qForm.codeSnippet || undefined,
+          options,
+          correctOptionIndex: Math.min(Number(qForm.correctOptionIndex), options.length - 1),
+          points: Number(qForm.points || 10),
+          orderIndex: quizQuestions.length,
+        }),
+      });
+      setBanner('Question added to quiz.');
+      setQForm({
+        questionText: '',
+        codeSnippet: '',
+        optionA: '',
+        optionB: '',
+        optionC: '',
+        optionD: '',
+        correctOptionIndex: '0',
+        points: '10',
+      });
+      await loadQuizQuestions(activeQuizId);
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to add question.');
+    }
+  };
+
+  const handleDeleteQuestion = async (questionId: string) => {
+    try {
+      await apiRequest(`/admin/questions/${questionId}`, { method: 'DELETE' });
+      if (activeQuizId) await loadQuizQuestions(activeQuizId);
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to delete question.');
+    }
+  };
+
+  const handlePostAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest('/admin/announcements', {
+        method: 'POST',
+        body: JSON.stringify(annForm),
+      });
+      setBanner('Announcement published to cohort Student Noticeboard.');
+      setAnnForm((f) => ({ ...f, title: '', body: '' }));
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to post announcement.');
     }
   };
 
@@ -1802,139 +2031,709 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 2: COHORTS & ZOOM REPLAY MANAGER */}
+        {/* TAB 2: COURSE COMPILER, ASSIGNMENTS, POST-CLASS QUIZZES & ANNOUNCEMENTS */}
         {tab === 'cohorts' && (
-          <div className="grid lg:grid-cols-[1fr_1.4fr] gap-6">
-            <form
-              onSubmit={handleCreateModule}
-              className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"
-            >
-              <h2 className="text-sm font-bold uppercase tracking-wider text-[#0a192f]">
-                Publish Weekly Module &amp; Zoom Replay
-              </h2>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cohort</label>
-                <select
-                  value={modForm.cohortId}
-                  onChange={(e) => setModForm((f) => ({ ...f, cohortId: e.target.value }))}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+          <div className="space-y-6">
+            {/* Tool Switcher */}
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { key: 'module', label: '1. Add / Update Class Module' },
+                  { key: 'assignment', label: '2. Add Assignment' },
+                  { key: 'quiz', label: '3. Post-Class Quiz & Questions' },
+                  { key: 'announcement', label: '4. Post Announcement' },
+                ] as const
+              ).map((tool) => (
+                <button
+                  key={tool.key}
+                  type="button"
+                  onClick={() => setCompilerTool(tool.key)}
+                  className={`rounded-xl px-4 py-2.5 text-xs font-bold border transition-colors cursor-pointer ${
+                    compilerTool === tool.key
+                      ? 'bg-[#0a192f] text-white border-[#0a192f]'
+                      : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
+                  }`}
                 >
-                  {cohorts.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} — {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Week #</label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={modForm.weekNumber}
-                    onChange={(e) => setModForm((f) => ({ ...f, weekNumber: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Module Title
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={modForm.title}
-                    onChange={(e) => setModForm((f) => ({ ...f, title: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Summary</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={modForm.summary}
-                  onChange={(e) => setModForm((f) => ({ ...f, summary: e.target.value }))}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Live Zoom Join URL
-                </label>
-                <input
-                  type="url"
-                  value={modForm.zoomJoinUrl}
-                  onChange={(e) => setModForm((f) => ({ ...f, zoomJoinUrl: e.target.value }))}
-                  placeholder="https://zoom.us/j/..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Replay Video Embed URL (YouTube / Bunny / Cloudflare)
-                </label>
-                <input
-                  type="url"
-                  value={modForm.replayVideoUrl}
-                  onChange={(e) => setModForm((f) => ({ ...f, replayVideoUrl: e.target.value }))}
-                  placeholder="https://www.youtube.com/embed/..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Slide / Resource PDF URL
-                </label>
-                <input
-                  type="url"
-                  value={modForm.slideResourceUrl}
-                  onChange={(e) => setModForm((f) => ({ ...f, slideResourceUrl: e.target.value }))}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full rounded-lg bg-[#0c1f3a] py-2.5 text-xs font-bold text-white hover:bg-[#1e3a5f] cursor-pointer"
-              >
-                Publish Module to Cohort
-              </button>
-            </form>
-
-            <div className="space-y-4">
-              {cohorts.map((c) => (
-                <div key={c.id} className="rounded-xl border border-slate-200 bg-white p-5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase text-[#00994d]">
-                        {c.code} · {c.track.replace('_', ' ')}
-                      </span>
-                      <h3 className="text-sm font-bold text-[#0a192f]">{c.name}</h3>
-                    </div>
-                    <span className="text-xs font-semibold text-slate-600">
-                      {c.modules.length} Module(s)
-                    </span>
-                  </div>
-                  <div className="mt-3 space-y-2">
-                    {c.modules.map((m) => (
-                      <div
-                        key={m.id}
-                        className="rounded-lg border border-slate-100 bg-[#f8fafc] px-3.5 py-2.5 flex items-center justify-between text-xs"
-                      >
-                        <span>
-                          <strong>Week {m.weekNumber}:</strong> {m.title}
-                        </span>
-                        <span className="text-[10px] font-semibold text-slate-500">
-                          {m.replayVideoUrl ? 'Replay Attached' : 'Live Only'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                  {tool.label}
+                </button>
               ))}
+            </div>
+
+            <div className="grid lg:grid-cols-[1.05fr_1.35fr] gap-6">
+              {/* LEFT: ACTIVE COMPILER FORM */}
+              <div className="space-y-5">
+                {compilerTool === 'module' && (
+                  <form
+                    onSubmit={handleCreateModule}
+                    className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
+                  >
+                    <div>
+                      <h2 className="text-sm font-bold text-[#0a192f]">
+                        Compile Weekly Class Module &amp; Replay
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Saving the same Week # updates that class (e.g. attach Replay &amp; Slides right after a live class).
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Cohort
+                      </label>
+                      <select
+                        value={modForm.cohortId}
+                        onChange={(e) => setModForm((f) => ({ ...f, cohortId: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        {cohorts.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Week #
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={modForm.weekNumber}
+                          onChange={(e) => setModForm((f) => ({ ...f, weekNumber: e.target.value }))}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Class / Module Title
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={modForm.title}
+                          onChange={(e) => setModForm((f) => ({ ...f, title: e.target.value }))}
+                          placeholder="e.g. REST APIs & Auth Architecture"
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Lesson Summary
+                      </label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={modForm.summary}
+                        onChange={(e) => setModForm((f) => ({ ...f, summary: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Live Class Date &amp; Time
+                        </label>
+                        <input
+                          type="datetime-local"
+                          value={modForm.scheduledAt}
+                          onChange={(e) =>
+                            setModForm((f) => ({ ...f, scheduledAt: e.target.value }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Live Zoom Join URL
+                        </label>
+                        <input
+                          type="url"
+                          value={modForm.zoomJoinUrl}
+                          onChange={(e) =>
+                            setModForm((f) => ({ ...f, zoomJoinUrl: e.target.value }))
+                          }
+                          placeholder="https://zoom.us/j/..."
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Replay Video Embed URL
+                        </label>
+                        <input
+                          type="url"
+                          value={modForm.replayVideoUrl}
+                          onChange={(e) =>
+                            setModForm((f) => ({ ...f, replayVideoUrl: e.target.value }))
+                          }
+                          placeholder="https://www.youtube.com/embed/..."
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Slides / Notes URL
+                        </label>
+                        <input
+                          type="url"
+                          value={modForm.slideResourceUrl}
+                          onChange={(e) =>
+                            setModForm((f) => ({ ...f, slideResourceUrl: e.target.value }))
+                          }
+                          placeholder="https://drive.google.com/..."
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                    >
+                      Save &amp; Publish Module to Student Dashboard
+                    </button>
+                  </form>
+                )}
+
+                {compilerTool === 'assignment' && (
+                  <form
+                    onSubmit={handleCreateAssignment}
+                    className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
+                  >
+                    <div>
+                      <h2 className="text-sm font-bold text-[#0a192f]">
+                        Add Assignment to Cohort Module
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Published assignments appear immediately in the Student Dashboard &amp; Assignments portal.
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        1. Select Cohort
+                      </label>
+                      <select
+                        value={asgForm.cohortId}
+                        onChange={(e) => {
+                          const nextCid = e.target.value;
+                          const matched = cohorts.find((c) => c.id === nextCid);
+                          setAsgForm((f) => ({
+                            ...f,
+                            cohortId: nextCid,
+                            moduleId: matched?.modules[0]?.id || '',
+                          }));
+                        }}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        {cohorts.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        2. Select Week / Module
+                      </label>
+                      <select
+                        required
+                        value={asgForm.moduleId}
+                        onChange={(e) => setAsgForm((f) => ({ ...f, moduleId: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        <option value="">-- Choose a published module --</option>
+                        {(cohorts.find((c) => c.id === asgForm.cohortId)?.modules || []).map(
+                          (m) => (
+                            <option key={m.id} value={m.id}>
+                              Week {m.weekNumber}: {m.title}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Assignment Title
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={asgForm.title}
+                        onChange={(e) => setAsgForm((f) => ({ ...f, title: e.target.value }))}
+                        placeholder="e.g. Build & Deploy Authentication API"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Instructions &amp; Deliverables
+                      </label>
+                      <textarea
+                        rows={3}
+                        required
+                        value={asgForm.instructions}
+                        onChange={(e) =>
+                          setAsgForm((f) => ({ ...f, instructions: e.target.value }))
+                        }
+                        placeholder="Describe what students must build and submit..."
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Submission Deadline
+                        </label>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={asgForm.deadline}
+                          onChange={(e) => setAsgForm((f) => ({ ...f, deadline: e.target.value }))}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Max Score
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000}
+                          required
+                          value={asgForm.maxScore}
+                          onChange={(e) => setAsgForm((f) => ({ ...f, maxScore: e.target.value }))}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={asgForm.isRequired}
+                        onChange={(e) =>
+                          setAsgForm((f) => ({ ...f, isRequired: e.target.checked }))
+                        }
+                      />
+                      Required for graduation &amp; certificate unlock
+                    </label>
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                    >
+                      Publish Assignment to Cohort
+                    </button>
+                  </form>
+                )}
+
+                {compilerTool === 'quiz' && (
+                  <div className="space-y-5">
+                    <form
+                      onSubmit={handleCreateQuiz}
+                      className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3.5"
+                    >
+                      <div>
+                        <h2 className="text-sm font-bold text-[#0a192f]">
+                          Create Post-Class Quiz / Proctored Test
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Create a timed quiz immediately after class, then add questions below.
+                        </p>
+                      </div>
+                      <select
+                        value={quizForm.cohortId}
+                        onChange={(e) => setQuizForm((f) => ({ ...f, cohortId: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        {cohorts.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Quiz Title (e.g. Week 1 Post-Class Quiz)"
+                        value={quizForm.title}
+                        onChange={(e) => setQuizForm((f) => ({ ...f, title: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        required
+                        placeholder="Brief instructions for students..."
+                        value={quizForm.description}
+                        onChange={(e) =>
+                          setQuizForm((f) => ({ ...f, description: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Duration (min)
+                          </label>
+                          <input
+                            type="number"
+                            min={2}
+                            max={240}
+                            required
+                            value={quizForm.durationMinutes}
+                            onChange={(e) =>
+                              setQuizForm((f) => ({ ...f, durationMinutes: e.target.value }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Pass Mark (%)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={100}
+                            required
+                            value={quizForm.passingScorePercent}
+                            onChange={(e) =>
+                              setQuizForm((f) => ({ ...f, passingScorePercent: e.target.value }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Max Tab Strikes
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            required
+                            value={quizForm.maxTabViolations}
+                            onChange={(e) =>
+                              setQuizForm((f) => ({ ...f, maxTabViolations: e.target.value }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                      >
+                        Create &amp; Publish Quiz
+                      </button>
+                    </form>
+
+                    {/* Add Questions to Selected Quiz */}
+                    <form
+                      onSubmit={handleAddQuizQuestion}
+                      className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3"
+                    >
+                      <h3 className="text-sm font-bold text-[#0a192f]">Add Questions to Quiz</h3>
+                      <select
+                        value={activeQuizId}
+                        onChange={(e) => void loadQuizQuestions(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        <option value="">-- Select Quiz to Add Questions --</option>
+                        {assessments.map((ex) => (
+                          <option key={ex.id} value={ex.id}>
+                            {ex.cohort.code} · {ex.title} ({ex._count.questions} Qs)
+                          </option>
+                        ))}
+                      </select>
+
+                      {activeQuizId && (
+                        <>
+                          <textarea
+                            rows={2}
+                            required
+                            placeholder="Enter question text..."
+                            value={qForm.questionText}
+                            onChange={(e) =>
+                              setQForm((f) => ({ ...f, questionText: e.target.value }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                          />
+                          <textarea
+                            rows={2}
+                            placeholder="Optional code snippet..."
+                            value={qForm.codeSnippet}
+                            onChange={(e) =>
+                              setQForm((f) => ({ ...f, codeSnippet: e.target.value }))
+                            }
+                            className="w-full font-mono rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                          />
+                          <div className="grid sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              required
+                              placeholder="Option A"
+                              value={qForm.optionA}
+                              onChange={(e) => setQForm((f) => ({ ...f, optionA: e.target.value }))}
+                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                            <input
+                              type="text"
+                              required
+                              placeholder="Option B"
+                              value={qForm.optionB}
+                              onChange={(e) => setQForm((f) => ({ ...f, optionB: e.target.value }))}
+                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Option C (optional)"
+                              value={qForm.optionC}
+                              onChange={(e) => setQForm((f) => ({ ...f, optionC: e.target.value }))}
+                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Option D (optional)"
+                              value={qForm.optionD}
+                              onChange={(e) => setQForm((f) => ({ ...f, optionD: e.target.value }))}
+                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                Correct Answer
+                              </label>
+                              <select
+                                value={qForm.correctOptionIndex}
+                                onChange={(e) =>
+                                  setQForm((f) => ({ ...f, correctOptionIndex: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                              >
+                                <option value="0">Option A</option>
+                                <option value="1">Option B</option>
+                                <option value="2">Option C</option>
+                                <option value="3">Option D</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                Points
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                value={qForm.points}
+                                onChange={(e) =>
+                                  setQForm((f) => ({ ...f, points: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                              />
+                            </div>
+                          </div>
+                          <button
+                            type="submit"
+                            className="w-full rounded-xl bg-[#00994d] py-2.5 text-xs font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                          >
+                            Add Question ({quizQuestions.length} added)
+                          </button>
+
+                          {quizQuestions.length > 0 && (
+                            <div className="pt-3 border-t border-slate-100 space-y-2 max-h-56 overflow-y-auto">
+                              {quizQuestions.map((q, idx) => (
+                                <div
+                                  key={q.id}
+                                  className="rounded-lg border border-slate-100 bg-[#f8fafc] p-2.5 text-xs flex items-start justify-between gap-2"
+                                >
+                                  <div>
+                                    <span className="font-bold text-[#0a192f]">Q{idx + 1}:</span>{' '}
+                                    {q.questionText}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteQuestion(q.id)}
+                                    className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </form>
+                  </div>
+                )}
+
+                {compilerTool === 'announcement' && (
+                  <form
+                    onSubmit={handlePostAnnouncement}
+                    className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
+                  >
+                    <h2 className="text-sm font-bold text-[#0a192f]">
+                      Post Announcement to Student Noticeboard
+                    </h2>
+                    <div className="grid grid-cols-2 gap-3">
+                      <select
+                        value={annForm.cohortId}
+                        onChange={(e) => setAnnForm((f) => ({ ...f, cohortId: e.target.value }))}
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        {cohorts.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={annForm.priority}
+                        onChange={(e) =>
+                          setAnnForm((f) => ({
+                            ...f,
+                            priority: e.target.value as 'NORMAL' | 'URGENT',
+                          }))
+                        }
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        <option value="NORMAL">Normal Priority</option>
+                        <option value="URGENT">Urgent Notice</option>
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Announcement title"
+                      value={annForm.title}
+                      onChange={(e) => setAnnForm((f) => ({ ...f, title: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <textarea
+                      rows={3}
+                      required
+                      placeholder="Write notice for cohort students..."
+                      value={annForm.body}
+                      onChange={(e) => setAnnForm((f) => ({ ...f, body: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                    >
+                      Publish Announcement
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* RIGHT: COMPILED COHORT SYLLABUS TREE */}
+              <div className="space-y-4">
+                {cohorts.map((c) => (
+                  <div key={c.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-[#00994d]">
+                          {c.code} · {c.track.replace(/_/g, ' ')}
+                        </span>
+                        <h3 className="text-sm font-bold text-[#0a192f]">{c.name}</h3>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
+                        <span>{c._count?.students ?? 0} students</span>
+                        <span>·</span>
+                        <span>{c.modules.length} modules</span>
+                        <span>·</span>
+                        <span>{c._count?.assessments ?? 0} quizzes</span>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 space-y-2.5">
+                      {c.modules.map((m) => (
+                        <div
+                          key={m.id}
+                          className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3.5 text-xs space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <strong className="text-[#0a192f]">Week {m.weekNumber}:</strong>{' '}
+                              <span className="font-semibold text-[#0a192f]">{m.title}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-semibold text-slate-500">
+                                {m.replayVideoUrl ? 'Replay Ready' : m.zoomJoinUrl ? 'Zoom Set' : 'Draft'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAsgForm((f) => ({ ...f, cohortId: c.id, moduleId: m.id }));
+                                  setCompilerTool('assignment');
+                                }}
+                                className="rounded bg-[#0a192f] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                              >
+                                + Assignment
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQuizForm((f) => ({
+                                    ...f,
+                                    cohortId: c.id,
+                                    title: `Week ${m.weekNumber} Post-Class Quiz — ${m.title}`,
+                                  }));
+                                  setCompilerTool('quiz');
+                                }}
+                                className="rounded bg-[#00994d] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                              >
+                                + Quiz
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteModule(m.id)}
+                                className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </div>
+
+                          {m.assignments && m.assignments.length > 0 && (
+                            <div className="pl-3 border-l-2 border-[#00994d] space-y-1">
+                              {m.assignments.map((a) => (
+                                <div
+                                  key={a.id}
+                                  className="flex items-center justify-between text-[11px] text-slate-700"
+                                >
+                                  <span>
+                                    Assignment: <strong>{a.title}</strong> (Due{' '}
+                                    {new Date(a.deadline).toLocaleDateString()})
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteAssignment(a.id)}
+                                    className="text-[10px] text-red-600 hover:underline cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      {c.modules.length === 0 && (
+                        <p className="text-xs text-slate-400 py-2">
+                          No modules compiled yet. Use the form on the left to add Week 1.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
