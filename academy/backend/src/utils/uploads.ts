@@ -11,10 +11,12 @@ if (!fs.existsSync(SLIDES_UPLOAD_DIR)) {
 
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.ppt', '.pptx']);
 const ALLOWED_MIME_TYPES = new Set([
+  '',
   'application/pdf',
+  'application/x-pdf',
   'application/vnd.ms-powerpoint',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/octet-stream', // fallback when some browsers upload .pptx/.pdf
+  'application/octet-stream',
 ]);
 
 const storage = multer.diskStorage({

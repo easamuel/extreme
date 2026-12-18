@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Award,
@@ -298,6 +298,8 @@ export const AdminDashboardPage: React.FC = () => {
     isRequired: true,
   });
   const [uploadingSlide, setUploadingSlide] = useState(false);
+  const [slideUploadStatus, setSlideUploadStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const slideFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Post-Class Quiz creation & Question Builder state
   const [quizForm, setQuizForm] = useState({
@@ -702,14 +704,19 @@ export const AdminDashboardPage: React.FC = () => {
   const handleUploadSlidePdf = async (file?: File | null) => {
     if (!file) return;
     setUploadingSlide(true);
+    setSlideUploadStatus(null);
     setError('');
     setBanner('');
     try {
       const res = await uploadSlideFile('/admin/uploads/slide', file);
       setModForm((f) => ({ ...f, slideResourceUrl: res.url }));
-      setBanner(`Uploaded "${res.originalName}" cleanly. Click Save & Publish Module to attach it.`);
+      const msg = `Uploaded "${res.originalName}" (${Math.max(1, Math.round(res.sizeBytes / 1024))} KB). Click Save/Update Module below to attach.`;
+      setSlideUploadStatus({ type: 'ok', text: msg });
+      setBanner(msg);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to upload slide file.');
+      const msg = err instanceof ApiError ? err.message : 'Unable to upload slide file.';
+      setSlideUploadStatus({ type: 'err', text: msg });
+      setError(msg);
     } finally {
       setUploadingSlide(false);
     }
@@ -2337,61 +2344,82 @@ export const AdminDashboardPage: React.FC = () => {
                         />
                       </div>
                     </div>
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-600 mb-1">
-                          Replay Video Embed URL
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Replay Video Embed URL (Optional)
+                      </label>
+                      <input
+                        type="url"
+                        value={modForm.replayVideoUrl}
+                        onChange={(e) =>
+                          setModForm((f) => ({ ...f, replayVideoUrl: e.target.value }))
+                        }
+                        placeholder="https://www.youtube.com/embed/..."
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-bold text-[#0a192f]">
+                          Class Slides / Resources PDF
                         </label>
                         <input
-                          type="url"
-                          value={modForm.replayVideoUrl}
-                          onChange={(e) =>
-                            setModForm((f) => ({ ...f, replayVideoUrl: e.target.value }))
-                          }
-                          placeholder="https://www.youtube.com/embed/..."
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-600 mb-1">
-                          Slides / Notes PDF (Upload or Paste URL)
-                        </label>
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={modForm.slideResourceUrl}
-                            onChange={(e) =>
-                              setModForm((f) => ({ ...f, slideResourceUrl: e.target.value }))
+                          ref={slideFileInputRef}
+                          type="file"
+                          accept="application/pdf,.pdf,.ppt,.pptx"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0] ?? null;
+                            e.target.value = '';
+                            if (picked) {
+                              void handleUploadSlidePdf(picked);
                             }
-                            placeholder="Upload PDF/PPTX or paste URL"
-                            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                          />
-                          <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#00994d] px-3 py-2 text-[11px] font-bold text-white hover:bg-[#007d3f] cursor-pointer whitespace-nowrap">
-                            <Upload className="w-3.5 h-3.5" />
-                            {uploadingSlide ? 'Uploading...' : 'Upload PDF'}
-                            <input
-                              type="file"
-                              accept=".pdf,.ppt,.pptx"
-                              className="hidden"
-                              disabled={uploadingSlide}
-                              onChange={(e) => {
-                                void handleUploadSlidePdf(e.target.files?.[0]);
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                        </div>
-                        {modForm.slideResourceUrl && (
-                          <a
-                            href={modForm.slideResourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#00994d] hover:underline"
-                          >
-                            Preview attached slides <ExternalLink className="w-3 h-3" />
-                          </a>
-                        )}
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={uploadingSlide}
+                          onClick={() => slideFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#00994d] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#007d3f] disabled:opacity-60 cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          {uploadingSlide ? 'Uploading PDF...' : 'Choose & Upload PDF'}
+                        </button>
                       </div>
+
+                      <input
+                        type="text"
+                        value={modForm.slideResourceUrl}
+                        onChange={(e) =>
+                          setModForm((f) => ({ ...f, slideResourceUrl: e.target.value }))
+                        }
+                        placeholder="Uploaded file path appears here automatically (or paste an external link)"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+
+                      {slideUploadStatus && (
+                        <div
+                          className={`rounded-lg px-3 py-2 text-[11px] font-semibold ${
+                            slideUploadStatus.type === 'ok'
+                              ? 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                              : 'bg-red-50 text-red-700 border border-red-200'
+                          }`}
+                        >
+                          {slideUploadStatus.text}
+                        </div>
+                      )}
+
+                      {modForm.slideResourceUrl && (
+                        <a
+                          href={modForm.slideResourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00994d] hover:underline"
+                        >
+                          Preview attached PDF <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
                     </div>
                     <button
                       type="submit"

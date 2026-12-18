@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -199,6 +199,7 @@ export const TutorDashboardPage: React.FC = () => {
   });
   const [savingAsg, setSavingAsg] = useState(false);
   const [uploadingSlide, setUploadingSlide] = useState(false);
+  const slideFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tutor Post-Class Quiz + Question form
   const [quizForm, setQuizForm] = useState({
@@ -1112,37 +1113,44 @@ export const TutorDashboardPage: React.FC = () => {
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <input
-                    type="url"
-                    placeholder="Replay Embed URL"
-                    value={modForm.replayVideoUrl}
-                    onChange={(e) => setModForm({ ...modForm, replayVideoUrl: e.target.value })}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                  />
-                  <div className="flex gap-2">
+                <input
+                  type="url"
+                  placeholder="Replay Embed URL (optional)"
+                  value={modForm.replayVideoUrl}
+                  onChange={(e) => setModForm({ ...modForm, replayVideoUrl: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+                <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#0a192f]">Class Slides PDF</span>
                     <input
-                      type="text"
-                      placeholder="Slides PDF URL or upload"
-                      value={modForm.slideResourceUrl}
-                      onChange={(e) => setModForm({ ...modForm, slideResourceUrl: e.target.value })}
-                      className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      ref={slideFileInputRef}
+                      type="file"
+                      accept="application/pdf,.pdf,.ppt,.pptx"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const picked = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        if (picked) void handleUploadSlidePdf(picked);
+                      }}
                     />
-                    <label className="inline-flex items-center gap-1 rounded-lg bg-[#00994d] px-2.5 py-2 text-[11px] font-bold text-white hover:bg-[#007d3f] cursor-pointer whitespace-nowrap">
+                    <button
+                      type="button"
+                      disabled={uploadingSlide}
+                      onClick={() => slideFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#00994d] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                    >
                       <Upload className="w-3.5 h-3.5" />
-                      {uploadingSlide ? '...' : 'PDF'}
-                      <input
-                        type="file"
-                        accept=".pdf,.ppt,.pptx"
-                        className="hidden"
-                        disabled={uploadingSlide}
-                        onChange={(e) => {
-                          void handleUploadSlidePdf(e.target.files?.[0]);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                      {uploadingSlide ? 'Uploading...' : 'Choose & Upload PDF'}
+                    </button>
                   </div>
+                  <input
+                    type="text"
+                    placeholder="Uploaded PDF path or external link"
+                    value={modForm.slideResourceUrl}
+                    onChange={(e) => setModForm({ ...modForm, slideResourceUrl: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
                 </div>
                 <button
                   type="submit"
