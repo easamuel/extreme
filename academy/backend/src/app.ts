@@ -86,7 +86,7 @@ export function createApp() {
     res.json({ cohorts });
   });
 
-  // Secure slide PDF/PPTX file delivery (inline preview + strict filename validation)
+  // Secure slide PDF/PPTX file delivery (inline viewer + ?download=1 attachment + same-origin framing)
   app.get('/api/uploads/slides/:filename', (req, res) => {
     const filename = String(req.params.filename || '');
     if (!/^[a-zA-Z0-9._-]+$/.test(filename) || filename.includes('..')) {
@@ -98,8 +98,20 @@ export function createApp() {
       res.status(404).json({ error: 'Slide file not found.' });
       return;
     }
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; frame-ancestors 'self'; object-src 'self'"
+    );
+    if (filename.toLowerCase().endsWith('.pdf')) {
+      res.setHeader('Content-Type', 'application/pdf');
+    }
+    res.setHeader(
+      'Content-Disposition',
+      `${isDownload ? 'attachment' : 'inline'}; filename="${filename}"`
+    );
     res.sendFile(filePath);
   });
 

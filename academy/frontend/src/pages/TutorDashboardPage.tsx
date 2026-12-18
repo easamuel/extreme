@@ -1237,11 +1237,35 @@ export const TutorDashboardPage: React.FC = () => {
                 <div className="space-y-2.5 max-h-[520px] overflow-y-auto">
                   {data.modules.map((m) => (
                     <div key={m.id} className="rounded-xl border border-slate-200 p-3.5 text-xs">
-                      <div className="flex justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[#00994d]">
                           {m.cohort.code} · Week {m.weekNumber}
                         </span>
-                        <span className="text-slate-500">{m._count.assignments} assignments</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-500">{m._count.assignments} tasks</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModForm({
+                                cohortId: m.cohortId,
+                                weekNumber: m.weekNumber,
+                                title: m.title,
+                                summary: m.summary,
+                                zoomJoinUrl: m.zoomJoinUrl || '',
+                                scheduledAt: m.scheduledAt
+                                  ? new Date(m.scheduledAt).toISOString().slice(0, 16)
+                                  : '',
+                                replayVideoUrl: m.replayVideoUrl || '',
+                                slideResourceUrl: m.slideResourceUrl || '',
+                              });
+                              setBanner(`Loaded Week ${m.weekNumber} ("${m.title}") for editing.`);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="rounded border border-[#0a192f] px-2 py-0.5 text-[10px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                        </div>
                       </div>
                       <div className="font-bold text-[#0a192f] mt-1">{m.title}</div>
                       <div className="text-slate-500 mt-0.5 line-clamp-2">{m.summary}</div>

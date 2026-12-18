@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Award,
@@ -6,14 +6,17 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   ClipboardCheck,
   Clock,
   CreditCard,
+  Download,
   ExternalLink,
   FileText,
   LayoutDashboard,
   LogOut,
+  Maximize2,
   Megaphone,
   Menu,
   PlayCircle,
@@ -196,7 +199,9 @@ export const StudentDashboardPage: React.FC = () => {
   const [certificate, setCertificate] = useState<StudentCertificate | null>(null);
   const [certMissing, setCertMissing] = useState<string[]>([]);
   const [selectedReplay, setSelectedReplay] = useState<ModuleItem | null>(null);
-  const [showSlidePreview, setShowSlidePreview] = useState(false);
+  const [courseStageMode, setCourseStageMode] = useState<'pdf' | 'video'>('pdf');
+  const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({});
+  const pdfContainerRef = useRef<HTMLDivElement | null>(null);
   const [assignmentTypeFilter, setAssignmentTypeFilter] = useState<
     'ALL' | 'ASSIGNMENT' | 'MINI_PROJECT' | 'FINAL_PROJECT'
   >('ALL');
@@ -230,8 +235,15 @@ export const StudentDashboardPage: React.FC = () => {
       setCertificate(cert.certificate);
       setCertMissing(cert.missingRequirements || []);
 
-      const firstReplay = ov.modules.find((m) => m.replayVideoUrl) ?? ov.modules[0] ?? null;
+      const firstReplay =
+        ov.modules.find((m) => m.slideResourceUrl || m.replayVideoUrl) ?? ov.modules[0] ?? null;
       setSelectedReplay((prev) => prev ?? firstReplay);
+      if (firstReplay) {
+        setCourseStageMode(firstReplay.slideResourceUrl ? 'pdf' : 'video');
+        setExpandedWeeks((prev) =>
+          Object.keys(prev).length > 0 ? prev : { [firstReplay.id]: true }
+        );
+      }
 
       const initialForms: Record<
         string,
@@ -1415,136 +1427,310 @@ export const StudentDashboardPage: React.FC = () => {
           )}
 
           {/* ============================================================== */}
-          {/* VIEW 3: MY MODULES & REPLAY VAULT                              */}
+          {/* VIEW 3: TS ACADEMY / THINKIFIC COURSE PLAYER & PDF VIEWER      */}
           {/* ============================================================== */}
-          {activeView === 'modules' && overview && (
-            <div className="grid lg:grid-cols-[1.55fr_1fr] gap-6">
-              <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#00994d]">
-                      Module Player
-                    </div>
-                    <h3 className="text-sm font-bold text-[#0a192f] mt-0.5">
-                      {selectedReplay
-                        ? `Week ${selectedReplay.weekNumber}: ${selectedReplay.title}`
-                        : 'Select a Module'}
-                    </h3>
-                  </div>
-                  {selectedReplay?.slideResourceUrl && (
-                    <div className="flex items-center gap-2">
-                      {selectedReplay.slideResourceUrl.toLowerCase().endsWith('.pdf') && (
-                        <button
-                          type="button"
-                          onClick={() => setShowSlidePreview((v) => !v)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
-                        >
-                          <FileText className="w-3.5 h-3.5 text-[#00ff88]" />
-                          {showSlidePreview ? 'Show Video' : 'Preview PDF Slides'}
-                        </button>
-                      )}
-                      <a
-                        href={selectedReplay.slideResourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#0a192f] hover:bg-slate-50"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        Open / Download
-                      </a>
-                    </div>
-                  )}
-                </div>
+          {activeView === 'modules' && overview && (() => {
+            const currentIdx = overview.modules.findIndex((m) => m.id === selectedReplay?.id);
+            const prevMod = currentIdx > 0 ? overview.modules[currentIdx - 1] : null;
+            const nextMod =
+              currentIdx >= 0 && currentIdx < overview.modules.length - 1
+                ? overview.modules[currentIdx + 1]
+                : null;
 
-                {showSlidePreview && selectedReplay?.slideResourceUrl ? (
-                  <div className="bg-slate-100 h-[520px] w-full">
-                    <iframe
-                      src={selectedReplay.slideResourceUrl}
-                      title={`${selectedReplay.title} Slides`}
-                      className="w-full h-full border-0"
-                    />
-                  </div>
-                ) : (
-                  <div className="bg-[#0a192f] aspect-video flex items-center justify-center">
-                    {selectedReplay?.replayVideoUrl ? (
-                      <iframe
-                        src={selectedReplay.replayVideoUrl}
-                        title={selectedReplay.title}
-                        className="w-full h-full border-0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
+            const handleFullscreenPdf = () => {
+              const el = pdfContainerRef.current;
+              if (!el) return;
+              if (document.fullscreenElement) {
+                void document.exitFullscreen();
+              } else if (el.requestFullscreen) {
+                void el.requestFullscreen();
+              }
+            };
+
+            const slideUrl = selectedReplay?.slideResourceUrl || null;
+            const downloadUrl = slideUrl
+              ? slideUrl.startsWith('/api/uploads/slides/')
+                ? `${slideUrl}?download=1`
+                : slideUrl
+              : null;
+
+            return (
+              <div className="grid lg:grid-cols-[310px_1fr] gap-5 items-start">
+                {/* LEFT SYLLABUS SIDEBAR (Collapsible Weeks — TS Academy Style) */}
+                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                  <div className="p-4 border-b border-slate-200 bg-[#f8fafc]">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#00994d]">
+                      {overview.cohort.code}
+                    </div>
+                    <h2 className="mt-0.5 text-sm font-bold text-[#0a192f]">
+                      {overview.cohort.name}
+                    </h2>
+                    <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className="h-full bg-[#00994d]"
+                        style={{ width: `${overview.progress.overallProgressPercent}%` }}
                       />
-                    ) : selectedReplay?.slideResourceUrl ? (
-                      <div className="text-center px-6 space-y-3">
-                        <p className="text-white/75 text-xs">
-                          Class slides are available for this module.
-                        </p>
-                        <a
-                          href={selectedReplay.slideResourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#00ff88] px-4 py-2 text-xs font-bold text-[#0a192f]"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          Open Class Slides
-                        </a>
-                      </div>
-                    ) : (
-                      <div className="text-center px-6 text-white/60 text-xs">
-                        Select a module with an uploaded class recording or slides to view here.
+                    </div>
+                    <div className="mt-1 text-[11px] font-semibold text-slate-500">
+                      {overview.progress.overallProgressPercent}% complete
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 max-h-[72vh] overflow-y-auto">
+                    {overview.modules.map((mod) => {
+                      const isExpanded = Boolean(expandedWeeks[mod.id]);
+                      const modAssignments = assignments.filter(
+                        (a) => a.weekNumber === mod.weekNumber
+                      );
+                      const isModSelected = selectedReplay?.id === mod.id;
+
+                      return (
+                        <div key={mod.id}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedWeeks((prev) => ({
+                                ...prev,
+                                [mod.id]: !prev[mod.id],
+                              }))
+                            }
+                            className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-50 cursor-pointer"
+                          >
+                            <div>
+                              <div className="text-xs font-bold text-[#0a192f]">
+                                Week {mod.weekNumber}
+                              </div>
+                              <div className="text-[11px] text-slate-500 line-clamp-1">
+                                {mod.title}
+                              </div>
+                            </div>
+                            <ChevronDown
+                              className={`w-4 h-4 text-slate-400 transition-transform flex-shrink-0 ${
+                                isExpanded ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {isExpanded && (
+                            <div className="bg-[#f8fafc] border-t border-slate-100 py-1.5 px-2 space-y-1">
+                              {/* Lesson / Video item */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedReplay(mod);
+                                  setCourseStageMode('video');
+                                }}
+                                className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                                  isModSelected && courseStageMode === 'video'
+                                    ? 'bg-[#0a192f] text-white font-semibold'
+                                    : 'text-slate-700 hover:bg-slate-200/60'
+                                }`}
+                              >
+                                <PlayCircle
+                                  className={`w-3.5 h-3.5 flex-shrink-0 ${
+                                    isModSelected && courseStageMode === 'video'
+                                      ? 'text-[#00ff88]'
+                                      : 'text-slate-400'
+                                  }`}
+                                />
+                                <span className="truncate">
+                                  Class {mod.weekNumber} — {mod.title}
+                                </span>
+                              </button>
+
+                              {/* PDF Slides & Resources item */}
+                              {mod.slideResourceUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedReplay(mod);
+                                    setCourseStageMode('pdf');
+                                  }}
+                                  className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                                    isModSelected && courseStageMode === 'pdf'
+                                      ? 'bg-[#0a192f] text-white font-semibold'
+                                      : 'text-slate-700 hover:bg-slate-200/60'
+                                  }`}
+                                >
+                                  <FileText
+                                    className={`w-3.5 h-3.5 flex-shrink-0 ${
+                                      isModSelected && courseStageMode === 'pdf'
+                                        ? 'text-[#00ff88]'
+                                        : 'text-[#00994d]'
+                                    }`}
+                                  />
+                                  <span className="truncate">Slides &amp; Resources (PDF)</span>
+                                </button>
+                              )}
+
+                              {/* Week Assignments / Projects */}
+                              {modAssignments.map((asg) => (
+                                <button
+                                  key={asg.id}
+                                  type="button"
+                                  onClick={() => selectView('assignments')}
+                                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+                                >
+                                  <ClipboardCheck className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                                  <span className="truncate">{asg.title}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {overview.modules.length === 0 && (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        Modules will appear here as soon as Week 1 is published.
                       </div>
                     )}
                   </div>
-                )}
+                </div>
 
-                {selectedReplay && (
-                  <div className="p-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
-                    {selectedReplay.summary}
+                {/* RIGHT MAIN STAGE: FULL PDF VIEWER OR CLASS REPLAY PLAYER */}
+                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col">
+                  {/* Top Content Toolbar (TS Academy / Thinkific Style) */}
+                  <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#00994d]">
+                        {selectedReplay ? `Week ${selectedReplay.weekNumber}` : 'Course Content'}
+                        {courseStageMode === 'pdf' && slideUrl ? ' · Slides & Resources' : ' · Class Lesson'}
+                      </div>
+                      <h3 className="text-sm sm:text-base font-bold text-[#0a192f]">
+                        {selectedReplay ? selectedReplay.title : 'Select a Module'}
+                      </h3>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {slideUrl && selectedReplay?.replayVideoUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCourseStageMode((m) => (m === 'pdf' ? 'video' : 'pdf'))
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                        >
+                          {courseStageMode === 'pdf' ? 'Watch Class Video' : 'View PDF Slides'}
+                        </button>
+                      )}
+                      {downloadUrl && (
+                        <a
+                          href={downloadUrl}
+                          download
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-[#0a192f] hover:border-[#0a192f]"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[#00994d]" />
+                          Download
+                        </a>
+                      )}
+                      {courseStageMode === 'pdf' && slideUrl && (
+                        <button
+                          type="button"
+                          onClick={handleFullscreenPdf}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                        >
+                          <Maximize2 className="w-3.5 h-3.5 text-[#00ff88]" />
+                          Enable fullscreen
+                        </button>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                  Weekly Curriculum ({overview.modules.length})
-                </h3>
-                <div className="space-y-2.5 max-h-[500px] overflow-y-auto pr-1">
-                  {overview.modules.map((mod) => {
-                    const isSelected = selectedReplay?.id === mod.id;
-                    return (
-                      <button
-                        key={mod.id}
-                        type="button"
-                        onClick={() => setSelectedReplay(mod)}
-                        className={`w-full text-left rounded-xl border p-3.5 transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'border-[#0a192f] bg-[#0a192f]/5'
-                            : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold uppercase text-[#00994d]">
-                            Week {mod.weekNumber}
-                          </span>
-                          {mod.replayVideoUrl && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
-                              <PlayCircle className="w-3 h-3" /> Replay Ready
-                            </span>
-                          )}
+                  {/* Viewer Body */}
+                  {courseStageMode === 'pdf' && slideUrl ? (
+                    <div
+                      ref={pdfContainerRef}
+                      className="bg-[#525659] w-full h-[72vh] min-h-[540px] relative"
+                    >
+                      <iframe
+                        src={`${slideUrl}#toolbar=1&navpanes=0&scrollbar=1`}
+                        title={`${selectedReplay?.title || 'Module'} PDF Viewer`}
+                        className="w-full h-full border-0"
+                      />
+                    </div>
+                  ) : (
+                    <div className="bg-[#0a192f] aspect-video flex items-center justify-center">
+                      {selectedReplay?.replayVideoUrl ? (
+                        <iframe
+                          src={selectedReplay.replayVideoUrl}
+                          title={selectedReplay.title}
+                          className="w-full h-full border-0"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                        />
+                      ) : selectedReplay?.zoomJoinUrl ? (
+                        <div className="text-center px-6 space-y-3">
+                          <div className="text-sm font-bold text-white">{selectedReplay.title}</div>
+                          <p className="text-xs text-white/70 max-w-md mx-auto">
+                            {selectedReplay.summary}
+                          </p>
+                          <a
+                            href={selectedReplay.zoomJoinUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 rounded-xl bg-[#00ff88] px-5 py-2.5 text-xs font-bold text-[#0a192f]"
+                          >
+                            <Video className="w-4 h-4" />
+                            Join Live Class Session
+                          </a>
                         </div>
-                        <div className="mt-1 text-sm font-bold text-[#0a192f]">{mod.title}</div>
-                      </button>
-                    );
-                  })}
-                  {overview.modules.length === 0 && (
-                    <p className="text-xs text-slate-500">
-                      Modules will appear here as soon as Week 1 is published.
-                    </p>
+                      ) : (
+                        <div className="text-center px-6 space-y-2">
+                          <div className="text-sm font-bold text-white">
+                            {selectedReplay?.title || 'Select a Week'}
+                          </div>
+                          <p className="text-xs text-white/65 max-w-md">
+                            {selectedReplay?.summary ||
+                              'Choose a module on the left to view slides or class recordings.'}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Summary + Bottom Continue Bar */}
+                  {selectedReplay && (
+                    <div className="p-5 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#f8fafc]">
+                      <p className="text-xs text-slate-600 leading-relaxed max-w-xl">
+                        {selectedReplay.summary}
+                      </p>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        {prevMod && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedReplay(prevMod);
+                              setExpandedWeeks((p) => ({ ...p, [prevMod.id]: true }));
+                              setCourseStageMode(prevMod.slideResourceUrl ? 'pdf' : 'video');
+                            }}
+                            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                          >
+                            Previous
+                          </button>
+                        )}
+                        {nextMod && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedReplay(nextMod);
+                              setExpandedWeeks((p) => ({ ...p, [nextMod.id]: true }));
+                              setCourseStageMode(nextMod.slideResourceUrl ? 'pdf' : 'video');
+                            }}
+                            className="rounded-xl bg-[#0a192f] px-5 py-2 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                          >
+                            Continue
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ============================================================== */}
           {/* VIEW 4: ASSIGNMENTS, MINI-PROJECTS & FINAL PROJECT PORTAL      */}

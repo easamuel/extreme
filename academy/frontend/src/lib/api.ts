@@ -79,9 +79,11 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const message =
-      typeof data.error === 'string'
-        ? data.error
-        : `Request failed with status ${response.status}`;
+      response.status === 413
+        ? 'File is too large for the server limit (413). Ask Admin to set client_max_body_size 30M in Nginx.'
+        : typeof data.error === 'string'
+          ? data.error
+          : `Request failed with status ${response.status}`;
     throw new ApiError(message, response.status, data);
   }
 

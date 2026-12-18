@@ -281,8 +281,10 @@ export const AdminDashboardPage: React.FC = () => {
     slideResourceUrl: '',
   });
 
-  // Course Compiler sub-tool selector
+  // Course Compiler sub-tool selector + single selected cohort filter
   const [compilerTool, setCompilerTool] = useState<'module' | 'assignment' | 'quiz' | 'announcement'>('module');
+  const [selectedCohortId, setSelectedCohortId] = useState<string>('');
+  const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
 
   // Assignment creation form
   const [asgForm, setAsgForm] = useState({
@@ -399,6 +401,7 @@ export const AdminDashboardPage: React.FC = () => {
       setTutors(tutRes.tutors);
       if (cohRes.cohorts[0]) {
         const firstId = cohRes.cohorts[0].id;
+        setSelectedCohortId((prev) => prev || firstId);
         if (!modForm.cohortId) setModForm((f) => ({ ...f, cohortId: firstId }));
         setAsgForm((f) => ({ ...f, cohortId: f.cohortId || firstId }));
         setQuizForm((f) => ({ ...f, cohortId: f.cohortId || firstId }));
@@ -619,28 +622,69 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const handleEditModuleClick = (
+    cohortId: string,
+    m: CohortRow['modules'][number]
+  ) => {
+    setEditingModuleId(m.id);
+    setSelectedCohortId(cohortId);
+    setCompilerTool('module');
+    setModForm({
+      cohortId,
+      weekNumber: String(m.weekNumber),
+      title: m.title,
+      summary: m.summary || '',
+      scheduledAt: m.scheduledAt ? new Date(m.scheduledAt).toISOString().slice(0, 16) : '',
+      zoomJoinUrl: m.zoomJoinUrl || '',
+      replayVideoUrl: m.replayVideoUrl || '',
+      slideResourceUrl: m.slideResourceUrl || '',
+    });
+    setBanner(`Editing Week ${m.weekNumber}: ${m.title}. Make your changes or upload a PDF, then click Update Module.`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleCreateModule = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setBanner('');
+    const targetCohortId = modForm.cohortId || selectedCohortId;
     try {
-      await apiRequest('/admin/modules', {
-        method: 'POST',
-        body: JSON.stringify({
-          cohortId: modForm.cohortId,
-          weekNumber: Number(modForm.weekNumber),
-          title: modForm.title,
-          summary: modForm.summary,
-          scheduledAt: modForm.scheduledAt || undefined,
-          zoomJoinUrl: modForm.zoomJoinUrl || undefined,
-          replayVideoUrl: modForm.replayVideoUrl || undefined,
-          slideResourceUrl: modForm.slideResourceUrl || undefined,
-          isPublished: true,
-        }),
-      });
-      setBanner(`Week ${modForm.weekNumber} module saved and published to Student Dashboard.`);
+      if (editingModuleId) {
+        await apiRequest(`/admin/modules/${editingModuleId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            weekNumber: Number(modForm.weekNumber),
+            title: modForm.title,
+            summary: modForm.summary,
+            scheduledAt: modForm.scheduledAt || '',
+            zoomJoinUrl: modForm.zoomJoinUrl || '',
+            replayVideoUrl: modForm.replayVideoUrl || '',
+            slideResourceUrl: modForm.slideResourceUrl || '',
+            isPublished: true,
+          }),
+        });
+        setBanner(`Week ${modForm.weekNumber} ("${modForm.title}") updated cleanly.`);
+        setEditingModuleId(null);
+      } else {
+        await apiRequest('/admin/modules', {
+          method: 'POST',
+          body: JSON.stringify({
+            cohortId: targetCohortId,
+            weekNumber: Number(modForm.weekNumber),
+            title: modForm.title,
+            summary: modForm.summary,
+            scheduledAt: modForm.scheduledAt || undefined,
+            zoomJoinUrl: modForm.zoomJoinUrl || undefined,
+            replayVideoUrl: modForm.replayVideoUrl || undefined,
+            slideResourceUrl: modForm.slideResourceUrl || undefined,
+            isPublished: true,
+          }),
+        });
+        setBanner(`Week ${modForm.weekNumber} module saved and published to Student Dashboard.`);
+      }
       setModForm((f) => ({
         ...f,
+        cohortId: targetCohortId,
         weekNumber: String(Number(f.weekNumber) + 1),
         title: '',
         summary: '',
@@ -2118,31 +2162,69 @@ export const AdminDashboardPage: React.FC = () => {
         )}
 
         {/* TAB 2: COURSE COMPILER, ASSIGNMENTS, POST-CLASS QUIZZES & ANNOUNCEMENTS */}
-        {tab === 'cohorts' && (
-          <div className="space-y-6">
-            {/* Tool Switcher */}
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { key: 'module', label: '1. Add / Update Class Module' },
-                  { key: 'assignment', label: '2. Add Assignment' },
-                  { key: 'quiz', label: '3. Post-Class Quiz & Questions' },
-                  { key: 'announcement', label: '4. Post Announcement' },
-                ] as const
-              ).map((tool) => (
-                <button
-                  key={tool.key}
-                  type="button"
-                  onClick={() => setCompilerTool(tool.key)}
-                  className={`rounded-xl px-4 py-2.5 text-xs font-bold border transition-colors cursor-pointer ${
-                    compilerTool === tool.key
-                      ? 'bg-[#0a192f] text-white border-[#0a192f]'
-                      : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
-                  }`}
+        {tab === 'cohorts' && (() => {
+          const activeCohort = cohorts.find((c) => c.id === selectedCohortId) || cohorts[0] || null;
+          return (
+          <div className="space-y-5">
+            {/* Clean Top Bar: Select ONE Cohort + Tool Switcher */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                  Active Cohort
+                </label>
+                <select
+                  value={activeCohort?.id || ''}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const nextC = cohorts.find((c) => c.id === nextId);
+                    setSelectedCohortId(nextId);
+                    setEditingModuleId(null);
+                    setModForm((f) => ({
+                      ...f,
+                      cohortId: nextId,
+                      weekNumber: String((nextC?.modules.length ?? 0) + 1),
+                    }));
+                    setAsgForm((f) => ({
+                      ...f,
+                      cohortId: nextId,
+                      moduleId: nextC?.modules[0]?.id || '',
+                    }));
+                    setQuizForm((f) => ({ ...f, cohortId: nextId }));
+                    setAnnForm((f) => ({ ...f, cohortId: nextId }));
+                  }}
+                  className="flex-1 max-w-md rounded-xl border border-slate-300 bg-[#f8fafc] px-3.5 py-2 text-xs font-bold text-[#0a192f] focus:border-[#00994d] focus:outline-none"
                 >
-                  {tool.label}
-                </button>
-              ))}
+                  {cohorts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: 'module', label: 'Class Module' },
+                    { key: 'assignment', label: 'Assignment / Project' },
+                    { key: 'quiz', label: 'Post-Class Quiz' },
+                    { key: 'announcement', label: 'Announcement' },
+                  ] as const
+                ).map((tool) => (
+                  <button
+                    key={tool.key}
+                    type="button"
+                    onClick={() => setCompilerTool(tool.key)}
+                    className={`rounded-lg px-3 py-2 text-xs font-bold border transition-colors cursor-pointer ${
+                      compilerTool === tool.key
+                        ? 'bg-[#0a192f] text-white border-[#0a192f]'
+                        : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
+                    }`}
+                  >
+                    {tool.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid lg:grid-cols-[1.05fr_1.35fr] gap-6">
@@ -2153,29 +2235,38 @@ export const AdminDashboardPage: React.FC = () => {
                     onSubmit={handleCreateModule}
                     className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
                   >
-                    <div>
-                      <h2 className="text-sm font-bold text-[#0a192f]">
-                        Compile Weekly Class Module &amp; Replay
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Saving the same Week # updates that class (e.g. attach Replay &amp; Slides right after a live class).
-                      </p>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Cohort
-                      </label>
-                      <select
-                        value={modForm.cohortId}
-                        onChange={(e) => setModForm((f) => ({ ...f, cohortId: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      >
-                        {cohorts.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.code} — {c.name}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold text-[#0a192f]">
+                          {editingModuleId
+                            ? `Edit Week ${modForm.weekNumber} Module`
+                            : 'Add Weekly Class Module'}
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {activeCohort?.name}
+                        </p>
+                      </div>
+                      {editingModuleId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingModuleId(null);
+                            setModForm({
+                              cohortId: activeCohort?.id || '',
+                              weekNumber: String((activeCohort?.modules.length ?? 0) + 1),
+                              title: '',
+                              summary: '',
+                              scheduledAt: '',
+                              zoomJoinUrl: '',
+                              replayVideoUrl: '',
+                              slideResourceUrl: '',
+                            });
+                          }}
+                          className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-[#0a192f] cursor-pointer"
+                        >
+                          Cancel Edit
+                        </button>
+                      )}
                     </div>
                     <div className="grid grid-cols-3 gap-3">
                       <div>
@@ -2306,7 +2397,7 @@ export const AdminDashboardPage: React.FC = () => {
                       type="submit"
                       className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
                     >
-                      Save &amp; Publish Module to Student Dashboard
+                      {editingModuleId ? 'Update Class Module' : 'Save & Publish Module'}
                     </button>
                   </form>
                 )}
@@ -2875,58 +2966,77 @@ export const AdminDashboardPage: React.FC = () => {
                 )}
               </div>
 
-              {/* RIGHT: COMPILED COHORT SYLLABUS TREE */}
+              {/* RIGHT: SELECTED COHORT SYLLABUS ONLY (ZERO CLUTTER) */}
               <div className="space-y-4">
-                {cohorts.map((c) => (
-                  <div key={c.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                {activeCohort && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                       <div>
                         <span className="text-[10px] font-bold uppercase text-[#00994d]">
-                          {c.code} · {c.track.replace(/_/g, ' ')}
+                          {activeCohort.code}
                         </span>
-                        <h3 className="text-sm font-bold text-[#0a192f]">{c.name}</h3>
+                        <h3 className="text-sm font-bold text-[#0a192f]">{activeCohort.name}</h3>
                       </div>
                       <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-                        <span>{c._count?.students ?? 0} students</span>
+                        <span>{activeCohort._count?.students ?? 0} students</span>
                         <span>·</span>
-                        <span>{c.modules.length} modules</span>
+                        <span>{activeCohort.modules.length} modules</span>
                         <span>·</span>
-                        <span>{c._count?.assessments ?? 0} quizzes</span>
+                        <span>{activeCohort._count?.assessments ?? 0} quizzes</span>
                       </div>
                     </div>
 
                     <div className="mt-3 space-y-2.5">
-                      {c.modules.map((m) => (
+                      {activeCohort.modules.map((m) => (
                         <div
                           key={m.id}
-                          className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3.5 text-xs space-y-2"
+                          className={`rounded-xl border p-3.5 text-xs space-y-2 ${
+                            editingModuleId === m.id
+                              ? 'border-[#00994d] bg-emerald-50/40'
+                              : 'border-slate-200 bg-[#f8fafc]'
+                          }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <strong className="text-[#0a192f]">Week {m.weekNumber}:</strong>{' '}
                               <span className="font-semibold text-[#0a192f]">{m.title}</span>
+                              <div className="mt-0.5 flex flex-wrap gap-2 text-[10px] text-slate-500">
+                                {m.slideResourceUrl && (
+                                  <span className="text-[#00994d] font-semibold">PDF Slides Attached</span>
+                                )}
+                                {m.replayVideoUrl && <span>Replay Ready</span>}
+                                {m.zoomJoinUrl && <span>Zoom Link Set</span>}
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-[10px] font-semibold text-slate-500">
-                                {m.replayVideoUrl ? 'Replay Ready' : m.zoomJoinUrl ? 'Zoom Set' : 'Draft'}
-                              </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleEditModuleClick(activeCohort.id, m)}
+                                className="rounded border border-[#0a192f] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white cursor-pointer"
+                              >
+                                Edit
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setAsgForm((f) => ({ ...f, cohortId: c.id, moduleId: m.id }));
+                                  setAsgForm((f) => ({
+                                    ...f,
+                                    cohortId: activeCohort.id,
+                                    moduleId: m.id,
+                                  }));
                                   setCompilerTool('assignment');
                                 }}
                                 className="rounded bg-[#0a192f] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
                               >
-                                + Assignment
+                                + Task
                               </button>
                               <button
                                 type="button"
                                 onClick={() => {
                                   setQuizForm((f) => ({
                                     ...f,
-                                    cohortId: c.id,
-                                    title: `Week ${m.weekNumber} Post-Class Quiz — ${m.title}`,
+                                    cohortId: activeCohort.id,
+                                    title: `Week ${m.weekNumber} Quiz — ${m.title}`,
                                   }));
                                   setCompilerTool('quiz');
                                 }}
@@ -2937,7 +3047,7 @@ export const AdminDashboardPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => handleDeleteModule(m.id)}
-                                className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                                className="text-[10px] font-bold text-red-600 hover:underline px-1 cursor-pointer"
                               >
                                 Delete
                               </button>
@@ -2983,18 +3093,19 @@ export const AdminDashboardPage: React.FC = () => {
                           )}
                         </div>
                       ))}
-                      {c.modules.length === 0 && (
-                        <p className="text-xs text-slate-400 py-2">
-                          No modules compiled yet. Use the form on the left to add Week 1.
+                      {activeCohort.modules.length === 0 && (
+                        <p className="text-xs text-slate-400 py-4 text-center">
+                          No modules compiled yet for this cohort. Use the form on the left to add Week 1.
                         </p>
                       )}
                     </div>
                   </div>
-                ))}
+                )}
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 3: ASSIGNMENT REVIEW QUEUE */}
         {tab === 'reviews' && (
