@@ -21,6 +21,9 @@ function deterministicFallbackReply(userMessage: string): string {
   if (/^(hi|hello|hey|good morning|good afternoon|good evening)\b/.test(q)) {
     return 'Hello! How can I help you with ExtremeSolutions Academy today?';
   }
+  if (/\b(thank|thanks|thnk|appreciate|ok|okay|alright|got it|cool)\b/.test(q) && q.length < 35) {
+    return 'You are welcome! Let me know if you have any other questions.';
+  }
   if (q.includes('register') || q.includes('enrol') || q.includes('enroll') || q.includes('sign up') || q.includes('apply') || q.includes('join')) {
     return 'Click "Enrol Now" (or open /register), select your programme, and create your account. Next, verify your email via the link sent to your inbox, then complete your tuition payment on /checkout.';
   }
@@ -43,8 +46,11 @@ function deterministicFallbackReply(userMessage: string): string {
   return 'Could you share a bit more detail? I can help with registration, programmes, tuition, or special payment requests—or click "Request Admin" above to speak with a live advisor.';
 }
 
-function resolveAiEndpoint(): { url: string; model: string } {
-  const key = env.AI_API_KEY.trim();
+function getEffectiveAiKey(): string {
+  return (env.AI_API_KEY || env.GROQ_API_KEY || env.GROK_API_KEY || '').trim();
+}
+
+function resolveAiEndpoint(key: string): { url: string; model: string } {
   const isGroqKey = key.startsWith('gsk_');
 
   if (isGroqKey) {
@@ -68,12 +74,13 @@ export async function generateAcademyAssistantReply(
   history: Array<{ senderType: string; body: string }>,
   latestUserMessage: string
 ): Promise<string> {
-  if (!env.AI_API_KEY.trim()) {
+  const apiKey = getEffectiveAiKey();
+  if (!apiKey) {
     return deterministicFallbackReply(latestUserMessage);
   }
 
   try {
-    const { url, model } = resolveAiEndpoint();
+    const { url, model } = resolveAiEndpoint(apiKey);
     const messages = [
       { role: 'system', content: ACADEMY_SYSTEM_PROMPT },
       ...history
@@ -92,7 +99,7 @@ export async function generateAcademyAssistantReply(
     const response = await fetch(url, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${env.AI_API_KEY.trim()}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({

@@ -41,6 +41,8 @@ const envSchema = z.object({
   // AI Assistant (Compatible with xAI Grok & Groq OpenAI-compatible APIs)
   AI_API_URL: z.string().url().default('https://api.x.ai/v1/chat/completions'),
   AI_API_KEY: z.string().default(''),
+  GROQ_API_KEY: z.string().default(''),
+  GROK_API_KEY: z.string().default(''),
   AI_MODEL: z.string().default('grok-2-latest'),
 });
 
