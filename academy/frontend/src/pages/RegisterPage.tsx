@@ -6,6 +6,7 @@ import { ApiError } from '../lib/api';
 
 const VALID_TRACKS: Track[] = [
   'AI_SOFTWARE_DEVELOPMENT',
+  'AI_AUTOMATION',
   'PRODUCT_MANAGEMENT',
   'NO_CODE_WEB_DEVELOPMENT',
   'FRONTEND_WEB_DEVELOPMENT',
@@ -14,6 +15,7 @@ const VALID_TRACKS: Track[] = [
 
 const TRACK_OPTIONS: Array<{ value: Track; title: string }> = [
   { value: 'AI_SOFTWARE_DEVELOPMENT', title: 'AI Software Development' },
+  { value: 'AI_AUTOMATION', title: 'AI Automation' },
   { value: 'PRODUCT_MANAGEMENT', title: 'Product Management' },
   { value: 'NO_CODE_WEB_DEVELOPMENT', title: 'No-Code Web Development' },
   { value: 'FRONTEND_WEB_DEVELOPMENT', title: 'Frontend Web Development' },

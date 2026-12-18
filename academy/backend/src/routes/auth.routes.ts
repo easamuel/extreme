@@ -131,6 +131,7 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
     // Dispatch world-class enrollment welcome email immediately on registration
     const trackLabels: Record<Track, string> = {
       AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+      AI_AUTOMATION: 'AI Automation',
       PRODUCT_MANAGEMENT: 'Product Management',
       NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
       FRONTEND_WEB_DEVELOPMENT: 'Frontend Web Development',

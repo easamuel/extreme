@@ -526,6 +526,7 @@ router.post('/certificates/issue', async (req: Request, res: Response) => {
 
   const trackPrefixMap: Record<Track, string> = {
     AI_SOFTWARE_DEVELOPMENT: 'AI',
+    AI_AUTOMATION: 'AA',
     PRODUCT_MANAGEMENT: 'PM',
     NO_CODE_WEB_DEVELOPMENT: 'NC',
     FRONTEND_WEB_DEVELOPMENT: 'FE',

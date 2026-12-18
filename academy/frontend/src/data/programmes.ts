@@ -1,4 +1,4 @@
-import { Blocks, Code2, Cpu, Database, Layers } from 'lucide-react';
+import { Blocks, Code2, Cpu, Database, Layers, Workflow } from 'lucide-react';
 import { Track } from '../context/AuthContext';
 
 export interface CourseReview {
@@ -44,23 +44,32 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
       'Tool calling, multi-step workflows, error recovery, and cost control',
       'Automated evaluation suites, security guardrails, and production deployment',
     ],
-    reviews: [
-      {
-        name: 'Tunde Adebayo',
-        role: 'Software Developer, Lagos',
-        rating: 5,
-        comment:
-          'Having tutors check in every single day kept me consistent. By week six I was already shipping structured AI endpoints instead of guessing from random tutorials.',
-      },
-      {
-        name: 'Zainab Ibrahim',
-        role: 'Junior Engineer, Abuja',
-        rating: 5,
-        comment:
-          'The code reviews were honest and practical. Every concept was tied directly to how real teams deploy AI in production.',
-      },
-    ],
+    reviews: [],
     icon: Cpu,
+  },
+  {
+    id: 'AI_AUTOMATION',
+    slug: 'ai-automation',
+    title: 'AI Automation',
+    level: 'Beginner Friendly',
+    duration: '10 Weeks Intensive',
+    tutorSupport: 'Daily Tutor Check-Ins & Workflow Audits',
+    overview:
+      'Design end-to-end intelligent business automations that connect CRMs, email, WhatsApp, spreadsheets, databases, and AI agents so organizations eliminate repetitive manual work reliably.',
+    whoCanTake: [
+      'Beginners and non-coders looking to build high-demand AI workflow systems',
+      'Operations managers, virtual assistants, and agencies automating client processes',
+      'Founders who want to automate lead capture, onboarding, billing, and reporting',
+      'Freelancers offering AI automation consulting and workflow deployment services',
+    ],
+    curriculum: [
+      'Process mapping, trigger/action architecture, webhooks, and REST API connections',
+      'Building multi-step AI workflows with n8n, Make, and structured prompt pipelines',
+      'Automated WhatsApp, email, CRM, and document extraction agents',
+      'Error handling, retry queues, client handoff, and commercial workflow packaging',
+    ],
+    reviews: [],
+    icon: Workflow,
   },
   {
     id: 'PRODUCT_MANAGEMENT',
@@ -83,22 +92,7 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
       'Information architecture, user flows, wireframing, and engineering collaboration',
       'Sprint prioritization, product analytics (KPIs/OKRs), and go-to-market launches',
     ],
-    reviews: [
-      {
-        name: 'Chioma Nwosu',
-        role: 'Associate Product Manager, Lagos',
-        rating: 5,
-        comment:
-          'This programme taught me how to write PRDs that developers actually respect. The daily check-ins from my tutor made sure I never fell behind.',
-      },
-      {
-        name: 'Ibrahim Musa',
-        role: 'Operations Lead transitioning to PM',
-        rating: 5,
-        comment:
-          'No fluff at all. Every week we produced real product documents and received line-by-line critique from practising product operators.',
-      },
-    ],
+    reviews: [],
     icon: Layers,
   },
   {
@@ -122,22 +116,7 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
       'Payment integration, webhook automation, and transactional email triggers',
       'Custom domain setup, speed optimization, and professional client handoff',
     ],
-    reviews: [
-      {
-        name: 'Precious Okafor',
-        role: 'Freelance Web Builder, Port Harcourt',
-        rating: 5,
-        comment:
-          'I went from zero technical background to launching a full client portal with automated payments before the cohort ended.',
-      },
-      {
-        name: 'David Eze',
-        role: 'Digital Consultant, Lagos',
-        rating: 5,
-        comment:
-          'Daily tutor check-ins meant whenever I got stuck on a database relation or webhook, it was resolved the same day.',
-      },
-    ],
+    reviews: [],
     icon: Blocks,
   },
   {
@@ -161,22 +140,7 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
       'REST API integration, form validation, authentication flows, and error handling',
       'Performance optimization, accessibility, and automated production builds',
     ],
-    reviews: [
-      {
-        name: 'Samuel Olatunji',
-        role: 'Frontend Developer, Ibadan',
-        rating: 5,
-        comment:
-          'I watched YouTube tutorials for a year without finishing anything real. The daily tutor accountability here completely changed how I write React and TypeScript.',
-      },
-      {
-        name: 'Grace Adeyemi',
-        role: 'Computer Science Graduate, Lagos',
-        rating: 5,
-        comment:
-          'Every pull request got detailed comments on component structure and responsiveness. Easily the most practical training I have taken.',
-      },
-    ],
+    reviews: [],
     icon: Code2,
   },
   {
@@ -200,22 +164,7 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
       'Authentication security, role-based access control, and OWASP hardening',
       'Payment gateway webhooks, Nginx reverse proxies, and Linux VPS deployment',
     ],
-    reviews: [
-      {
-        name: 'Emmanuel Udo',
-        role: 'Backend Engineer, Lagos',
-        rating: 5,
-        comment:
-          'Deploying my own secured API with PostgreSQL, webhooks, and Nginx on a real Linux server gave me confidence in technical interviews immediately.',
-      },
-      {
-        name: 'Kemi Balogun',
-        role: 'Full-Stack Developer, Abuja',
-        rating: 5,
-        comment:
-          'Daily tutor check-ins and strict schema reviews forced me to think like a production engineer instead of taking shortcuts.',
-      },
-    ],
+    reviews: [],
     icon: Database,
   },
 ];

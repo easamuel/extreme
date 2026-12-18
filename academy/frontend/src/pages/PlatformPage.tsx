@@ -63,7 +63,7 @@ export const PlatformPage: React.FC = () => {
             Purpose-Built for Serious Learners
           </h1>
           <p className="animate-fade-up-1 mx-auto mt-5 max-w-2xl text-base sm:text-lg text-slate-600 leading-relaxed">
-            Every workflow inside ExtremeSolutions Academy is designed for clarity, accountability, and fast performance on desktop and mobile networks.
+            Built around how real technical teams work: structured weekly deliverables, daily tutor check-ins, direct written reviews, and focused assessments in one fast workspace.
           </p>
         </div>
       </section>

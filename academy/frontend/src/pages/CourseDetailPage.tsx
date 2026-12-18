@@ -163,28 +163,39 @@ export const CourseDetailPage: React.FC = () => {
             </h2>
           </RevealSection>
 
-          <div className="grid md:grid-cols-2 gap-6">
-            {programme.reviews.map((rev, idx) => (
-              <RevealSection key={rev.name} delayMs={idx * 90}>
-                <div className="rounded-3xl border border-slate-200/80 bg-white p-7 h-full flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center gap-1 text-[#00994d]">
-                      {Array.from({ length: rev.rating }).map((_, i) => (
-                        <Star key={i} className="w-4 h-4 fill-current" />
-                      ))}
+          {programme.reviews.length > 0 ? (
+            <div className="grid md:grid-cols-2 gap-6">
+              {programme.reviews.map((rev, idx) => (
+                <RevealSection key={rev.name} delayMs={idx * 90}>
+                  <div className="rounded-3xl border border-slate-200/80 bg-white p-7 h-full flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center gap-1 text-[#00994d]">
+                        {Array.from({ length: rev.rating }).map((_, i) => (
+                          <Star key={i} className="w-4 h-4 fill-current" />
+                        ))}
+                      </div>
+                      <p className="mt-4 text-sm sm:text-base text-slate-700 leading-relaxed">
+                        "{rev.comment}"
+                      </p>
                     </div>
-                    <p className="mt-4 text-sm sm:text-base text-slate-700 leading-relaxed">
-                      "{rev.comment}"
-                    </p>
+                    <div className="mt-6 pt-4 border-t border-slate-100">
+                      <div className="text-sm font-bold text-[#0a192f]">{rev.name}</div>
+                      <div className="text-xs text-slate-500">{rev.role}</div>
+                    </div>
                   </div>
-                  <div className="mt-6 pt-4 border-t border-slate-100">
-                    <div className="text-sm font-bold text-[#0a192f]">{rev.name}</div>
-                    <div className="text-xs text-slate-500">{rev.role}</div>
-                  </div>
-                </div>
-              </RevealSection>
-            ))}
-          </div>
+                </RevealSection>
+              ))}
+            </div>
+          ) : (
+            <RevealSection>
+              <div className="rounded-3xl border border-slate-200/80 bg-white p-8 sm:p-10 text-center">
+                <div className="text-base font-bold text-[#0a192f]">No feedback yet</div>
+                <p className="mt-2 text-sm text-slate-500 max-w-md mx-auto">
+                  Verified reviews from cohort graduates will appear here once evaluations are submitted.
+                </p>
+              </div>
+            </RevealSection>
+          )}
 
           <RevealSection delayMs={120} className="mt-14 rounded-3xl bg-[#0a192f] p-8 sm:p-10 text-center text-white">
             <h2 className="text-2xl sm:text-3xl font-extrabold">

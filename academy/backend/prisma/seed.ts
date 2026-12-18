@@ -55,6 +55,11 @@ async function main() {
       track: Track.AI_SOFTWARE_DEVELOPMENT,
     },
     {
+      code: 'ES-AA-2027-C01',
+      name: 'Cohort 01 — AI Automation',
+      track: Track.AI_AUTOMATION,
+    },
+    {
       code: 'ES-NC-2027-C01',
       name: 'Cohort 01 — No-Code Web Development',
       track: Track.NO_CODE_WEB_DEVELOPMENT,

@@ -4,6 +4,7 @@ import { apiRequest } from '../lib/api';
 export type UserRole = 'STUDENT' | 'ADMIN';
 export type Track =
   | 'AI_SOFTWARE_DEVELOPMENT'
+  | 'AI_AUTOMATION'
   | 'PRODUCT_MANAGEMENT'
   | 'NO_CODE_WEB_DEVELOPMENT'
   | 'FRONTEND_WEB_DEVELOPMENT'
@@ -12,6 +13,7 @@ export type EnrollmentStatus = 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED' | 'GRA
 
 export const TRACK_LABELS: Record<Track, string> = {
   AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+  AI_AUTOMATION: 'AI Automation',
   PRODUCT_MANAGEMENT: 'Product Management',
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
   FRONTEND_WEB_DEVELOPMENT: 'Frontend Web Development',

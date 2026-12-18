@@ -1,0 +1,2 @@
+-- Add AI_AUTOMATION track to Track enum
+ALTER TYPE "Track" ADD VALUE IF NOT EXISTS 'AI_AUTOMATION';
