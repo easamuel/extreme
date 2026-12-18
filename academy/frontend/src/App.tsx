@@ -4,6 +4,10 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { LandingPage } from './pages/LandingPage';
+import { ProgrammesPage } from './pages/ProgrammesPage';
+import { PlatformPage } from './pages/PlatformPage';
+import { HowItWorksPage } from './pages/HowItWorksPage';
+import { PricingPage } from './pages/PricingPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { LoginPage } from './pages/LoginPage';
 import { CheckoutPage } from './pages/CheckoutPage';
@@ -65,6 +69,10 @@ const AppShell: React.FC = () => {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/academy" element={<LandingPage />} />
+          <Route path="/programmes" element={<ProgrammesPage />} />
+          <Route path="/platform" element={<PlatformPage />} />
+          <Route path="/how-it-works" element={<HowItWorksPage />} />
+          <Route path="/pricing" element={<PricingPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/jj/web/admin" element={<AdminLoginPage />} />

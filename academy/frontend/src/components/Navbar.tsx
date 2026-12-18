@@ -1,8 +1,15 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Menu, X, LogOut, LayoutDashboard, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { useAuth } from '../context/AuthContext';
+
+const NAV_LINKS = [
+  { to: '/programmes', label: 'Programmes' },
+  { to: '/platform', label: 'Platform' },
+  { to: '/how-it-works', label: 'How It Works' },
+  { to: '/pricing', label: 'Pricing' },
+];
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
@@ -27,36 +34,21 @@ export const Navbar: React.FC = () => {
           </Link>
 
           <div className="hidden lg:flex items-center gap-7">
-            <a
-              href="/#programmes"
-              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
-            >
-              Programmes
-            </a>
-            <a
-              href="/#features"
-              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
-            >
-              Platform
-            </a>
-            <a
-              href="/#how-it-works"
-              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
-            >
-              How It Works
-            </a>
-            <a
-              href="/#tuition"
-              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
-            >
-              Tuition
-            </a>
-            <Link
-              to="/verify"
-              className="text-[13px] font-medium text-slate-600 hover:text-[#0a192f] transition-colors"
-            >
-              Verify
-            </Link>
+            {NAV_LINKS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  `text-[13px] font-medium transition-colors ${
+                    isActive
+                      ? 'text-[#00994d] font-semibold'
+                      : 'text-slate-600 hover:text-[#0a192f]'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
           </div>
 
           <div className="hidden md:flex items-center gap-2.5">
@@ -122,41 +114,16 @@ export const Navbar: React.FC = () => {
 
         {mobileOpen && (
           <div className="md:hidden border-t border-slate-100 py-4 space-y-2">
-            <a
-              href="/#programmes"
-              onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-slate-700"
-            >
-              Programmes
-            </a>
-            <a
-              href="/#features"
-              onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-slate-700"
-            >
-              Platform
-            </a>
-            <a
-              href="/#how-it-works"
-              onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-slate-700"
-            >
-              How It Works
-            </a>
-            <a
-              href="/#tuition"
-              onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-slate-700"
-            >
-              Tuition
-            </a>
-            <Link
-              to="/verify"
-              onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-slate-700"
-            >
-              Verify Certificate
-            </Link>
+            {NAV_LINKS.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={() => setMobileOpen(false)}
+                className="block py-2 text-sm font-medium text-slate-700 hover:text-[#00994d]"
+              >
+                {item.label}
+              </Link>
+            ))}
 
             <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
               {!user ? (
