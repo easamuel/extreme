@@ -1,23 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Blocks, Code2, Cpu, Database, Layers } from 'lucide-react';
-import { Track } from '../context/AuthContext';
+import { ArrowRight } from 'lucide-react';
+import { PROGRAMMES_DATA } from '../data/programmes';
 import { RevealSection } from '../components/RevealSection';
-
-interface ProgrammeCard {
-  id: Track;
-  tag: string;
-  title: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-const PROGRAMMES: ProgrammeCard[] = [
-  { id: 'AI_SOFTWARE_DEVELOPMENT', tag: 'Applied AI', title: 'AI Software Development', icon: Cpu },
-  { id: 'PRODUCT_MANAGEMENT', tag: 'Product Strategy', title: 'Product Management', icon: Layers },
-  { id: 'NO_CODE_WEB_DEVELOPMENT', tag: 'Visual Systems', title: 'No-Code Web Development', icon: Blocks },
-  { id: 'FRONTEND_WEB_DEVELOPMENT', tag: 'Client Engineering', title: 'Frontend Web Development', icon: Code2 },
-  { id: 'BACKEND_WEB_DEVELOPMENT', tag: 'Server & Data', title: 'Backend Web Development', icon: Database },
-];
 
 export const ProgrammesPage: React.FC = () => {
   const handleCardMouseMove = (e: React.MouseEvent<HTMLElement>) => {
@@ -38,7 +23,7 @@ export const ProgrammesPage: React.FC = () => {
             Choose Your Path to Mastery
           </h1>
           <p className="animate-fade-up-1 mx-auto mt-5 max-w-2xl text-base sm:text-lg text-slate-600 leading-relaxed">
-            Explore our current disciplines below. Additional tracks are introduced as our faculty expands.
+            Click any programme to view course level, who can take it, syllabus, and student reviews.
           </p>
         </div>
       </section>
@@ -46,7 +31,7 @@ export const ProgrammesPage: React.FC = () => {
       <section className="py-20 bg-white">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {PROGRAMMES.map((prog, idx) => {
+            {PROGRAMMES_DATA.map((prog, idx) => {
               const Icon = prog.icon;
               return (
                 <RevealSection key={prog.id} delayMs={idx * 70}>
@@ -54,32 +39,29 @@ export const ProgrammesPage: React.FC = () => {
                     onMouseMove={handleCardMouseMove}
                     className="spotlight-card group rounded-3xl border border-slate-200/80 bg-[#f8fafc] p-8 flex flex-col justify-between h-full transition-all duration-300 hover:bg-white hover:border-[#00994d]/50 hover:shadow-[0_20px_50px_rgba(10,25,47,0.08)] hover:-translate-y-1.5"
                   >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <div className="w-12 h-12 rounded-2xl bg-[#0a192f] text-[#00ff88] flex items-center justify-center transition-transform duration-300 group-hover:scale-110">
-                          <Icon className="w-6 h-6" />
-                        </div>
-                        <span className="rounded-full bg-white border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-600">
-                          {prog.tag}
-                        </span>
+                    <Link to={`/programmes/${prog.slug}`} className="block">
+                      <div className="w-12 h-12 rounded-2xl bg-[#0a192f] text-[#00ff88] flex items-center justify-center transition-transform duration-300 group-hover:scale-110">
+                        <Icon className="w-6 h-6" />
                       </div>
 
-                      <h2 className="mt-8 text-2xl font-bold text-[#0a192f]">{prog.title}</h2>
-                    </div>
+                      <h2 className="mt-8 text-2xl font-bold text-[#0a192f] group-hover:text-[#00994d] transition-colors">
+                        {prog.title}
+                      </h2>
+                    </Link>
 
                     <div className="mt-10 pt-5 border-t border-slate-200/70 flex items-center justify-between gap-3">
                       <Link
-                        to={`/register?track=${prog.id}`}
+                        to={`/programmes/${prog.slug}`}
                         className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0a192f] group-hover:text-[#00994d] transition-colors"
                       >
-                        Apply Now
+                        Course Details &amp; Reviews
                         <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
                       </Link>
                       <Link
-                        to="/pricing"
-                        className="text-xs font-medium text-slate-500 hover:text-[#0a192f]"
+                        to={`/register?track=${prog.id}`}
+                        className="text-xs font-semibold text-slate-500 hover:text-[#0a192f]"
                       >
-                        See Tuition
+                        Apply Now
                       </Link>
                     </div>
                   </article>

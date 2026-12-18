@@ -2,35 +2,15 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  Blocks,
   Check,
   ChevronDown,
   ClipboardCheck,
-  Code2,
-  Cpu,
-  Database,
-  Layers,
   Lock,
   Tag,
   Users,
 } from 'lucide-react';
-import { Track } from '../context/AuthContext';
+import { PROGRAMMES_DATA } from '../data/programmes';
 import { RevealSection } from '../components/RevealSection';
-
-interface ProgrammeTile {
-  id: Track;
-  tag: string;
-  title: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-const PROGRAMMES: ProgrammeTile[] = [
-  { id: 'AI_SOFTWARE_DEVELOPMENT', tag: 'Applied AI', title: 'AI Software Development', icon: Cpu },
-  { id: 'PRODUCT_MANAGEMENT', tag: 'Product Strategy', title: 'Product Management', icon: Layers },
-  { id: 'NO_CODE_WEB_DEVELOPMENT', tag: 'Visual Systems', title: 'No-Code Web Development', icon: Blocks },
-  { id: 'FRONTEND_WEB_DEVELOPMENT', tag: 'Client Engineering', title: 'Frontend Web Development', icon: Code2 },
-  { id: 'BACKEND_WEB_DEVELOPMENT', tag: 'Server & Data', title: 'Backend Web Development', icon: Database },
-];
 
 const MARQUEE_ITEMS = [
   'Practitioner-Led Mentorship',
@@ -67,8 +47,12 @@ const PLATFORM_PILLARS = [
 
 const FAQS = [
   {
+    q: 'How are students supported throughout the cohort?',
+    a: 'Students are checked daily by their tutors to track progress, clear blockers quickly, and maintain consistent momentum alongside weekly code and product reviews.',
+  },
+  {
     q: 'Do I need prior coding experience before enrolling?',
-    a: 'Product Management and No-Code Web Development require no prior coding background. Our engineering and AI tracks begin with clear foundations supported by weekly reviews.',
+    a: 'Product Management and No-Code Web Development require no prior coding background. Our engineering and AI tracks begin with clear foundations supported by daily tutor check-ins.',
   },
   {
     q: 'Where can I view tuition and scholarship options?',
@@ -76,11 +60,7 @@ const FAQS = [
   },
   {
     q: 'How is student progress evaluated?',
-    a: 'Every module combines practical weekly submissions reviewed by mentors with timed technical assessments inside your student workspace.',
-  },
-  {
-    q: 'How are certificates verified by employers?',
-    a: 'Graduates receive an official ExtremeSolutions Certificate of Proficiency. Credential verification is provided directly upon request through our admissions registry.',
+    a: 'Every module combines daily tutor check-ins, practical weekly submissions reviewed by mentors, and timed technical assessments inside your student workspace.',
   },
 ];
 
@@ -348,7 +328,7 @@ export const LandingPage: React.FC = () => {
           </RevealSection>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {PROGRAMMES.map((prog, idx) => {
+            {PROGRAMMES_DATA.map((prog, idx) => {
               const Icon = prog.icon;
               return (
                 <RevealSection key={prog.id} delayMs={idx * 70}>
@@ -356,32 +336,29 @@ export const LandingPage: React.FC = () => {
                     onMouseMove={handleCardMouseMove}
                     className="spotlight-card group rounded-3xl border border-slate-200/80 bg-[#f8fafc] p-7 flex flex-col justify-between h-full transition-all duration-300 hover:bg-white hover:border-[#00994d]/50 hover:shadow-[0_20px_50px_rgba(10,25,47,0.08)] hover:-translate-y-1.5"
                   >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <div className="w-12 h-12 rounded-2xl bg-[#0a192f] text-[#00ff88] flex items-center justify-center transition-transform duration-300 group-hover:scale-110">
-                          <Icon className="w-6 h-6" />
-                        </div>
-                        <span className="rounded-full bg-white border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-600">
-                          {prog.tag}
-                        </span>
+                    <Link to={`/programmes/${prog.slug}`} className="block">
+                      <div className="w-12 h-12 rounded-2xl bg-[#0a192f] text-[#00ff88] flex items-center justify-center transition-transform duration-300 group-hover:scale-110">
+                        <Icon className="w-6 h-6" />
                       </div>
 
-                      <h3 className="mt-7 text-xl font-bold text-[#0a192f]">{prog.title}</h3>
-                    </div>
+                      <h3 className="mt-7 text-xl font-bold text-[#0a192f] group-hover:text-[#00994d] transition-colors">
+                        {prog.title}
+                      </h3>
+                    </Link>
 
                     <div className="mt-8 flex items-center justify-between gap-3 pt-5 border-t border-slate-200/70">
                       <Link
-                        to={`/register?track=${prog.id}`}
+                        to={`/programmes/${prog.slug}`}
                         className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0a192f] group-hover:text-[#00994d] transition-colors"
                       >
-                        Apply for Track
+                        Course Details &amp; Reviews
                         <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
                       </Link>
                       <Link
-                        to="/pricing"
-                        className="text-xs font-medium text-slate-500 hover:text-[#0a192f]"
+                        to={`/register?track=${prog.id}`}
+                        className="text-xs font-semibold text-slate-500 hover:text-[#0a192f]"
                       >
-                        View Tuition
+                        Apply
                       </Link>
                     </div>
                   </article>

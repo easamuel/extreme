@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff } from 'lucide-react';
-import { Track, useAuth } from '../context/AuthContext';
+import { ArrowRight, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { TRACK_LABELS, Track, useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 
 const VALID_TRACKS: Track[] = [
@@ -23,13 +23,14 @@ const TRACK_OPTIONS: Array<{ value: Track; title: string }> = [
 export const RegisterPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const queryTrack = searchParams.get('track') as Track | null;
-  const initialTrack: Track =
-    queryTrack && VALID_TRACKS.includes(queryTrack) ? queryTrack : 'AI_SOFTWARE_DEVELOPMENT';
+  const hasPreselectedTrack = Boolean(queryTrack && VALID_TRACKS.includes(queryTrack));
+  const initialTrack: Track = hasPreselectedTrack ? queryTrack! : 'AI_SOFTWARE_DEVELOPMENT';
 
   const { register } = useAuth();
   const navigate = useNavigate();
 
   const [track, setTrack] = useState<Track>(initialTrack);
+  const [changingTrack, setChangingTrack] = useState(!hasPreselectedTrack);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -70,13 +71,13 @@ export const RegisterPage: React.FC = () => {
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
           <div className="bg-[#0a192f] px-6 sm:px-8 py-6 border-b border-white/10">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#00ff88]">
-              Step 1 of 2 · Enrollment
+              Step 1 of 2 · Enrolment
             </span>
             <h1 className="mt-1.5 text-xl sm:text-2xl font-bold text-white">
-              Enroll in ExtremeSolutions Academy
+              Enrol in ExtremeSolutions Academy
             </h1>
             <p className="mt-1 text-xs text-white/70">
-              Select your program below. After creating your account, you will proceed directly to tuition checkout (NGN 150,000).
+              Create your student account below to proceed directly to tuition checkout.
             </p>
           </div>
 
@@ -87,27 +88,52 @@ export const RegisterPage: React.FC = () => {
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2.5">
-                Select Program
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {TRACK_OPTIONS.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => setTrack(item.value)}
-                    className={`text-left rounded-lg border px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
-                      track === item.value
-                        ? 'border-[#0a192f] bg-[#0a192f] text-white'
-                        : 'border-slate-200 bg-white text-[#0a192f] hover:border-slate-400'
-                    }`}
-                  >
-                    {item.title}
-                  </button>
-                ))}
+            {/* If pre-selected from homepage/course page, lock it cleanly so user does not select twice */}
+            {!changingTrack ? (
+              <div className="rounded-xl border border-[#00994d]/30 bg-[#00994d]/5 px-4 py-3.5 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-[#00994d] flex-shrink-0" />
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#00994d]">
+                      Selected Programme
+                    </div>
+                    <div className="text-sm font-bold text-[#0a192f]">{TRACK_LABELS[track]}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChangingTrack(true)}
+                  className="text-xs font-semibold text-slate-600 hover:text-[#0a192f] underline cursor-pointer"
+                >
+                  Change
+                </button>
               </div>
-            </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2.5">
+                  Select Programme
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {TRACK_OPTIONS.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => {
+                        setTrack(item.value);
+                        setChangingTrack(false);
+                      }}
+                      className={`text-left rounded-lg border px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
+                        track === item.value
+                          ? 'border-[#0a192f] bg-[#0a192f] text-white'
+                          : 'border-slate-200 bg-white text-[#0a192f] hover:border-slate-400'
+                      }`}
+                    >
+                      {item.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
