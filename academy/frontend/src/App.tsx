@@ -81,7 +81,7 @@ const AppShell: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-white">
       <ScrollToTop />
       <Navbar />
-      <main className="flex-1">
+      <main className="flex-1 pt-[76px] sm:pt-[84px]">
         <Suspense fallback={<RouteLoader />}>
           <Routes>
             <Route path="/" element={<LandingPage />} />

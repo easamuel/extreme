@@ -23,7 +23,7 @@ export const Navbar: React.FC = () => {
   };
 
   return (
-    <header className="no-print sticky top-0 z-40 w-full px-4 sm:px-6 pt-3 pb-2 bg-gradient-to-b from-white via-white/90 to-transparent">
+    <header className="no-print fixed top-0 left-0 right-0 z-50 w-full px-4 sm:px-6 pt-3 pb-2 bg-gradient-to-b from-white via-white/90 to-transparent">
       <nav
         className="mx-auto max-w-6xl rounded-2xl sm:rounded-full bg-white/90 backdrop-blur-xl border border-slate-200/80 shadow-[0_8px_30px_rgba(10,25,47,0.06)] px-4 sm:px-6"
         aria-label="Primary Navigation"

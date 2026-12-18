@@ -54,15 +54,15 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
   const summaryBlock =
     opts.summaryItems && opts.summaryItems.length > 0
       ? `
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:24px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
         ${opts.summaryItems
           .map(
             (item, idx) => `
           <tr>
-            <td style="padding:12px 18px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;width:38%;${
+            <td style="padding:11px 16px;font-size:12px;font-weight:600;color:#64748b;width:38%;${
               idx < opts.summaryItems!.length - 1 ? 'border-bottom:1px solid #e2e8f0;' : ''
             }">${escapeHtml(item.label)}</td>
-            <td style="padding:12px 18px;font-size:14px;font-weight:700;color:#0a192f;${
+            <td style="padding:11px 16px;font-size:13px;font-weight:700;color:#0a192f;${
               idx < opts.summaryItems!.length - 1 ? 'border-bottom:1px solid #e2e8f0;' : ''
             }">${escapeHtml(item.value)}</td>
           </tr>`
@@ -74,24 +74,24 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
   const ctaBlock =
     opts.ctaLabel && opts.ctaUrl
       ? `
-      <table role="presentation" cellspacing="0" cellpadding="0" style="margin:28px 0 12px 0;">
+      <table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0 10px 0;">
         <tr>
           <td style="border-radius:8px;background-color:#0a192f;">
-            <a href="${escapeHtml(opts.ctaUrl)}" target="_blank" style="display:inline-block;padding:14px 28px;font-size:14px;font-weight:700;color:#00ff88;text-decoration:none;letter-spacing:0.01em;border-radius:8px;">
+            <a href="${escapeHtml(opts.ctaUrl)}" target="_blank" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:700;color:#00ff88;text-decoration:none;border-radius:8px;">
               ${escapeHtml(opts.ctaLabel)}
             </a>
           </td>
         </tr>
       </table>
-      <p style="margin:8px 0 0 0;font-size:12px;line-height:1.5;color:#64748b;word-break:break-all;">
-        Direct link: <a href="${escapeHtml(opts.ctaUrl)}" style="color:#1e3a5f;text-decoration:underline;">${escapeHtml(opts.ctaUrl)}</a>
+      <p style="margin:6px 0 0 0;font-size:12px;line-height:1.5;color:#64748b;word-break:break-all;">
+        <a href="${escapeHtml(opts.ctaUrl)}" style="color:#1e3a5f;text-decoration:underline;">${escapeHtml(opts.ctaUrl)}</a>
       </p>`
       : '';
 
   const paragraphsHtml = opts.paragraphs
     .map(
       (p) =>
-        `<p style="margin:0 0 15px 0;font-size:15px;line-height:1.7;color:#334155;">${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`
+        `<p style="margin:0 0 14px 0;font-size:14px;line-height:1.65;color:#334155;">${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`
     )
     .join('');
 
@@ -101,44 +101,44 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>${escapeHtml(opts.title)}</title>
+  <style>
+    @keyframes logoReveal {
+      from { opacity: 0.7; transform: translateY(-2px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .es-logo-anim {
+      animation: logoReveal 0.8s ease-out both;
+    }
+  </style>
 </head>
-<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f2444;-webkit-font-smoothing:antialiased;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:36px 16px;">
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f2444;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background-color:#ffffff;border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;box-shadow:0 4px 20px rgba(10,25,47,0.06);">
-          <!-- Institutional Masthead -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+          <!-- Clean Logo-Only Masthead (Zero Circled Badges) -->
           <tr>
-            <td style="background-color:#0a192f;padding:28px 36px;border-bottom:3px solid #00ff88;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                <tr>
-                  <td>
-                    <div style="font-size:18px;font-weight:800;letter-spacing:0.03em;color:#ffffff;line-height:1.1;">
-                      EXTREME<span style="color:#00ff88;">SOLUTIONS</span>
-                    </div>
-                    <div style="font-size:10px;letter-spacing:0.24em;text-transform:uppercase;color:#94a3b8;margin-top:5px;">
-                      SYSTEMS &amp; SOFTWARE
-                    </div>
-                  </td>
-                  <td align="right" style="vertical-align:middle;">
-                    <span style="display:inline-block;padding:5px 10px;border:1px solid rgba(0,255,136,0.35);background-color:rgba(0,255,136,0.08);border-radius:5px;font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#00ff88;">
-                      ${escapeHtml(opts.kicker || 'OFFICIAL NOTICE')}
-                    </span>
-                  </td>
-                </tr>
-              </table>
+            <td style="background-color:#0a192f;padding:24px 32px;border-bottom:3px solid #00ff88;">
+              <div class="es-logo-anim" style="display:inline-block;">
+                <div style="font-size:18px;font-weight:800;letter-spacing:0.03em;color:#ffffff;line-height:1.1;">
+                  EXTREME<span style="color:#00ff88;">SOLUTIONS</span>
+                </div>
+                <div style="font-size:9px;letter-spacing:0.24em;text-transform:uppercase;color:#94a3b8;margin-top:4px;">
+                  SYSTEMS &amp; SOFTWARE
+                </div>
+              </div>
             </td>
           </tr>
 
           <!-- Main Body -->
           <tr>
-            <td style="padding:36px;">
-              <h1 style="margin:0 0 18px 0;font-size:23px;font-weight:700;line-height:1.3;color:#0a192f;letter-spacing:-0.01em;">
+            <td style="padding:32px;">
+              <h1 style="margin:0 0 16px 0;font-size:20px;font-weight:700;line-height:1.3;color:#0a192f;">
                 ${escapeHtml(opts.title)}
               </h1>
               ${
                 opts.greeting
-                  ? `<p style="margin:0 0 16px 0;font-size:15px;font-weight:600;color:#0a192f;">${escapeHtml(opts.greeting)}</p>`
+                  ? `<p style="margin:0 0 14px 0;font-size:14px;font-weight:600;color:#0a192f;">${escapeHtml(opts.greeting)}</p>`
                   : ''
               }
               ${paragraphsHtml}
@@ -146,25 +146,21 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
               ${ctaBlock}
               ${
                 opts.footnote
-                  ? `<p style="margin:24px 0 0 0;padding-top:18px;border-top:1px solid #e2e8f0;font-size:13px;line-height:1.6;color:#64748b;">${escapeHtml(opts.footnote)}</p>`
+                  ? `<p style="margin:20px 0 0 0;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;">${escapeHtml(opts.footnote)}</p>`
                   : ''
               }
             </td>
           </tr>
 
-          <!-- Institutional Footer -->
+          <!-- Clean Email-Only Footer (No WhatsApp) -->
           <tr>
-            <td style="background-color:#0a192f;padding:24px 36px;color:#94a3b8;font-size:12px;line-height:1.65;">
-              <div style="color:#ffffff;font-weight:700;font-size:13px;margin-bottom:4px;">
-                ExtremeSolutions Academy
-              </div>
+            <td style="background-color:#f8fafc;padding:20px 32px;border-top:1px solid #e2e8f0;color:#64748b;font-size:12px;line-height:1.6;">
               <div>
-                Email: <a href="mailto:academy@extremesolutions.com.ng" style="color:#00ff88;text-decoration:none;">academy@extremesolutions.com.ng</a>
-                &nbsp;&middot;&nbsp;
-                WhatsApp: <a href="https://wa.me/2349052585622" style="color:#00ff88;text-decoration:none;">09052585622</a>
+                Questions? Reply directly to this email or write to
+                <a href="mailto:${escapeHtml(env.SMTP_FROM_EMAIL)}" style="color:#0a192f;font-weight:600;text-decoration:none;">${escapeHtml(env.SMTP_FROM_EMAIL)}</a>.
               </div>
-              <div style="margin-top:8px;color:#64748b;font-size:11px;">
-                &copy; ${year} ExtremeSolutions. All rights reserved.
+              <div style="margin-top:6px;color:#94a3b8;font-size:11px;">
+                &copy; ${year} ExtremeSolutions Limited. All rights reserved.
               </div>
             </td>
           </tr>
@@ -230,6 +226,7 @@ export async function sendStructuredAcademyEmail(params: {
 
   const info = await transporter.sendMail({
     from: `"${env.SMTP_FROM_NAME}" <${env.SMTP_FROM_EMAIL}>`,
+    replyTo: env.SMTP_FROM_EMAIL,
     to: params.to,
     subject: params.subject,
     text: plainText,
@@ -249,56 +246,14 @@ export async function sendAcademyEmail(params: {
     to: params.to,
     subject: params.subject,
     template: {
-      kicker: 'ACADEMY COMMUNICATION',
       title: params.title,
       paragraphs: params.bodyText.split('\n\n').filter(Boolean),
-      ctaLabel: 'Open Academy Portal',
+      ctaLabel: 'Open Portal',
       ctaUrl: `${env.APP_URL}/dashboard`,
     },
   });
 }
 
-/**
- * Sent immediately when a student creates an account / enrolls in a cohort.
- */
-export async function sendRegistrationWelcomeEmail(params: {
-  to: string;
-  fullName: string;
-  trackLabel: string;
-  cohortName: string;
-  cohortCode: string;
-  tuitionAmountNgn: number;
-}): Promise<SendEmailResult> {
-  const formattedTuition = `NGN ${new Intl.NumberFormat('en-NG').format(params.tuitionAmountNgn)}`;
-  return sendStructuredAcademyEmail({
-    to: params.to,
-    subject: `Welcome to ExtremeSolutions Academy — Complete Your ${params.trackLabel} Enrollment`,
-    template: {
-      kicker: 'ENROLLMENT RECEIVED',
-      title: 'Your Academy Student Account Is Ready',
-      greeting: `Hello ${params.fullName},`,
-      paragraphs: [
-        'Thank you for enrolling in ExtremeSolutions Academy. Your student profile has been created and reserved in the upcoming cohort.',
-        'To unlock your full student console—including live Zoom sessions, weekly replay recordings, mentor-graded assignments, and proctored assessments—complete your tuition settlement using the checkout button below.',
-      ],
-      summaryItems: [
-        { label: 'Student Name', value: params.fullName },
-        { label: 'Program Track', value: params.trackLabel },
-        { label: 'Assigned Cohort', value: `${params.cohortName} (${params.cohortCode})` },
-        { label: 'Tuition Fee', value: formattedTuition },
-        { label: 'Account Status', value: 'Pending Tuition Settlement' },
-      ],
-      ctaLabel: 'Complete Tuition Checkout',
-      ctaUrl: `${env.APP_URL}/checkout`,
-      footnote:
-        'Need help with Card, Bank Transfer, or USSD payment? Reply directly to this email or message our admissions desk on WhatsApp at 09052585622.',
-    },
-  });
-}
-
-/**
- * Sent immediately once tuition payment is verified (via Monnify webhook, verify endpoint, or admin manual override).
- */
 export async function sendEnrollmentActivationEmail(params: {
   to: string;
   fullName: string;
@@ -311,31 +266,22 @@ export async function sendEnrollmentActivationEmail(params: {
     to: params.to,
     subject: `Enrollment Confirmed — ${params.cohortName}`,
     template: {
-      kicker: 'TUITION CONFIRMED',
-      title: 'Welcome to the Cohort — Your Portal Is Active',
+      title: 'Your Enrollment Is Active',
       greeting: `Hello ${params.fullName},`,
       paragraphs: [
-        'Your tuition settlement has been verified and your enrollment is now officially ACTIVE.',
-        'You now have full access to your Student Console, including scheduled live Zoom engineering classes, the Class Replay Vault, cohort announcements, weekly deliverables, and proctored checkpoint exams.',
+        'Your tuition payment has been verified and your student portal is now active.',
       ],
       summaryItems: [
-        { label: 'Student Name', value: params.fullName },
         { label: 'Cohort', value: params.cohortName },
         { label: 'Amount Paid', value: formattedAmount },
-        { label: 'Payment Reference', value: params.paymentReference },
-        { label: 'Enrollment Status', value: 'ACTIVE' },
+        { label: 'Reference', value: params.paymentReference },
       ],
-      ctaLabel: 'Enter Student Console',
+      ctaLabel: 'Open Student Portal',
       ctaUrl: `${env.APP_URL}/dashboard`,
-      footnote:
-        'Your official electronic payment receipt is available anytime inside your billing history. We look forward to building with you.',
     },
   });
 }
 
-/**
- * Email verification link sent immediately after registration (required before payment).
- */
 export async function sendEmailVerificationEmail(params: {
   to: string;
   fullName: string;
@@ -344,31 +290,20 @@ export async function sendEmailVerificationEmail(params: {
 }): Promise<SendEmailResult> {
   return sendStructuredAcademyEmail({
     to: params.to,
-    subject: 'Verify Your Email Address — ExtremeSolutions Academy',
+    subject: 'Verify Your Email — ExtremeSolutions Academy',
     template: {
-      kicker: 'EMAIL VERIFICATION',
-      title: 'Confirm Your Email to Continue to Tuition Checkout',
+      title: 'Verify Your Email Address',
       greeting: `Hello ${params.fullName},`,
       paragraphs: [
-        `Thank you for registering for ${params.trackLabel} at ExtremeSolutions Academy.`,
-        'Before proceeding to tuition payment, please verify your email address using the button below. Even if you open this link on your phone or another tab, your checkout screen will automatically update.',
+        `Click the button below to verify your email for ${params.trackLabel} and continue to tuition checkout.`,
       ],
-      summaryItems: [
-        { label: 'Student Name', value: params.fullName },
-        { label: 'Selected Programme', value: params.trackLabel },
-        { label: 'Link Validity', value: '24 Hours' },
-      ],
-      ctaLabel: 'Verify Email Address',
+      ctaLabel: 'Verify Email',
       ctaUrl: params.verifyUrl,
-      footnote:
-        'If you did not create an ExtremeSolutions Academy account, you may safely ignore this email.',
+      footnote: 'This link expires in 24 hours. Reply directly to this email if you need help.',
     },
   });
 }
 
-/**
- * Confirmation email to student when they submit a special payment request (< NGN 50,000).
- */
 export async function sendSpecialRequestStudentAckEmail(params: {
   to: string;
   fullName: string;
@@ -378,29 +313,23 @@ export async function sendSpecialRequestStudentAckEmail(params: {
   const formatted = `NGN ${new Intl.NumberFormat('en-NG').format(params.requestedAmountNgn)}`;
   return sendStructuredAcademyEmail({
     to: params.to,
-    subject: 'Special Payment Request Received — ExtremeSolutions Academy',
+    subject: 'Special Payment Request Received',
     template: {
-      kicker: 'PAYMENT REQUEST RECEIVED',
-      title: 'Your Special First-Payment Request Is Under Review',
+      title: 'Payment Request Received',
       greeting: `Hello ${params.fullName},`,
       paragraphs: [
-        `We have received your request to make an initial tuition payment of ${formatted} for ${params.cohortName}.`,
-        'Our admissions team is reviewing your request. As soon as a decision is made, you will receive an email notification and, if approved, a dedicated payment link will appear automatically on your checkout page.',
+        `We received your request to start ${params.cohortName} with ${formatted}. We will email you as soon as an administrator reviews it.`,
       ],
       summaryItems: [
-        { label: 'Requested Initial Amount', value: formatted },
-        { label: 'Cohort', value: params.cohortName },
-        { label: 'Status', value: 'Pending Admin Review' },
+        { label: 'Requested Amount', value: formatted },
+        { label: 'Status', value: 'Pending Review' },
       ],
-      ctaLabel: 'View Checkout Status',
+      ctaLabel: 'View Checkout',
       ctaUrl: `${env.APP_URL}/checkout`,
     },
   });
 }
 
-/**
- * Alert email to Admin when a student submits a special payment request.
- */
 export async function sendSpecialRequestAdminAlertEmail(params: {
   to: string;
   studentName: string;
@@ -412,18 +341,12 @@ export async function sendSpecialRequestAdminAlertEmail(params: {
   const formatted = `NGN ${new Intl.NumberFormat('en-NG').format(params.requestedAmountNgn)}`;
   return sendStructuredAcademyEmail({
     to: params.to,
-    subject: `[Action Required] Special Payment Request (${formatted}) — ${params.studentName}`,
+    subject: `Special Payment Request (${formatted}) — ${params.studentName}`,
     template: {
-      kicker: 'ADMIN ACTION REQUIRED',
-      title: 'New Special First-Payment Request Submitted',
+      title: 'New Special Payment Request',
       paragraphs: [
-        `${params.studentName} (${params.studentEmail}) has requested approval to start ${params.cohortName} with an initial payment of ${formatted}.`,
-        `Student's Note: "${params.reason}"`,
-      ],
-      summaryItems: [
-        { label: 'Student', value: `${params.studentName} (${params.studentEmail})` },
-        { label: 'Requested Amount', value: formatted },
-        { label: 'Cohort', value: params.cohortName },
+        `${params.studentName} (${params.studentEmail}) requested an initial payment of ${formatted} for ${params.cohortName}.`,
+        `Note: ${params.reason}`,
       ],
       ctaLabel: 'Review in Admin Console',
       ctaUrl: `${env.APP_URL}/admin`,
@@ -431,9 +354,6 @@ export async function sendSpecialRequestAdminAlertEmail(params: {
   });
 }
 
-/**
- * Decision email to student when Admin approves or disapproves a special payment request (always includes Admin note).
- */
 export async function sendSpecialRequestDecisionEmail(params: {
   to: string;
   fullName: string;
@@ -446,39 +366,26 @@ export async function sendSpecialRequestDecisionEmail(params: {
   return sendStructuredAcademyEmail({
     to: params.to,
     subject: params.approved
-      ? `Approved: Special First Payment (${formatted}) — ExtremeSolutions Academy`
-      : 'Update on Your Special Payment Request — ExtremeSolutions Academy',
+      ? `Approved: Special Payment (${formatted})`
+      : 'Update on Your Special Payment Request',
     template: {
-      kicker: params.approved ? 'REQUEST APPROVED' : 'REQUEST UPDATE',
-      title: params.approved
-        ? 'Your Special First Payment Has Been Approved'
-        : 'Your Special Payment Request Was Not Approved',
+      title: params.approved ? 'Special Payment Approved' : 'Special Payment Not Approved',
       greeting: `Hello ${params.fullName},`,
       paragraphs: params.approved
         ? [
-            `Good news — your request to make an initial payment of ${formatted} for ${params.cohortName} has been approved.`,
-            'A payment invoice for this exact amount has been generated automatically on your checkout page and will be deducted directly from your total tuition balance.',
-            ...(params.adminNote ? [`Administrator Note: ${params.adminNote}`] : []),
+            `Your request to start ${params.cohortName} with ${formatted} has been approved. A payment invoice for this amount is ready on your checkout page.`,
+            ...(params.adminNote ? [`Admin Note: ${params.adminNote}`] : []),
           ]
         : [
-            `Your request to make an initial payment of ${formatted} for ${params.cohortName} could not be approved at this time.`,
-            ...(params.adminNote ? [`Administrator Note: ${params.adminNote}`] : []),
-            'You may still proceed with the standard minimum initial payment of NGN 50,000 or submit an updated request.',
+            `Your request for ${formatted} on ${params.cohortName} was not approved.`,
+            ...(params.adminNote ? [`Admin Note: ${params.adminNote}`] : []),
           ],
-      summaryItems: [
-        { label: 'Requested Amount', value: formatted },
-        { label: 'Decision', value: params.approved ? 'APPROVED' : 'DISAPPROVED' },
-        ...(params.adminNote ? [{ label: 'Admin Message', value: params.adminNote }] : []),
-      ],
-      ctaLabel: params.approved ? `Pay Approved ${formatted} Now` : 'Open Checkout Page',
+      ctaLabel: params.approved ? `Pay ${formatted} Now` : 'Open Checkout',
       ctaUrl: `${env.APP_URL}/checkout`,
     },
   });
 }
 
-/**
- * Notification email when Admin restricts (fee due) or restores portal access.
- */
 export async function sendAccessStatusEmail(params: {
   to: string;
   fullName: string;
@@ -489,28 +396,22 @@ export async function sendAccessStatusEmail(params: {
   const formattedBal = `NGN ${new Intl.NumberFormat('en-NG').format(params.remainingBalanceNgn)}`;
   return sendStructuredAcademyEmail({
     to: params.to,
-    subject: params.blocked
-      ? 'Action Required: Student Portal Access Restricted — Tuition Balance Due'
-      : 'Student Portal Access Restored — ExtremeSolutions Academy',
+    subject: params.blocked ? 'Portal Access Restricted — Tuition Due' : 'Portal Access Restored',
     template: {
-      kicker: params.blocked ? 'ACCESS RESTRICTED' : 'ACCESS RESTORED',
-      title: params.blocked
-        ? 'Your Student Portal Access Has Been Temporarily Restricted'
-        : 'Your Student Portal Access Is Active Again',
+      title: params.blocked ? 'Portal Access Restricted' : 'Portal Access Restored',
       greeting: `Hello ${params.fullName},`,
       paragraphs: params.blocked
         ? [
-            'Your access to the ExtremeSolutions Academy Student Portal has been temporarily restricted by administration.',
-            `Administrator Note: ${params.reason}`,
-            params.remainingBalanceNgn > 0
-              ? `Your current outstanding tuition balance is ${formattedBal}. Settle your balance on the checkout page to restore uninterrupted access.`
-              : 'Please reply to this email or contact admissions on WhatsApp at 09052585622 for clarification.',
+            `Your student portal access has been restricted. ${params.reason}`,
+            ...(params.remainingBalanceNgn > 0
+              ? [`Outstanding balance: ${formattedBal}. Settle your balance to restore access.`]
+              : []),
           ]
         : [
-            'Your ExtremeSolutions Academy Student Portal access has been restored.',
-            ...(params.reason ? [`Administrator Note: ${params.reason}`] : []),
+            'Your student portal access is active again.',
+            ...(params.reason ? [`Note: ${params.reason}`] : []),
           ],
-      ctaLabel: params.blocked ? 'Settle Balance on Checkout' : 'Open Student Portal',
+      ctaLabel: params.blocked ? 'Pay Balance' : 'Open Portal',
       ctaUrl: params.blocked ? `${env.APP_URL}/checkout` : `${env.APP_URL}/dashboard`,
     },
   });
@@ -520,22 +421,22 @@ export const EMAIL_TEMPLATES = {
   TUITION_REMINDER: {
     id: 'TUITION_REMINDER',
     label: 'Tuition Completion Reminder',
-    subject: 'Complete Your ExtremeSolutions Academy Enrollment',
+    subject: 'Complete Your ExtremeSolutions Academy Enrolment',
     body: (name: string) =>
-      `Hello ${name},\n\nWe noticed your ExtremeSolutions Academy account is still pending tuition confirmation (NGN 150,000). Cohort seats are capped to preserve direct mentor code reviews.\n\nSign in at ${env.APP_URL}/checkout to complete your enrollment via Card, Bank Transfer, or USSD.\n\nIf you need assistance or are making a direct corporate transfer, reply to this email or message us on WhatsApp at 09052585622.\n\nRegards,\nExtremeSolutions Academy`,
+      `Hello ${name},\n\nYour ExtremeSolutions Academy account is still pending tuition settlement. Sign in at ${env.APP_URL}/checkout to complete your payment.\n\nReply directly to this email if you need any assistance.`,
   },
   MISSING_ASSIGNMENT: {
     id: 'MISSING_ASSIGNMENT',
     label: 'Missing Assignment Check-In',
-    subject: 'Action Required: Pending Cohort Assignment Submission',
+    subject: 'Pending Assignment Submission',
     body: (name: string) =>
-      `Hello ${name},\n\nOur cohort tracker indicates you have an overdue or unsubmitted module assignment. Consistent weekly delivery is required to remain eligible for your Certificate of Proficiency.\n\nPlease sign in to ${env.APP_URL}/dashboard to submit your GitHub repository, live deployment URL, or technical specification.\n\nRegards,\nExtremeSolutions Academy`,
+      `Hello ${name},\n\nYou have a pending module assignment. Please sign in to ${env.APP_URL}/dashboard to submit your work for review.\n\nReply directly to this email if you have any blockers.`,
   },
   CAPSTONE_REVIEW: {
     id: 'CAPSTONE_REVIEW',
-    label: 'Capstone Review Notice',
-    subject: 'Capstone Architecture Review & Graduation Readiness',
+    label: 'Graduation Readiness Notice',
+    subject: 'Final Review & Graduation Readiness',
     body: (name: string) =>
-      `Hello ${name},\n\nYour capstone review window is approaching. Ensure your production deployment is live, your repository README documents architecture and setup cleanly, and all required module assignments are approved.\n\nSign in at ${env.APP_URL}/dashboard to check your graduation eligibility status.\n\nRegards,\nExtremeSolutions Academy`,
+      `Hello ${name},\n\nPlease ensure all required module assignments are approved and your assessment is completed at ${env.APP_URL}/dashboard.\n\nReply directly to this email with any questions.`,
   },
 };

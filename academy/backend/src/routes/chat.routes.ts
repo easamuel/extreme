@@ -91,7 +91,7 @@ router.post('/session', async (req: Request, res: Response) => {
         create: {
           senderType: ChatSenderType.AI,
           senderName: 'Academy Assistant',
-          body: 'Welcome to ExtremeSolutions Academy. Ask any question about our programmes, tuition & installments, scholarships, or enrolment. You can also click "Request Admin" anytime to speak with a live advisor.',
+          body: 'Hi! How can I help you today? Ask about programmes, registration, or tuition, or click "Request Admin" anytime.',
         },
       },
     },
