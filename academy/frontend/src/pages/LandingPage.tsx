@@ -357,11 +357,20 @@ export const LandingPage: React.FC = () => {
             </p>
           </RevealSection>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="sm:hidden mb-3 flex items-center justify-between text-[11px] font-semibold text-slate-500">
+            <span>Swipe to explore programmes</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#00994d]" />
+          </div>
+
+          <div className="no-scrollbar flex overflow-x-auto snap-x snap-mandatory gap-4 pb-4 -mx-4 px-4 sm:mx-0 sm:px-0 sm:pb-0 sm:overflow-visible sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
             {PROGRAMMES_DATA.map((prog, idx) => {
               const Icon = prog.icon;
               return (
-                <RevealSection key={prog.id} delayMs={idx * 70}>
+                <RevealSection
+                  key={prog.id}
+                  delayMs={idx * 70}
+                  className="min-w-[82vw] max-w-[82vw] snap-center flex-shrink-0 sm:min-w-0 sm:max-w-none"
+                >
                   <article
                     onMouseMove={handleCardMouseMove}
                     className="spotlight-card group rounded-3xl border border-slate-200/80 bg-[#f8fafc] p-7 flex flex-col justify-between h-full transition-all duration-300 hover:bg-white hover:border-[#00994d]/50 hover:shadow-[0_20px_50px_rgba(10,25,47,0.08)] hover:-translate-y-1.5"

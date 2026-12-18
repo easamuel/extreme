@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { TRACK_LABELS, Track, useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 import { SeoHead } from '../components/SeoHead';
@@ -119,27 +119,29 @@ export const RegisterPage: React.FC = () => {
               </div>
             ) : (
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2.5">
+                <label
+                  htmlFor="programme-select"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2"
+                >
                   Select Programme
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {TRACK_OPTIONS.map((item) => (
-                    <button
-                      key={item.value}
-                      type="button"
-                      onClick={() => {
-                        setTrack(item.value);
-                        setChangingTrack(false);
-                      }}
-                      className={`text-left rounded-lg border px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
-                        track === item.value
-                          ? 'border-[#0a192f] bg-[#0a192f] text-white'
-                          : 'border-slate-200 bg-white text-[#0a192f] hover:border-slate-400'
-                      }`}
-                    >
-                      {item.title}
-                    </button>
-                  ))}
+                <div className="relative">
+                  <select
+                    id="programme-select"
+                    value={track}
+                    onChange={(e) => {
+                      setTrack(e.target.value as Track);
+                      setChangingTrack(false);
+                    }}
+                    className="w-full appearance-none rounded-lg border border-slate-300 bg-white pl-3.5 pr-10 py-3 text-sm font-semibold text-[#0a192f] focus:border-[#1e3a5f] focus:outline-none cursor-pointer"
+                  >
+                    {TRACK_OPTIONS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                 </div>
               </div>
             )}

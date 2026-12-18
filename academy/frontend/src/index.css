@@ -98,6 +98,15 @@ body {
   background-size: 48px 48px;
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-marquee-x,
   .animate-fade-up,
