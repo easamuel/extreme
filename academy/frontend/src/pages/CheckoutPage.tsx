@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   Mail,
+  RefreshCw,
   ShieldCheck,
   Tag,
 } from 'lucide-react';
@@ -65,16 +66,21 @@ interface AppliedCoupon {
   finalPayableNgn: number;
 }
 
+type PaymentTab = 'installment' | 'coupon' | 'special';
+
 export const CheckoutPage: React.FC = () => {
   const { user, refreshUser } = useAuth();
-  const [searchParams] = useSearchParams();
-  const callbackRef = searchParams.get('paymentReference');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawCallbackRef = searchParams.get('paymentReference');
+  const callbackRef = rawCallbackRef ? rawCallbackRef.split('?')[0].split('&')[0].trim() : null;
 
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [activeTab, setActiveTab] = useState<PaymentTab>('installment');
   const [customAmount, setCustomAmount] = useState<string>('50000');
   const [loadingInit, setLoadingInit] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [resendingEmail, setResendingEmail] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -86,10 +92,12 @@ export const CheckoutPage: React.FC = () => {
   const [couponError, setCouponError] = useState('');
 
   // Special payment request state (< NGN 50,000)
-  const [showSpecialForm, setShowSpecialForm] = useState(false);
   const [specialAmount, setSpecialAmount] = useState('25000');
   const [specialReason, setSpecialReason] = useState('');
   const [submittingSpecial, setSubmittingSpecial] = useState(false);
+
+  const autoSyncedRef = useRef(false);
+  const initialTabSetRef = useRef(false);
 
   const loadBilling = useCallback(async () => {
     try {
@@ -99,15 +107,30 @@ export const CheckoutPage: React.FC = () => {
       ]);
       setSummary(sumRes);
       setTransactions(txRes.transactions);
-      if (sumRes.paidInstallmentsCount === 1) {
-        setCustomAmount(String(sumRes.remainingBalanceNgn));
-      } else if (sumRes.remainingBalanceNgn > 0 && Number(customAmount) > sumRes.remainingBalanceNgn) {
-        setCustomAmount(String(sumRes.remainingBalanceNgn));
+
+      if (!initialTabSetRef.current) {
+        initialTabSetRef.current = true;
+        if (sumRes.specialRequests.some((r) => r.status === 'APPROVED')) {
+          setActiveTab('special');
+        }
       }
+
+      if (sumRes.paidInstallmentsCount >= 1) {
+        setCustomAmount(String(sumRes.remainingBalanceNgn));
+      } else if (sumRes.remainingBalanceNgn > 0) {
+        setCustomAmount((prev) => {
+          const num = Number(prev);
+          if (!num || num > sumRes.remainingBalanceNgn) {
+            return String(Math.min(50000, sumRes.remainingBalanceNgn));
+          }
+          return prev;
+        });
+      }
+      return { sumRes, txRes };
     } catch {
-      // ignore unauthenticated
+      return null;
     }
-  }, [customAmount]);
+  }, []);
 
   useEffect(() => {
     void loadBilling();
@@ -120,7 +143,7 @@ export const CheckoutPage: React.FC = () => {
     const pollVerification = async () => {
       const updated = await refreshUser();
       if (updated?.emailVerifiedAt) {
-        setMessage('Email verified! You can now proceed with your tuition payment.');
+        setMessage('Email verified. You can now proceed with payment.');
         await loadBilling();
       }
     };
@@ -155,13 +178,12 @@ export const CheckoutPage: React.FC = () => {
       .then(async (res) => {
         if (!active) return;
         if (res.verified) {
-          setMessage('Payment verified! Your student portal access is now ACTIVE.');
+          setMessage('Payment confirmed. Your student portal access is now active.');
           await refreshUser();
           await loadBilling();
+          setSearchParams({}, { replace: true });
         } else {
-          setMessage(
-            `Current payment status: ${res.status}. If you completed transfer, confirmation arrives within seconds.`
-          );
+          setMessage(`Payment status: ${res.status}. If you completed transfer, click Verify Payment below.`);
         }
       })
       .catch((err) => {
@@ -174,7 +196,51 @@ export const CheckoutPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [callbackRef, refreshUser, loadBilling]);
+  }, [callbackRef, refreshUser, loadBilling, setSearchParams]);
+
+  // Auto-sync any pending INITIALIZED transactions on load (if no callbackRef is running)
+  useEffect(() => {
+    if (callbackRef || autoSyncedRef.current) return;
+    const hasPending = transactions.some((tx) => tx.status === 'INITIALIZED');
+    if (!hasPending) return;
+    autoSyncedRef.current = true;
+    apiRequest<{ synced: boolean; verifiedCount: number }>('/payments/sync-pending', {
+      method: 'POST',
+    })
+      .then(async (res) => {
+        if (res.verifiedCount > 0) {
+          setMessage('Payment confirmed. Your student portal access is now active.');
+          await refreshUser();
+          await loadBilling();
+        }
+      })
+      .catch(() => {
+        // silent background sync
+      });
+  }, [transactions, callbackRef, refreshUser, loadBilling]);
+
+  const handleSyncPending = async () => {
+    setSyncing(true);
+    setError('');
+    setMessage('');
+    try {
+      const res = await apiRequest<{ synced: boolean; verifiedCount: number }>(
+        '/payments/sync-pending',
+        { method: 'POST' }
+      );
+      if (res.verifiedCount > 0) {
+        setMessage('Payment confirmed. Your student portal access is now active.');
+        await refreshUser();
+        await loadBilling();
+      } else {
+        setMessage('No newly settled payment found yet. If you just transferred, retry in a moment.');
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to check payment status.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleResendVerification = async () => {
     setResendingEmail(true);
@@ -182,7 +248,7 @@ export const CheckoutPage: React.FC = () => {
     setMessage('');
     try {
       await apiRequest('/auth/resend-verification', { method: 'POST' });
-      setMessage(`A fresh verification link has been sent to ${user?.email}.`);
+      setMessage(`Verification link sent to ${user?.email}.`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to resend verification email.');
     } finally {
@@ -223,10 +289,7 @@ export const CheckoutPage: React.FC = () => {
           reason: specialReason,
         }),
       });
-      setMessage(
-        'Special payment request submitted. Both you and our admissions team have been notified by email.'
-      );
-      setShowSpecialForm(false);
+      setMessage('Special request submitted. Check your email for updates.');
       setSpecialReason('');
       await loadBilling();
     } catch (err) {
@@ -258,7 +321,7 @@ export const CheckoutPage: React.FC = () => {
       });
 
       if (res.instantActivated) {
-        setMessage('100% scholarship coupon verified. Your cohort enrollment is now ACTIVE.');
+        setMessage('Scholarship verified. Your enrollment is now active.');
         await refreshUser();
         await loadBilling();
         setLoadingInit(false);
@@ -285,244 +348,221 @@ export const CheckoutPage: React.FC = () => {
     : (summary?.remainingBalanceNgn ?? user?.cohort?.tuitionAmountNgn ?? 150000);
   const paidInstallments = summary?.paidInstallmentsCount ?? 0;
   const isFullyPaid = Boolean(summary?.isFullyPaid);
-  const approvedSpecialRequest = summary?.specialRequests.find((r) => r.status === 'APPROVED');
-  const pendingSpecialRequest = summary?.specialRequests.find((r) => r.status === 'PENDING');
+
+  const approvedSpecial = summary?.specialRequests.find((r) => r.status === 'APPROVED') ?? null;
+  const pendingSpecial = summary?.specialRequests.find((r) => r.status === 'PENDING') ?? null;
+  const latestSpecial = summary?.specialRequests[0] ?? null;
+
+  const specialStatusLabel = approvedSpecial
+    ? 'Approved'
+    : pendingSpecial
+      ? 'Pending'
+      : latestSpecial?.status === 'REJECTED'
+        ? 'Rejected'
+        : latestSpecial?.status === 'PAID'
+          ? 'Paid'
+          : 'None';
+
+  const hasPendingTx = transactions.some((tx) => tx.status === 'INITIALIZED');
 
   return (
-    <div className="min-h-[80vh] bg-[#f8fafc] py-12 px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-3xl space-y-6">
+    <div className="min-h-[80vh] bg-[#f8fafc] py-8 sm:py-12 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-2xl space-y-5">
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
-          <div className="bg-[#0a192f] px-6 sm:px-8 py-6 border-b border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          {/* Compact Top Balance Header */}
+          <div className="bg-[#0a192f] px-5 sm:px-7 py-5 flex items-center justify-between gap-4">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#00ff88]">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#00ff88]">
                 {!isEmailVerified
-                  ? 'Step 2 · Email Verification'
+                  ? 'Email Verification'
                   : isFullyPaid
-                    ? 'Tuition Settled in Full'
-                    : `Installment ${paidInstallments + 1} of 2 · Tuition Checkout`}
-              </span>
-              <h1 className="mt-1 text-xl sm:text-2xl font-bold text-white">
-                {!isEmailVerified
-                  ? 'Verify Your Email Before Payment'
-                  : isFullyPaid
-                    ? 'Enrollment Verified & Active'
-                    : 'Complete Cohort Tuition'}
+                    ? 'Tuition Paid'
+                    : 'Tuition Checkout'}
+              </div>
+              <h1 className="mt-0.5 text-lg sm:text-xl font-bold text-white">
+                {user?.cohort?.name || 'Cohort Tuition'}
               </h1>
             </div>
-            <div className="text-left sm:text-right">
-              <div className="text-[11px] uppercase tracking-wider text-white/60">
-                Remaining Balance
-              </div>
-              <div className="text-2xl font-bold text-[#00ff88]">
+            <div className="text-right">
+              <div className="text-[10px] uppercase tracking-wider text-white/60">Balance</div>
+              <div className="text-xl sm:text-2xl font-bold text-[#00ff88]">
                 {formatNgn(remainingBalanceNgn)}
               </div>
             </div>
           </div>
 
-          <div className="p-6 sm:p-8 space-y-6">
+          <div className="p-5 sm:p-7 space-y-5">
             {verifying && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-medium text-slate-700">
-                Verifying transaction directly with Monnify servers...
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-medium text-slate-700">
+                Verifying payment with Monnify...
               </div>
             )}
             {message && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
                 {message}
               </div>
             )}
             {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
                 {error}
               </div>
             )}
 
-            {/* Admin Fee-Overdue / Restricted Access Alert */}
             {isBlocked && (
-              <div className="rounded-xl border border-red-300 bg-red-50 p-5 flex items-start gap-3.5">
-                <AlertTriangle className="w-5 h-5 text-red-700 flex-shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-sm font-bold text-red-900">
-                    Portal Access Temporarily Restricted
-                  </div>
-                  <p className="mt-1 text-xs text-red-800 leading-relaxed">
-                    {user?.accessBlockedReason ||
-                      'Your portal access has been restricted by administration due to an outstanding tuition balance. Settle your balance below to restore access.'}
-                  </p>
+              <div className="rounded-xl border border-red-300 bg-red-50 p-4 flex items-start gap-3">
+                <AlertTriangle className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
+                <div className="text-xs text-red-800">
+                  <strong className="block text-red-900">Portal Access Restricted</strong>
+                  {user?.accessBlockedReason || 'Settle your outstanding balance below to restore access.'}
                 </div>
               </div>
             )}
 
-            {/* EMAIL VERIFICATION GATE (Auto-syncs across tabs & devices!) */}
             {!isEmailVerified ? (
-              <div className="rounded-2xl border border-slate-200 bg-[#f8fafc] p-6 sm:p-8 text-center space-y-4">
-                <div className="w-12 h-12 mx-auto rounded-2xl bg-[#00994d]/10 text-[#00994d] flex items-center justify-center">
-                  <Mail className="w-6 h-6" />
+              <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-6 text-center space-y-4">
+                <div className="w-11 h-11 mx-auto rounded-xl bg-[#00994d]/10 text-[#00994d] flex items-center justify-center">
+                  <Mail className="w-5 h-5" />
                 </div>
-                <h2 className="text-lg font-bold text-[#0a192f]">
-                  Check Your Inbox to Verify Your Email
-                </h2>
-                <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-                  We sent a verification link to <strong className="text-[#0a192f]">{user?.email}</strong>. Click the link on any tab or device—this screen will automatically unlock and take you straight to payment.
-                </p>
-                <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-[#0a192f]">Verify Your Email</h2>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Open the verification link sent to <strong className="text-[#0a192f]">{user?.email}</strong>. This page unlocks automatically once verified.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <button
                     type="button"
                     onClick={handleResendVerification}
                     disabled={resendingEmail}
-                    className="rounded-full bg-[#0a192f] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] disabled:opacity-60 transition-colors cursor-pointer"
+                    className="rounded-lg bg-[#0a192f] px-4 py-2 text-xs font-bold text-white hover:bg-[#00994d] disabled:opacity-60 cursor-pointer"
                   >
-                    {resendingEmail ? 'Sending...' : 'Resend Verification Link'}
+                    {resendingEmail ? 'Sending...' : 'Resend Link'}
                   </button>
                   <button
                     type="button"
                     onClick={() => void refreshUser()}
-                    className="rounded-full border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
                   >
-                    I Have Verified My Email
+                    Check Status
                   </button>
                 </div>
               </div>
             ) : (
               <>
-                {/* Billing Breakdown Strip */}
-                <div className="grid sm:grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-[#f8fafc] p-4 text-xs">
+                {/* Compact 3-Column Balance Strip */}
+                <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200 bg-[#f8fafc] p-3 text-center">
                   <div>
-                    <div className="text-slate-500">Total Tuition</div>
-                    <div className="font-bold text-[#0a192f] text-sm mt-0.5">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500">Tuition</div>
+                    <div className="text-xs sm:text-sm font-bold text-[#0a192f] mt-0.5">
                       {formatNgn(summary?.netTuitionNgn ?? 150000)}
                     </div>
                   </div>
-                  <div>
-                    <div className="text-slate-500">Amount Paid ({paidInstallments}/2)</div>
-                    <div className="font-bold text-[#00994d] text-sm mt-0.5">
+                  <div className="border-x border-slate-200">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                      Paid ({paidInstallments}/2)
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold text-[#00994d] mt-0.5">
                       {formatNgn(summary?.totalPaidNgn ?? 0)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">Remaining Balance</div>
-                    <div className="font-bold text-[#0a192f] text-sm mt-0.5">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500">Balance</div>
+                    <div className="text-xs sm:text-sm font-bold text-[#0a192f] mt-0.5">
                       {formatNgn(remainingBalanceNgn)}
                     </div>
                   </div>
                 </div>
 
-                {/* Portal Access Ready Banner (if ACTIVE even with partial installment paid) */}
+                {/* Portal Active Link */}
                 {user?.enrollmentStatus === 'ACTIVE' && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-start gap-2.5">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-700 flex-shrink-0 mt-0.5" />
-                      <div className="text-xs text-emerald-900">
-                        <strong className="block text-sm">Your Student Portal Is Active</strong>
-                        {!isFullyPaid
-                          ? `You can enter your portal now and settle your remaining ${formatNgn(remainingBalanceNgn)} on your 2nd payment.`
-                          : 'Your tuition is settled in full.'}
-                      </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+                      <span>Portal Active</span>
                     </div>
                     <Link
                       to="/dashboard"
-                      className="rounded-full bg-[#0a192f] px-5 py-2 text-xs font-bold text-white hover:bg-[#00994d] text-center whitespace-nowrap"
+                      className="rounded-lg bg-[#0a192f] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#00994d] whitespace-nowrap"
                     >
-                      Open Student Portal
+                      Open Portal
                     </Link>
                   </div>
                 )}
 
+                {/* Pending Monnify Payment Reconciliation Bar */}
+                {hasPendingTx && !isFullyPaid && (
+                  <div className="rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-700">Already paid via Monnify?</span>
+                    <button
+                      type="button"
+                      onClick={handleSyncPending}
+                      disabled={syncing}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#0a192f] bg-white px-3 py-1.5 text-xs font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                      {syncing ? 'Checking...' : 'Verify Payment'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Payment Option Selector: loads ONLY the selected screen */}
                 {!isFullyPaid && (
-                  <div className="space-y-5">
-                    {/* Approved Special Payment Card (Auto-generated by Admin) */}
-                    {approvedSpecialRequest && (
-                      <div className="rounded-xl border-2 border-[#00994d] bg-[#00994d]/5 p-5 space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold uppercase tracking-wider text-[#00994d]">
-                            Approved Special First Payment
-                          </span>
-                          <span className="text-lg font-extrabold text-[#0a192f]">
-                            {formatNgn(approvedSpecialRequest.requestedAmountNgn)}
-                          </span>
-                        </div>
-                        {approvedSpecialRequest.adminNote && (
-                          <p className="text-xs text-slate-700 bg-white rounded-lg border border-slate-200 p-3">
-                            <strong>Admin Note:</strong> {approvedSpecialRequest.adminNote}
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handlePayNow(approvedSpecialRequest.id)}
-                          disabled={loadingInit}
-                          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00994d] px-6 py-3 text-sm font-bold text-white hover:bg-[#007d3f] transition-colors cursor-pointer"
-                        >
-                          <CreditCard className="w-4 h-4" />
-                          {loadingInit
-                            ? 'Opening Payment...'
-                            : `Pay Approved ${formatNgn(approvedSpecialRequest.requestedAmountNgn)} Now`}
-                        </button>
-                      </div>
-                    )}
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('installment')}
+                        className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border transition-colors cursor-pointer text-left sm:text-center ${
+                          activeTab === 'installment'
+                            ? 'bg-[#0a192f] text-white border-[#0a192f]'
+                            : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
+                        }`}
+                      >
+                        Installment
+                      </button>
 
-                    {/* Pending Special Request Notice */}
-                    {pendingSpecialRequest && (
-                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                        <strong>Pending Special Payment Request:</strong> You requested{' '}
-                        <strong>{formatNgn(pendingSpecialRequest.requestedAmountNgn)}</strong>. Once
-                        reviewed by Admin, you will receive an email and your payment button will
-                        appear here automatically.
-                      </div>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('coupon')}
+                        className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border transition-colors cursor-pointer text-left sm:text-center ${
+                          activeTab === 'coupon'
+                            ? 'bg-[#0a192f] text-white border-[#0a192f]'
+                            : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
+                        }`}
+                      >
+                        Coupon{appliedCoupon ? ' (Applied)' : ''}
+                      </button>
 
-                    {/* Coupon / Scholarship Code Box */}
-                    <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-4 space-y-3">
-                      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#0a192f]">
-                        <Tag className="w-3.5 h-3.5 text-[#00994d]" />
-                        Coupon or Scholarship Code (Optional)
-                      </div>
-                      <form onSubmit={handleApplyCoupon} className="flex flex-col sm:flex-row gap-2.5">
-                        <input
-                          type="text"
-                          value={couponInput}
-                          onChange={(e) => setCouponInput(e.target.value)}
-                          placeholder="Enter code (e.g. ES-SCHOLAR-50)"
-                          className="flex-1 font-mono text-xs uppercase rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-[#0a192f] focus:border-[#00994d] focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={validatingCoupon}
-                          className="rounded-lg border border-[#0a192f] bg-white px-4 py-2.5 text-xs font-semibold text-[#0a192f] hover:bg-[#0a192f] hover:text-white transition-colors cursor-pointer"
-                        >
-                          {validatingCoupon ? 'Checking...' : 'Apply Code'}
-                        </button>
-                      </form>
-                      {couponError && <p className="text-xs text-red-700">{couponError}</p>}
-                      {appliedCoupon && (
-                        <div className="border-t border-slate-200 pt-3 space-y-1 text-xs">
-                          <div className="flex justify-between text-emerald-700 font-semibold">
-                            <span>Coupon Applied ({appliedCoupon.code})</span>
-                            <span>- {formatNgn(appliedCoupon.discountNgn)}</span>
-                          </div>
-                          <div className="flex justify-between text-[#0a192f] font-bold">
-                            <span>Adjusted Balance</span>
-                            <span>{formatNgn(appliedCoupon.finalPayableNgn)}</span>
-                          </div>
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('special')}
+                        className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border transition-colors cursor-pointer text-left sm:text-center ${
+                          activeTab === 'special'
+                            ? 'bg-[#0a192f] text-white border-[#0a192f]'
+                            : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
+                        }`}
+                      >
+                        Special Request ({specialStatusLabel})
+                      </button>
                     </div>
 
-                    {/* Editable Payment Amount Input (2-Installment Policy, min ₦50,000 first payment) */}
-                    {remainingBalanceNgn > 0 && (
-                      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                            {paidInstallments === 0
-                              ? 'Amount to Pay Now (Minimum ₦50,000)'
-                              : 'Final 2nd Installment Balance'}
+                    {/* SCREEN 1: INSTALLMENT */}
+                    {activeTab === 'installment' && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+                        <div className="flex items-center justify-between text-xs">
+                          <label className="font-bold text-[#0a192f]">
+                            {paidInstallments === 0 ? 'Amount to Pay (Min ₦50,000)' : 'Final Balance'}
                           </label>
-                          <span className="text-[11px] font-semibold text-[#00994d]">
-                            Max 2 Payments Allowed
-                          </span>
+                          <span className="text-slate-500">Max 2 payments</span>
                         </div>
 
                         <input
                           type="number"
-                          min={paidInstallments === 0 ? Math.min(50000, remainingBalanceNgn) : remainingBalanceNgn}
+                          min={
+                            paidInstallments === 0
+                              ? Math.min(50000, remainingBalanceNgn)
+                              : remainingBalanceNgn
+                          }
                           max={remainingBalanceNgn}
                           step={1000}
                           disabled={paidInstallments >= 1}
@@ -540,7 +580,7 @@ export const CheckoutPage: React.FC = () => {
                                   key={preset}
                                   type="button"
                                   onClick={() => setCustomAmount(String(preset))}
-                                  className={`rounded-full px-3 py-1 text-xs font-semibold border cursor-pointer ${
+                                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
                                     Number(customAmount) === preset
                                       ? 'bg-[#0a192f] text-white border-[#0a192f]'
                                       : 'bg-[#f8fafc] text-slate-700 border-slate-200 hover:border-[#0a192f]'
@@ -553,49 +593,141 @@ export const CheckoutPage: React.FC = () => {
                               ))}
                           </div>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() => handlePayNow()}
+                          disabled={loadingInit}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0a192f] px-5 py-3.5 text-sm font-bold text-white hover:bg-[#00994d] disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          <CreditCard className="w-4 h-4 text-[#00ff88]" />
+                          {loadingInit
+                            ? 'Connecting to Monnify...'
+                            : remainingBalanceNgn === 0
+                              ? 'Activate Enrollment'
+                              : `Pay ${formatNgn(Number(customAmount) || remainingBalanceNgn)}`}
+                          {remainingBalanceNgn > 0 && <ExternalLink className="w-3.5 h-3.5" />}
+                        </button>
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => handlePayNow()}
-                      disabled={loadingInit}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0a192f] px-6 py-3.5 text-sm font-bold text-white hover:bg-[#00994d] disabled:opacity-60 transition-colors cursor-pointer"
-                    >
-                      <CreditCard className="w-4 h-4 text-[#00ff88]" />
-                      {loadingInit
-                        ? 'Connecting to Monnify...'
-                        : remainingBalanceNgn === 0
-                          ? 'Activate 100% Scholarship Enrollment'
-                          : `Pay ${formatNgn(Number(customAmount) || remainingBalanceNgn)} via Monnify Checkout`}
-                      {remainingBalanceNgn > 0 && <ExternalLink className="w-3.5 h-3.5" />}
-                    </button>
+                    {/* SCREEN 2: COUPON */}
+                    {activeTab === 'coupon' && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#0a192f]">
+                          <Tag className="w-3.5 h-3.5 text-[#00994d]" />
+                          Apply Coupon or Scholarship Code
+                        </div>
 
-                    {/* Special Payment Request Link for Students With < ₦50,000 */}
-                    {paidInstallments === 0 && !pendingSpecialRequest && !approvedSpecialRequest && (
-                      <div className="pt-2 border-t border-slate-100 text-center">
-                        <button
-                          type="button"
-                          onClick={() => setShowSpecialForm((prev) => !prev)}
-                          className="text-xs font-semibold text-[#0a192f] hover:text-[#00994d] underline cursor-pointer"
-                        >
-                          Do not have up to ₦50,000 for your first payment? Request Special Approval from Admin
-                        </button>
-
-                        {showSpecialForm && (
-                          <form
-                            onSubmit={handleSubmitSpecialRequest}
-                            className="mt-4 text-left rounded-xl border border-slate-200 bg-[#f8fafc] p-5 space-y-3"
+                        <form onSubmit={handleApplyCoupon} className="flex gap-2">
+                          <input
+                            type="text"
+                            value={couponInput}
+                            onChange={(e) => setCouponInput(e.target.value)}
+                            placeholder="Enter code"
+                            className="flex-1 font-mono text-xs uppercase rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-[#0a192f] focus:border-[#00994d] focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={validatingCoupon}
+                            className="rounded-lg bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] transition-colors cursor-pointer"
                           >
-                            <div className="text-xs font-bold text-[#0a192f]">
-                              Request Custom Initial Payment (&lt; ₦50,000)
+                            {validatingCoupon ? 'Checking...' : 'Apply'}
+                          </button>
+                        </form>
+
+                        {couponError && <p className="text-xs text-red-700">{couponError}</p>}
+
+                        {appliedCoupon && (
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 space-y-2 text-xs">
+                            <div className="flex justify-between text-emerald-800 font-semibold">
+                              <span>Code: {appliedCoupon.code}</span>
+                              <span>- {formatNgn(appliedCoupon.discountNgn)}</span>
                             </div>
-                            <p className="text-xs text-slate-600">
-                              If approved by Admin, a payment invoice for your requested amount will be generated automatically and deducted from your total tuition.
+                            <div className="flex justify-between text-[#0a192f] font-bold">
+                              <span>New Balance</span>
+                              <span>{formatNgn(appliedCoupon.finalPayableNgn)}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                appliedCoupon.finalPayableNgn === 0
+                                  ? handlePayNow()
+                                  : setActiveTab('installment')
+                              }
+                              disabled={loadingInit}
+                              className="w-full mt-2 rounded-lg bg-[#00994d] py-2.5 text-xs font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                            >
+                              {appliedCoupon.finalPayableNgn === 0
+                                ? loadingInit
+                                  ? 'Activating...'
+                                  : 'Activate 100% Scholarship'
+                                : 'Proceed to Pay'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* SCREEN 3: SPECIAL REQUEST */}
+                    {activeTab === 'special' && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+                        {approvedSpecial ? (
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold uppercase tracking-wider text-[#00994d]">
+                                Approved Amount
+                              </span>
+                              <span className="text-lg font-extrabold text-[#0a192f]">
+                                {formatNgn(approvedSpecial.requestedAmountNgn)}
+                              </span>
+                            </div>
+                            {approvedSpecial.adminNote && (
+                              <div className="rounded-lg border border-slate-200 bg-[#f8fafc] p-3 text-xs text-slate-700">
+                                <strong>Admin Note:</strong> {approvedSpecial.adminNote}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handlePayNow(approvedSpecial.id)}
+                              disabled={loadingInit}
+                              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00994d] px-5 py-3 text-sm font-bold text-white hover:bg-[#007d3f] transition-colors cursor-pointer"
+                            >
+                              <CreditCard className="w-4 h-4" />
+                              {loadingInit
+                                ? 'Opening Monnify...'
+                                : `Pay Approved ${formatNgn(approvedSpecial.requestedAmountNgn)}`}
+                            </button>
+                          </div>
+                        ) : pendingSpecial ? (
+                          <div className="space-y-2 text-xs text-slate-700">
+                            <div className="font-bold text-amber-800">
+                              Request Pending Review ({formatNgn(pendingSpecial.requestedAmountNgn)})
+                            </div>
+                            <p>
+                              You will receive an email once Admin reviews your request. If approved, your payment button will appear here.
                             </p>
+                          </div>
+                        ) : paidInstallments > 0 ? (
+                          <div className="text-xs text-slate-600">
+                            Special initial payment requests apply only before your first installment. Use the Installment tab to settle your remaining balance.
+                          </div>
+                        ) : (
+                          <form onSubmit={handleSubmitSpecialRequest} className="space-y-3">
+                            {latestSpecial?.status === 'REJECTED' && (
+                              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                                <strong>Previous Request Declined:</strong>{' '}
+                                {latestSpecial.adminNote || 'You may submit a revised amount below.'}
+                              </div>
+                            )}
+
+                            <div className="text-xs font-bold text-[#0a192f]">
+                              Request Custom First Payment (&lt; ₦50,000)
+                            </div>
+
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                Proposed Initial Amount (NGN)
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Proposed Amount (NGN)
                               </label>
                               <input
                                 type="number"
@@ -604,12 +736,13 @@ export const CheckoutPage: React.FC = () => {
                                 required
                                 value={specialAmount}
                                 onChange={(e) => setSpecialAmount(e.target.value)}
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-bold text-[#0a192f]"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-bold text-[#0a192f] focus:border-[#00994d] focus:outline-none"
                               />
                             </div>
+
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                Brief Reason / Payment Plan Note
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Payment Plan Note
                               </label>
                               <textarea
                                 rows={2}
@@ -617,16 +750,17 @@ export const CheckoutPage: React.FC = () => {
                                 minLength={10}
                                 value={specialReason}
                                 onChange={(e) => setSpecialReason(e.target.value)}
-                                placeholder="Explain what amount you can start with and when you expect to settle the balance..."
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900"
+                                placeholder="State what you can pay now and when you will pay the balance..."
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 focus:border-[#00994d] focus:outline-none"
                               />
                             </div>
+
                             <button
                               type="submit"
                               disabled={submittingSpecial}
-                              className="w-full rounded-lg bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                              className="w-full rounded-lg bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] transition-colors cursor-pointer"
                             >
-                              {submittingSpecial ? 'Submitting Request...' : 'Submit Request to Admin'}
+                              {submittingSpecial ? 'Submitting...' : 'Submit Request'}
                             </button>
                           </form>
                         )}
@@ -636,9 +770,9 @@ export const CheckoutPage: React.FC = () => {
                     <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                       <span className="inline-flex items-center gap-1.5">
                         <ShieldCheck className="w-3.5 h-3.5 text-[#00994d]" />
-                        Secured by Monnify by Moniepoint
+                        Secured by Monnify
                       </span>
-                      <span>Support WhatsApp: 09052585622</span>
+                      <span>academy@extremesolutions.com.ng</span>
                     </div>
                   </div>
                 )}
@@ -649,30 +783,30 @@ export const CheckoutPage: React.FC = () => {
 
         {/* Transaction & Receipt History */}
         {transactions.length > 0 && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[#0a192f]">
-              Payment &amp; Receipt History
+              Payment History
             </h2>
-            <div className="mt-4 overflow-x-auto">
+            <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500 uppercase">
-                    <th className="py-2.5 pr-4">Reference</th>
-                    <th className="py-2.5 pr-4">Amount</th>
-                    <th className="py-2.5 pr-4">Status</th>
-                    <th className="py-2.5 text-right">Receipt</th>
+                    <th className="py-2 pr-3">Reference</th>
+                    <th className="py-2 pr-3">Amount</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {transactions.map((tx) => (
                     <tr key={tx.id}>
-                      <td className="py-3 pr-4 font-mono text-[11px] text-[#0a192f]">
+                      <td className="py-2.5 pr-3 font-mono text-[11px] text-[#0a192f]">
                         {tx.paymentReference}
                       </td>
-                      <td className="py-3 pr-4 font-semibold text-[#0a192f]">
+                      <td className="py-2.5 pr-3 font-semibold text-[#0a192f]">
                         {formatNgn(tx.amountPaid)}
                       </td>
-                      <td className="py-3 pr-4">
+                      <td className="py-2.5 pr-3">
                         <span
                           className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
                             tx.status === 'PAID'
@@ -685,7 +819,7 @@ export const CheckoutPage: React.FC = () => {
                           {tx.status}
                         </span>
                       </td>
-                      <td className="py-3 text-right">
+                      <td className="py-2.5 text-right">
                         {tx.status === 'PAID' ? (
                           <a
                             href={`/api/payments/${tx.id}/receipt`}
@@ -694,10 +828,19 @@ export const CheckoutPage: React.FC = () => {
                             className="inline-flex items-center gap-1 font-semibold text-[#0a192f] hover:underline"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            View Receipt
+                            Receipt
                           </a>
+                        ) : tx.status === 'INITIALIZED' ? (
+                          <button
+                            type="button"
+                            onClick={handleSyncPending}
+                            disabled={syncing}
+                            className="font-semibold text-[#00994d] hover:underline cursor-pointer"
+                          >
+                            Verify
+                          </button>
                         ) : (
-                          <span className="text-slate-400">Pending</span>
+                          <span className="text-slate-400">Failed</span>
                         )}
                       </td>
                     </tr>

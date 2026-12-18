@@ -282,6 +282,37 @@ export async function sendEnrollmentActivationEmail(params: {
   });
 }
 
+export async function sendPaymentAdminAlertEmail(params: {
+  to: string;
+  studentName: string;
+  studentEmail: string;
+  cohortName: string;
+  paymentReference: string;
+  amountPaidNgn: number;
+  paymentMethod: string;
+}): Promise<SendEmailResult> {
+  const formattedAmount = `NGN ${new Intl.NumberFormat('en-NG').format(params.amountPaidNgn)}`;
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: `Payment Received (${formattedAmount}) — ${params.studentName}`,
+    template: {
+      title: 'Tuition Payment Received',
+      paragraphs: [
+        `${params.studentName} (${params.studentEmail}) completed a verified tuition payment.`,
+      ],
+      summaryItems: [
+        { label: 'Student', value: params.studentName },
+        { label: 'Cohort', value: params.cohortName },
+        { label: 'Amount Paid', value: formattedAmount },
+        { label: 'Method', value: params.paymentMethod },
+        { label: 'Reference', value: params.paymentReference },
+      ],
+      ctaLabel: 'Open Financial Ledger',
+      ctaUrl: `${env.APP_URL}/admin`,
+    },
+  });
+}
+
 export async function sendEmailVerificationEmail(params: {
   to: string;
   fullName: string;

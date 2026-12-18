@@ -1,12 +1,15 @@
 import { Router, Request, Response } from 'express';
-import { EnrollmentStatus, SpecialRequestStatus, TransactionStatus } from '@prisma/client';
+import { EnrollmentStatus, SpecialRequestStatus, TransactionStatus, UserRole } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import {
   isValidMonnifyWebhookSignature,
   verifyMonnifyTransaction,
 } from '../services/monnify.service';
-import { sendEnrollmentActivationEmail } from '../services/email.service';
+import {
+  sendEnrollmentActivationEmail,
+  sendPaymentAdminAlertEmail,
+} from '../services/email.service';
 import { webhookRateLimiter } from '../middleware/security';
 
 const router = Router();
@@ -126,14 +129,32 @@ router.post('/monnify', webhookRateLimiter, async (req: Request, res: Response) 
         : []),
     ]);
 
-    // Dispatch welcome & payment confirmation email asynchronously
+    // Dispatch welcome & payment confirmation email to Student + Alert to Admin
+    const paidAmt = Math.round(Number(verified.amountPaid));
+    const method = verified.paymentMethod || payload.eventData.paymentMethod || 'MONNIFY';
     sendEnrollmentActivationEmail({
       to: tx.user.email,
       fullName: tx.user.fullName,
       cohortName: tx.cohort.name,
       paymentReference: tx.paymentReference,
-      amountPaidNgn: Math.round(Number(verified.amountPaid)),
+      amountPaidNgn: paidAmt,
     }).catch((err) => console.error('[Webhook Welcome Email Error]', err));
+
+    const admins = await prisma.user.findMany({
+      where: { role: UserRole.ADMIN },
+      select: { email: true },
+    });
+    for (const admin of admins) {
+      sendPaymentAdminAlertEmail({
+        to: admin.email,
+        studentName: tx.user.fullName,
+        studentEmail: tx.user.email,
+        cohortName: tx.cohort.name,
+        paymentReference: tx.paymentReference,
+        amountPaidNgn: paidAmt,
+        paymentMethod: method,
+      }).catch((err) => console.error('[Webhook Admin Email Error]', err));
+    }
 
     res.status(200).json({ received: true, activated: true });
   } catch (err) {

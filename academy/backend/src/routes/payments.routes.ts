@@ -19,6 +19,7 @@ import {
 } from '../services/monnify.service';
 import {
   sendEnrollmentActivationEmail,
+  sendPaymentAdminAlertEmail,
   sendSpecialRequestAdminAlertEmail,
   sendSpecialRequestStudentAckEmail,
 } from '../services/email.service';
@@ -351,7 +352,7 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
         customerEmail: user.email,
         paymentReference: tx.paymentReference,
         paymentDescription: `ExtremeSolutions Academy Approved Special Payment — ${cohort.name}`,
-        redirectUrl: `${env.APP_URL}/checkout?paymentReference=${encodeURIComponent(tx.paymentReference)}`,
+        redirectUrl: `${env.APP_URL}/checkout`,
         metadata: {
           userId: user.id,
           cohortId: cohort.id,
@@ -477,7 +478,7 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
       customerEmail: user.email,
       paymentReference,
       paymentDescription: `ExtremeSolutions Academy Tuition — ${cohort.name}`,
-      redirectUrl: `${env.APP_URL}/checkout?paymentReference=${encodeURIComponent(paymentReference)}`,
+      redirectUrl: `${env.APP_URL}/checkout`,
       metadata: {
         userId: user.id,
         cohortId: cohort.id,
@@ -548,16 +549,140 @@ router.get('/my-transactions', requireAuth, async (req: Request, res: Response) 
   res.json({ transactions });
 });
 
+async function notifyPaymentConfirmed(params: {
+  studentEmail: string;
+  studentName: string;
+  cohortName: string;
+  paymentReference: string;
+  amountPaidNgn: number;
+  paymentMethod: string;
+}) {
+  sendEnrollmentActivationEmail({
+    to: params.studentEmail,
+    fullName: params.studentName,
+    cohortName: params.cohortName,
+    paymentReference: params.paymentReference,
+    amountPaidNgn: params.amountPaidNgn,
+  }).catch((e) => console.error('[Activation Email Error]', e));
+
+  const admins = await prisma.user.findMany({
+    where: { role: UserRole.ADMIN },
+    select: { email: true },
+  });
+  for (const admin of admins) {
+    sendPaymentAdminAlertEmail({
+      to: admin.email,
+      studentName: params.studentName,
+      studentEmail: params.studentEmail,
+      cohortName: params.cohortName,
+      paymentReference: params.paymentReference,
+      amountPaidNgn: params.amountPaidNgn,
+      paymentMethod: params.paymentMethod,
+    }).catch((e) => console.error('[Admin Payment Alert Email Error]', e));
+  }
+}
+
+/**
+ * Reconciles any pending INITIALIZED transactions for the authenticated student directly with Monnify.
+ */
+router.post('/sync-pending', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const pendingTxs = await prisma.transaction.findMany({
+      where: {
+        userId: req.user!.id,
+        status: TransactionStatus.INITIALIZED,
+        monnifyTransactionRef: { not: null },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+      include: { user: true, cohort: true, specialRequest: true },
+    });
+
+    let verifiedCount = 0;
+    for (const tx of pendingTxs) {
+      if (!tx.monnifyTransactionRef) continue;
+      try {
+        const queryResult = await verifyMonnifyTransaction(tx.monnifyTransactionRef);
+        const expectedAmount = tx.expectedAmountNgn ?? (tx.cohort.tuitionAmountNgn || env.TUITION_AMOUNT_NGN);
+        if (queryResult.paymentStatus === 'PAID' && Number(queryResult.amountPaid) >= expectedAmount) {
+          const paidAmt = Math.round(Number(queryResult.amountPaid));
+          const method = queryResult.paymentMethod || 'MONNIFY';
+          await prisma.$transaction([
+            prisma.transaction.update({
+              where: { id: tx.id },
+              data: {
+                status: TransactionStatus.PAID,
+                amountPaid: paidAmt,
+                paymentMethod: method,
+                verifiedAt: new Date(),
+              },
+            }),
+            prisma.user.update({
+              where: { id: tx.userId },
+              data: { enrollmentStatus: EnrollmentStatus.ACTIVE, accessBlockedReason: null },
+            }),
+            ...(tx.couponId
+              ? [prisma.coupon.update({ where: { id: tx.couponId }, data: { usedCount: { increment: 1 } } })]
+              : []),
+            ...(tx.specialRequest
+              ? [
+                  prisma.specialPaymentRequest.update({
+                    where: { id: tx.specialRequest.id },
+                    data: { status: SpecialRequestStatus.PAID },
+                  }),
+                ]
+              : []),
+          ]);
+          verifiedCount += 1;
+          void notifyPaymentConfirmed({
+            studentEmail: tx.user.email,
+            studentName: tx.user.fullName,
+            cohortName: tx.cohort.name,
+            paymentReference: tx.paymentReference,
+            amountPaidNgn: paidAmt,
+            paymentMethod: method,
+          });
+        }
+      } catch {
+        // continue checking other pending transactions
+      }
+    }
+
+    res.json({ synced: true, verifiedCount });
+  } catch (err) {
+    console.error('[Sync Pending Error]', err);
+    res.status(502).json({ error: 'Unable to sync pending payments right now.' });
+  }
+});
+
 /**
  * Student redirect verification endpoint (IDOR-protected + server-to-server Monnify query).
+ * Handles clean paymentReference, monnifyTransactionRef, or Monnify double-query-param redirects.
  */
 router.post('/verify/:reference', requireAuth, async (req: Request, res: Response) => {
   try {
-    const paymentReference = String(req.params.reference);
-    const tx = await prisma.transaction.findUnique({
-      where: { paymentReference },
+    const rawParam = decodeURIComponent(String(req.params.reference || '')).trim();
+    const cleanRef = rawParam.split('?')[0].split('&')[0].trim();
+
+    let tx = await prisma.transaction.findFirst({
+      where: {
+        OR: [{ paymentReference: cleanRef }, { monnifyTransactionRef: cleanRef }],
+      },
       include: { user: true, cohort: true, specialRequest: true },
     });
+
+    // Fallback: if redirect reference was mangled, check user's latest INITIALIZED transaction
+    if (!tx) {
+      tx = await prisma.transaction.findFirst({
+        where: {
+          userId: req.user!.id,
+          status: TransactionStatus.INITIALIZED,
+          monnifyTransactionRef: { not: null },
+        },
+        orderBy: { createdAt: 'desc' },
+        include: { user: true, cohort: true, specialRequest: true },
+      });
+    }
 
     if (!tx) {
       res.status(404).json({ error: 'Transaction not found.' });
@@ -583,13 +708,16 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
     const expectedAmount = tx.expectedAmountNgn ?? (tx.cohort.tuitionAmountNgn || env.TUITION_AMOUNT_NGN);
 
     if (queryResult.paymentStatus === 'PAID' && Number(queryResult.amountPaid) >= expectedAmount) {
+      const paidAmt = Math.round(Number(queryResult.amountPaid));
+      const method = queryResult.paymentMethod || 'MONNIFY';
+
       await prisma.$transaction([
         prisma.transaction.update({
           where: { id: tx.id },
           data: {
             status: TransactionStatus.PAID,
-            amountPaid: Math.round(Number(queryResult.amountPaid)),
-            paymentMethod: queryResult.paymentMethod || 'MONNIFY',
+            amountPaid: paidAmt,
+            paymentMethod: method,
             verifiedAt: new Date(),
           },
         }),
@@ -615,13 +743,14 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
           : []),
       ]);
 
-      sendEnrollmentActivationEmail({
-        to: tx.user.email,
-        fullName: tx.user.fullName,
+      void notifyPaymentConfirmed({
+        studentEmail: tx.user.email,
+        studentName: tx.user.fullName,
         cohortName: tx.cohort.name,
         paymentReference: tx.paymentReference,
-        amountPaidNgn: Math.round(Number(queryResult.amountPaid)),
-      }).catch((e) => console.error('[Activation Email Error]', e));
+        amountPaidNgn: paidAmt,
+        paymentMethod: method,
+      });
 
       res.json({ status: 'PAID', verified: true, transactionId: tx.id });
       return;
