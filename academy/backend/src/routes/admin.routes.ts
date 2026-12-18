@@ -19,7 +19,7 @@ import { env } from '../config/env';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { generatePaymentReference, generateSecureToken, hashPassword, sha256Hex } from '../utils/crypto';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
-import { slideUploadMiddleware } from '../utils/uploads';
+import { slideUploadMiddleware, videoUploadMiddleware, VIDEO_RETENTION_HOURS } from '../utils/uploads';
 import { brandPdfWithExtremeTemplate } from '../services/pdf-branding.service';
 import {
   EMAIL_TEMPLATES,
@@ -254,12 +254,23 @@ router.post('/modules', async (req: Request, res: Response) => {
     return;
   }
 
+  const cleanReplay = parsed.data.replayVideoUrl
+    ? sanitizeHttpUrl(parsed.data.replayVideoUrl)
+    : null;
+  const isLocalVideo = Boolean(cleanReplay && cleanReplay.startsWith('/api/uploads/videos/'));
+  const now = new Date();
   const dataPayload = {
     title: sanitizePlainText(parsed.data.title),
     summary: sanitizePlainText(parsed.data.summary),
     zoomJoinUrl: parsed.data.zoomJoinUrl ? sanitizeHttpUrl(parsed.data.zoomJoinUrl) : null,
     scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
-    replayVideoUrl: parsed.data.replayVideoUrl ? sanitizeHttpUrl(parsed.data.replayVideoUrl) : null,
+    replayVideoUrl: cleanReplay,
+    ...(isLocalVideo
+      ? {
+          replayUploadedAt: now,
+          replayExpiresAt: new Date(now.getTime() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000),
+        }
+      : { replayUploadedAt: null, replayExpiresAt: null }),
     slideResourceUrl: parsed.data.slideResourceUrl
       ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
       : null,
@@ -316,12 +327,47 @@ router.post('/uploads/slide', (req: Request, res: Response) => {
   });
 });
 
+/**
+ * Direct Class Replay Video Upload (MP4/WebM/MOV) — auto-deletes after 48 hours to protect VPS disk.
+ */
+router.post('/uploads/video', (req: Request, res: Response) => {
+  videoUploadMiddleware.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Video upload failed.' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'Please select an MP4, WebM, or MOV video file to upload.' });
+      return;
+    }
+    const expiresAt = new Date(Date.now() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000).toISOString();
+    res.status(201).json({
+      url: `/api/uploads/videos/${req.file.filename}`,
+      originalName: req.file.originalname,
+      sizeBytes: req.file.size,
+      expiresAt,
+      retentionHours: VIDEO_RETENTION_HOURS,
+    });
+  });
+});
+
 router.patch('/modules/:id', async (req: Request, res: Response) => {
   const parsed = moduleSchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid module update.', details: parsed.error.flatten() });
     return;
   }
+
+  const cleanPatchReplay =
+    parsed.data.replayVideoUrl !== undefined
+      ? parsed.data.replayVideoUrl
+        ? sanitizeHttpUrl(parsed.data.replayVideoUrl)
+        : null
+      : undefined;
+  const patchIsLocalVideo = Boolean(
+    cleanPatchReplay && cleanPatchReplay.startsWith('/api/uploads/videos/')
+  );
+  const patchNow = new Date();
 
   const updated = await prisma.module.update({
     where: { id: String(req.params.id) },
@@ -335,8 +381,14 @@ router.patch('/modules/:id', async (req: Request, res: Response) => {
       ...(parsed.data.scheduledAt !== undefined
         ? { scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null }
         : {}),
-      ...(parsed.data.replayVideoUrl !== undefined
-        ? { replayVideoUrl: sanitizeHttpUrl(parsed.data.replayVideoUrl) }
+      ...(cleanPatchReplay !== undefined
+        ? {
+            replayVideoUrl: cleanPatchReplay,
+            replayUploadedAt: patchIsLocalVideo ? patchNow : null,
+            replayExpiresAt: patchIsLocalVideo
+              ? new Date(patchNow.getTime() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000)
+              : null,
+          }
         : {}),
       ...(parsed.data.slideResourceUrl !== undefined
         ? { slideResourceUrl: sanitizeHttpUrl(parsed.data.slideResourceUrl) }

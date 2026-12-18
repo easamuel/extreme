@@ -218,6 +218,8 @@ model Module {
   zoomJoinUrl      String?   @db.VarChar(1024)
   scheduledAt      DateTime?
   replayVideoUrl   String?   @db.VarChar(1024)
+  replayUploadedAt DateTime?
+  replayExpiresAt  DateTime?
   slideResourceUrl String?   @db.VarChar(1024)
   isPublished      Boolean   @default(false)
   createdAt        DateTime  @default(now())

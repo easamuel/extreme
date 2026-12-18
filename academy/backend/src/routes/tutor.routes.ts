@@ -4,7 +4,7 @@ import { AnnouncementPriority, AssignmentType, SubmissionStatus, UserRole } from
 import { prisma } from '../config/prisma';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
-import { slideUploadMiddleware } from '../utils/uploads';
+import { slideUploadMiddleware, videoUploadMiddleware, VIDEO_RETENTION_HOURS } from '../utils/uploads';
 import { brandPdfWithExtremeTemplate } from '../services/pdf-branding.service';
 
 const router = Router();
@@ -175,6 +175,18 @@ router.post('/modules', async (req: Request, res: Response) => {
     return;
   }
 
+  const cleanReplay = parsed.data.replayVideoUrl
+    ? sanitizeHttpUrl(parsed.data.replayVideoUrl)
+    : null;
+  const isLocalVideo = Boolean(cleanReplay && cleanReplay.startsWith('/api/uploads/videos/'));
+  const now = new Date();
+  const expiryFields = isLocalVideo
+    ? {
+        replayUploadedAt: now,
+        replayExpiresAt: new Date(now.getTime() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000),
+      }
+    : { replayUploadedAt: null, replayExpiresAt: null };
+
   const mod = await prisma.module.upsert({
     where: {
       cohortId_weekNumber: {
@@ -187,7 +199,8 @@ router.post('/modules', async (req: Request, res: Response) => {
       summary: sanitizePlainText(parsed.data.summary),
       zoomJoinUrl: parsed.data.zoomJoinUrl ? sanitizeHttpUrl(parsed.data.zoomJoinUrl) : null,
       scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
-      replayVideoUrl: parsed.data.replayVideoUrl ? sanitizeHttpUrl(parsed.data.replayVideoUrl) : null,
+      replayVideoUrl: cleanReplay,
+      ...expiryFields,
       slideResourceUrl: parsed.data.slideResourceUrl
         ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
         : null,
@@ -200,7 +213,8 @@ router.post('/modules', async (req: Request, res: Response) => {
       summary: sanitizePlainText(parsed.data.summary),
       zoomJoinUrl: parsed.data.zoomJoinUrl ? sanitizeHttpUrl(parsed.data.zoomJoinUrl) : null,
       scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
-      replayVideoUrl: parsed.data.replayVideoUrl ? sanitizeHttpUrl(parsed.data.replayVideoUrl) : null,
+      replayVideoUrl: cleanReplay,
+      ...expiryFields,
       slideResourceUrl: parsed.data.slideResourceUrl
         ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
         : null,
@@ -317,6 +331,27 @@ router.post('/uploads/slide', (req: Request, res: Response) => {
       originalName: req.file.originalname,
       sizeBytes: req.file.size,
       branded,
+    });
+  });
+});
+
+router.post('/uploads/video', (req: Request, res: Response) => {
+  videoUploadMiddleware.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Video upload failed.' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'Please select an MP4, WebM, or MOV video file to upload.' });
+      return;
+    }
+    const expiresAt = new Date(Date.now() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000).toISOString();
+    res.status(201).json({
+      url: `/api/uploads/videos/${req.file.filename}`,
+      originalName: req.file.originalname,
+      sizeBytes: req.file.size,
+      expiresAt,
+      retentionHours: VIDEO_RETENTION_HOURS,
     });
   });
 });

@@ -231,7 +231,14 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
           zoomJoinUrl: nextLiveModule.zoomJoinUrl,
         }
       : null,
-    modules,
+    modules: modules.map((m) => {
+      const expired = Boolean(m.replayExpiresAt && new Date(m.replayExpiresAt) <= now);
+      return {
+        ...m,
+        replayVideoUrl: expired ? null : m.replayVideoUrl,
+        replayExpiresAt: expired ? null : m.replayExpiresAt,
+      };
+    }),
     completedModuleIds: Array.from(completedModuleSet),
     announcements,
     attempts,

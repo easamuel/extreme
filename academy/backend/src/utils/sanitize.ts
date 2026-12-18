@@ -19,8 +19,11 @@ export function sanitizeHttpUrl(input: string | null | undefined): string | null
   if (!input) return null;
   const trimmed = input.trim();
   if (!trimmed) return null;
-  // Allow internal uploaded slide PDFs/decks served by our API
-  if (/^\/api\/uploads\/slides\/[a-zA-Z0-9._-]+$/.test(trimmed) && !trimmed.includes('..')) {
+  // Allow internal uploaded slide PDFs/decks and class videos served by our API
+  if (
+    /^\/api\/uploads\/(slides|videos)\/[a-zA-Z0-9._-]+$/.test(trimmed) &&
+    !trimmed.includes('..')
+  ) {
     return trimmed;
   }
   try {

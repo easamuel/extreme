@@ -20,6 +20,7 @@ import {
   Maximize2,
   Megaphone,
   Menu,
+  MessageSquare,
   PlayCircle,
   Printer,
   ShieldCheck,
@@ -39,6 +40,7 @@ interface ModuleItem {
   zoomJoinUrl: string | null;
   scheduledAt: string | null;
   replayVideoUrl: string | null;
+  replayExpiresAt?: string | null;
   slideResourceUrl: string | null;
 }
 
@@ -531,8 +533,12 @@ export const StudentDashboardPage: React.FC = () => {
         } ${desktopSidebarCollapsed ? 'lg:-translate-x-full' : 'lg:translate-x-0'}`}
       >
         <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
-          <Link to="/" className="flex items-center">
-            <BrandLogo theme="light" />
+          <Link to="/" className="flex items-center" aria-label="ExtremeSolutions Academy">
+            <img
+              src="/images/es-mark.png"
+              alt="ExtremeSolutions"
+              className="h-9 w-auto object-contain"
+            />
           </Link>
           <div className="flex items-center gap-1">
             <button
@@ -662,6 +668,14 @@ export const StudentDashboardPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('es:open-support-chat'))}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0a192f] hover:border-[#00994d] hover:text-[#00994d] transition-colors cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-[#00994d]" />
+              <span className="hidden sm:inline">Need Help?</span>
+            </button>
             {overview?.billing && overview.billing.remainingBalanceNgn > 0 && (
               <Link
                 to="/checkout"
@@ -1823,11 +1837,11 @@ export const StudentDashboardPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Viewer Body */}
+                  {/* Viewer Body (Smooth transition between 48hr Class Replay Video & Branded PDF Slides) */}
                   {(courseStageMode === 'pdf' || courseStageMode === 'outline') && slideUrl ? (
                     <div
                       ref={pdfContainerRef}
-                      className={`bg-[#525659] w-full relative ${
+                      className={`bg-[#525659] w-full relative transition-all duration-300 ${
                         syllabusCollapsed || desktopSidebarCollapsed
                           ? 'h-[80vh] min-h-[640px]'
                           : 'h-[74vh] min-h-[560px]'
@@ -1840,42 +1854,89 @@ export const StudentDashboardPage: React.FC = () => {
                       />
                     </div>
                   ) : (
-                    <div className="bg-[#0a192f] aspect-video flex items-center justify-center">
-                      {selectedReplay?.replayVideoUrl ? (
-                        <iframe
-                          src={selectedReplay.replayVideoUrl}
-                          title={selectedReplay.title}
-                          className="w-full h-full border-0"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                        />
-                      ) : selectedReplay?.zoomJoinUrl ? (
-                        <div className="text-center px-6 space-y-3">
-                          <div className="text-sm font-bold text-white">{selectedReplay.title}</div>
-                          <p className="text-xs text-white/70 max-w-md mx-auto">
-                            {selectedReplay.summary}
-                          </p>
-                          <a
-                            href={selectedReplay.zoomJoinUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 rounded-xl bg-[#00ff88] px-5 py-2.5 text-xs font-bold text-[#0a192f]"
-                          >
-                            <Video className="w-4 h-4" />
-                            Join Live Class Session
-                          </a>
-                        </div>
-                      ) : (
-                        <div className="text-center px-6 space-y-2">
-                          <div className="text-sm font-bold text-white">
-                            {selectedReplay?.title || 'Select a Week'}
+                    <div className="bg-[#0a192f] flex flex-col transition-all duration-300">
+                      {selectedReplay?.replayVideoUrl && selectedReplay.replayExpiresAt && (() => {
+                        const msLeft = new Date(selectedReplay.replayExpiresAt).getTime() - Date.now();
+                        if (msLeft <= 0) return null;
+                        const hrs = Math.floor(msLeft / 3600000);
+                        const mins = Math.floor((msLeft % 3600000) / 60000);
+                        return (
+                          <div className="bg-[#0c1f3a] border-b border-white/10 px-4 py-2 flex items-center justify-between text-[11px] text-white/85">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5 text-[#00ff88]" />
+                              <span>
+                                Class Replay available for{' '}
+                                <strong className="text-[#00ff88]">
+                                  {hrs}h {mins}m
+                                </strong>{' '}
+                                (auto-removes after 48 hours; PDF slides remain permanently)
+                              </span>
+                            </span>
                           </div>
-                          <p className="text-xs text-white/65 max-w-md">
-                            {selectedReplay?.summary ||
-                              'Choose a module on the left to view slides or class recordings.'}
-                          </p>
-                        </div>
-                      )}
+                        );
+                      })()}
+
+                      <div className="aspect-video w-full flex items-center justify-center bg-black">
+                        {selectedReplay?.replayVideoUrl ? (
+                          selectedReplay.replayVideoUrl.startsWith('/api/uploads/videos/') ? (
+                            <video
+                              key={selectedReplay.replayVideoUrl}
+                              src={selectedReplay.replayVideoUrl}
+                              controls
+                              controlsList="nodownload"
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <iframe
+                              src={selectedReplay.replayVideoUrl}
+                              title={selectedReplay.title}
+                              className="w-full h-full border-0"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                            />
+                          )
+                        ) : selectedReplay?.zoomJoinUrl ? (
+                          <div className="text-center px-6 space-y-3 bg-[#0a192f] w-full h-full flex flex-col items-center justify-center">
+                            <div className="text-sm font-bold text-white">{selectedReplay.title}</div>
+                            <p className="text-xs text-white/70 max-w-md mx-auto">
+                              {selectedReplay.summary}
+                            </p>
+                            <a
+                              href={selectedReplay.zoomJoinUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-2 rounded-xl bg-[#00ff88] px-5 py-2.5 text-xs font-bold text-[#0a192f]"
+                            >
+                              <Video className="w-4 h-4" />
+                              Join Live Class Session
+                            </a>
+                          </div>
+                        ) : (
+                          <div className="text-center px-6 space-y-3 bg-[#0a192f] w-full h-full flex flex-col items-center justify-center">
+                            <div className="text-sm font-bold text-white">
+                              {selectedReplay?.title || 'Select a Week'}
+                            </div>
+                            <p className="text-xs text-white/65 max-w-md">
+                              {selectedReplay?.slideResourceUrl
+                                ? 'The 48-hour class video replay window has ended. Your branded PDF class slides remain available permanently.'
+                                : selectedReplay?.summary ||
+                                  'Choose a module on the left to view slides or class recordings.'}
+                            </p>
+                            {selectedReplay?.slideResourceUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setCourseStageMode('pdf')}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#00ff88] px-4 py-2 text-xs font-bold text-[#0a192f] cursor-pointer"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                Open PDF Slides
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
 

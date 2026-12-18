@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ApiError, apiRequest, uploadSlideFile } from '../lib/api';
+import { ApiError, apiRequest, uploadClassVideoFile, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
 import {
@@ -200,8 +200,10 @@ export const TutorDashboardPage: React.FC = () => {
   });
   const [savingAsg, setSavingAsg] = useState(false);
   const [uploadingSlide, setUploadingSlide] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadingOutline, setUploadingOutline] = useState(false);
   const slideFileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const outlineFileInputRef = useRef<HTMLInputElement | null>(null);
   const quizExcelInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -347,6 +349,24 @@ export const TutorDashboardPage: React.FC = () => {
       setError(err instanceof ApiError ? err.message : 'Unable to upload course outline.');
     } finally {
       setUploadingOutline(false);
+    }
+  };
+
+  const handleUploadClassVideo = async (file?: File | null) => {
+    if (!file) return;
+    setUploadingVideo(true);
+    setBanner('');
+    setError('');
+    try {
+      const res = await uploadClassVideoFile('/tutor/uploads/video', file);
+      setModForm((prev) => ({ ...prev, replayVideoUrl: res.url }));
+      setBanner(
+        `Uploaded "${res.originalName}". Video stays live for 48 hours, then auto-deletes leaving only PDF slides.`
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to upload class video.');
+    } finally {
+      setUploadingVideo(false);
     }
   };
 
@@ -1185,13 +1205,40 @@ export const TutorDashboardPage: React.FC = () => {
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
-                <input
-                  type="url"
-                  placeholder="Replay Embed URL (optional)"
-                  value={modForm.replayVideoUrl}
-                  onChange={(e) => setModForm({ ...modForm, replayVideoUrl: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
+                <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#0a192f]">
+                      Class Replay Video (48h Auto-Delete)
+                    </span>
+                    <input
+                      ref={videoFileInputRef}
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const picked = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        if (picked) void handleUploadClassVideo(picked);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingVideo}
+                      onClick={() => videoFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#00ff88]" />
+                      {uploadingVideo ? 'Uploading...' : 'Upload Video'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Uploaded video path or external URL"
+                    value={modForm.replayVideoUrl}
+                    onChange={(e) => setModForm({ ...modForm, replayVideoUrl: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                </div>
                 <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-[#0a192f]">Class Slides PDF</span>

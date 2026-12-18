@@ -38,6 +38,15 @@ export const SupportChatWidget: React.FC = () => {
     pathname.startsWith('/admin') ||
     pathname.startsWith('/jj/');
 
+  // Inside Student/Tutor Dashboard, chat opens from the top header / sidebar button so nothing covers bottom action bars
+  const isDockedRoute = pathname.startsWith('/dashboard') || pathname.startsWith('/tutor');
+
+  useEffect(() => {
+    const onOpenChat = () => setOpen(true);
+    window.addEventListener('es:open-support-chat', onOpenChat);
+    return () => window.removeEventListener('es:open-support-chat', onOpenChat);
+  }, []);
+
   const initOrResumeSession = useCallback(async () => {
     try {
       const savedToken = localStorage.getItem(STORAGE_KEY) || undefined;
@@ -138,15 +147,17 @@ export const SupportChatWidget: React.FC = () => {
   return (
     <div className="no-print fixed bottom-5 right-5 z-50">
       {!open ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Open Support Chat"
-          className="inline-flex items-center gap-2.5 rounded-full bg-[#0a192f] text-white px-5 py-3.5 text-xs font-bold shadow-[0_12px_35px_rgba(10,25,47,0.28)] hover:bg-[#00994d] transition-all cursor-pointer"
-        >
-          <MessageSquare className="w-4 h-4 text-[#00ff88]" />
-          <span>Need Help?</span>
-        </button>
+        isDockedRoute ? null : (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="Open Support Chat"
+            className="inline-flex items-center gap-2.5 rounded-full bg-[#0a192f] text-white px-5 py-3.5 text-xs font-bold shadow-[0_12px_35px_rgba(10,25,47,0.28)] hover:bg-[#00994d] transition-all cursor-pointer"
+          >
+            <MessageSquare className="w-4 h-4 text-[#00ff88]" />
+            <span>Need Help?</span>
+          </button>
+        )
       ) : (
         <div className="w-[340px] sm:w-[380px] h-[520px] max-h-[82vh] rounded-2xl border border-slate-200 bg-white shadow-[0_24px_65px_rgba(10,25,47,0.22)] flex flex-col overflow-hidden">
           {/* Header */}
