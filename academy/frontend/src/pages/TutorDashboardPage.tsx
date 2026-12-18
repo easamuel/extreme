@@ -200,6 +200,7 @@ export const TutorDashboardPage: React.FC = () => {
   const [savingAsg, setSavingAsg] = useState(false);
   const [uploadingSlide, setUploadingSlide] = useState(false);
   const slideFileInputRef = useRef<HTMLInputElement | null>(null);
+  const quizExcelInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tutor Post-Class Quiz + Question form
   const [quizForm, setQuizForm] = useState({
@@ -464,7 +465,23 @@ export const TutorDashboardPage: React.FC = () => {
           }),
         }
       );
-      setBanner(`Post-class quiz "${res.assessment.title}" created! Add questions below.`);
+      let importedCount = 0;
+      if (stagedExcelQuestions.length > 0) {
+        const bulkRes = await apiRequest<{ importedCount: number }>(
+          `/tutor/assessments/${res.assessment.id}/questions/bulk`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ questions: stagedExcelQuestions }),
+          }
+        );
+        importedCount = bulkRes.importedCount;
+        setStagedExcelQuestions([]);
+      }
+      setBanner(
+        importedCount > 0
+          ? `Post-class quiz "${res.assessment.title}" created with ${importedCount} imported question(s)!`
+          : `Post-class quiz "${res.assessment.title}" created! Add questions below.`
+      );
       setQuizForm((prev) => ({ ...prev, title: '', description: '' }));
       await loadData();
       await loadTutorQuizQuestions(res.assessment.id);
@@ -1507,12 +1524,57 @@ export const TutorDashboardPage: React.FC = () => {
                       className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                     />
                   </div>
+                  <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#0a192f]">
+                        Upload Questions via Excel / CSV (Optional)
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={downloadQuizExcelTemplate}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-[#0a192f] cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" />
+                          Template (.xlsx)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => quizExcelInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#00994d] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                        >
+                          <Upload className="w-3 h-3" />
+                          Upload Excel / CSV
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      ref={quizExcelInputRef}
+                      type="file"
+                      accept=".xlsx,.xls,.csv"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const picked = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        if (picked) void handleTutorExcelFile(picked);
+                      }}
+                    />
+                    {stagedExcelQuestions.length > 0 && (
+                      <div className="rounded bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-[11px] font-bold text-emerald-900">
+                        {stagedExcelQuestions.length} question(s) attached — will publish with this quiz.
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="submit"
                     disabled={savingQuiz || data.cohorts.length === 0}
                     className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
                   >
-                    {savingQuiz ? 'Creating...' : 'Create & Publish Quiz'}
+                    {savingQuiz
+                      ? 'Creating...'
+                      : stagedExcelQuestions.length > 0
+                        ? `Create & Publish Quiz (${stagedExcelQuestions.length} Qs)`
+                        : 'Create & Publish Quiz'}
                   </button>
                 </form>
 

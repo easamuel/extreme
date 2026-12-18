@@ -839,13 +839,14 @@ export const AdminDashboardPage: React.FC = () => {
     e.preventDefault();
     setError('');
     setBanner('');
+    const targetCohortId = quizForm.cohortId || selectedCohortId;
     try {
       const res = await apiRequest<{ assessment: { id: string; title: string } }>(
         '/admin/assessments',
         {
           method: 'POST',
           body: JSON.stringify({
-            cohortId: quizForm.cohortId,
+            cohortId: targetCohortId,
             title: quizForm.title,
             description: quizForm.description,
             durationMinutes: Number(quizForm.durationMinutes || 15),
@@ -855,8 +856,26 @@ export const AdminDashboardPage: React.FC = () => {
           }),
         }
       );
-      setBanner(`Quiz "${res.assessment.title}" created! Now add questions below.`);
-      setQuizForm((f) => ({ ...f, title: '', description: '' }));
+
+      let importedCount = 0;
+      if (stagedExcelQuestions.length > 0) {
+        const bulkRes = await apiRequest<{ importedCount: number }>(
+          `/admin/assessments/${res.assessment.id}/questions/bulk`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ questions: stagedExcelQuestions }),
+          }
+        );
+        importedCount = bulkRes.importedCount;
+        setStagedExcelQuestions([]);
+      }
+
+      setBanner(
+        importedCount > 0
+          ? `Quiz "${res.assessment.title}" created with ${importedCount} imported question(s)!`
+          : `Quiz "${res.assessment.title}" created! Add questions below.`
+      );
+      setQuizForm((f) => ({ ...f, cohortId: targetCohortId, title: '', description: '' }));
       await loadCore();
       await loadQuizQuestions(res.assessment.id);
     } catch (err) {
@@ -2680,11 +2699,72 @@ export const AdminDashboardPage: React.FC = () => {
                           />
                         </div>
                       </div>
+                      {/* Always-Visible Excel / CSV Bulk Questions Upload directly on Create Quiz */}
+                      <div className="rounded-xl border border-slate-200 bg-[#f8fafc] p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-[#0a192f]">
+                              Upload Questions via Excel / CSV (Optional)
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Attach an Excel file now to publish quiz + all questions in one step.
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={downloadQuizExcelTemplate}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Excel Template (.xlsx)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => quizExcelInputRef.current?.click()}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#00994d] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              Upload Excel / CSV
+                            </button>
+                          </div>
+                        </div>
+
+                        <input
+                          ref={quizExcelInputRef}
+                          type="file"
+                          accept=".xlsx,.xls,.csv"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0] ?? null;
+                            e.target.value = '';
+                            if (picked) void handleExcelFileSelected(picked);
+                          }}
+                        />
+
+                        {stagedExcelQuestions.length > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">
+                            <span className="font-bold text-emerald-900">
+                              {stagedExcelQuestions.length} question(s) loaded from spreadsheet — will import automatically when you click Create &amp; Publish Quiz.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setStagedExcelQuestions([])}
+                              className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
                       <button
                         type="submit"
                         className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
                       >
-                        Create &amp; Publish Quiz
+                        {stagedExcelQuestions.length > 0
+                          ? `Create & Publish Quiz with ${stagedExcelQuestions.length} Questions`
+                          : 'Create & Publish Quiz'}
                       </button>
                     </form>
 
@@ -2752,17 +2832,6 @@ export const AdminDashboardPage: React.FC = () => {
                                   <Download className="w-3.5 h-3.5" />
                                   Excel Template (.xlsx)
                                 </button>
-                                <input
-                                  ref={quizExcelInputRef}
-                                  type="file"
-                                  accept=".xlsx,.xls,.csv"
-                                  className="sr-only"
-                                  onChange={(e) => {
-                                    const picked = e.target.files?.[0] ?? null;
-                                    e.target.value = '';
-                                    if (picked) void handleExcelFileSelected(picked);
-                                  }}
-                                />
                                 <button
                                   type="button"
                                   onClick={() => quizExcelInputRef.current?.click()}
