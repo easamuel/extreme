@@ -1,0 +1,1453 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Award,
+  BookOpen,
+  ClipboardCheck,
+  CreditCard,
+  ExternalLink,
+  Mail,
+  MessageSquare,
+  RotateCcw,
+  ShieldCheck,
+  Tag,
+  Users,
+} from 'lucide-react';
+import { ApiError, apiRequest, formatNgn } from '../lib/api';
+
+interface Metrics {
+  totalActiveStudents: number;
+  activeEnrolled: number;
+  graduatedStudents: number;
+  totalRevenueNgn: number;
+  pendingSignups: number;
+  assignmentReviewBacklog: number;
+  cohortPassRatePercent: number;
+}
+
+interface TransactionRow {
+  id: string;
+  paymentReference: string;
+  amountPaid: number;
+  paymentMethod: string | null;
+  status: 'INITIALIZED' | 'PAID' | 'FAILED';
+  adminAuditNote: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+  user: { id: string; fullName: string; email: string; enrollmentStatus: string };
+  cohort: { name: string; code: string; tuitionAmountNgn: number };
+}
+
+interface SubmissionRow {
+  id: string;
+  repoUrl: string | null;
+  liveUrl: string | null;
+  documentUrl: string | null;
+  studentNotes: string | null;
+  status: 'SUBMITTED' | 'REVISION_REQUIRED' | 'APPROVED';
+  score: number | null;
+  adminFeedback: string | null;
+  user: { id: string; fullName: string; email: string; track: string };
+  assignment: {
+    id: string;
+    title: string;
+    maxScore: number;
+    module: { weekNumber: number; title: string };
+  };
+}
+
+interface StudentRow {
+  id: string;
+  fullName: string;
+  email: string;
+  phoneNumber: string;
+  whatsappNumber: string;
+  track: string;
+  enrollmentStatus: string;
+  cohortId: string | null;
+  lastLoginAt: string | null;
+  cohort: { name: string; code: string } | null;
+  _count: { communicationsRecv: number };
+}
+
+interface CohortRow {
+  id: string;
+  name: string;
+  code: string;
+  track: string;
+  tuitionAmountNgn: number;
+  modules: Array<{
+    id: string;
+    weekNumber: number;
+    title: string;
+    zoomJoinUrl: string | null;
+    replayVideoUrl: string | null;
+    slideResourceUrl: string | null;
+    isPublished: boolean;
+  }>;
+}
+
+interface AssessmentRow {
+  id: string;
+  title: string;
+  durationMinutes: number;
+  passingScorePercent: number;
+  maxTabViolations: number;
+  cohort: { name: string; code: string };
+  _count: { questions: number; attempts: number };
+}
+
+interface AttemptAuditRow {
+  id: string;
+  status: string;
+  scorePercent: number | null;
+  passed: boolean;
+  tabViolationCount: number;
+  violationLogsJson: Array<{ violationNumber: number; type: string; timestamp: string }>;
+  user: { fullName: string; email: string };
+}
+
+interface CertRow {
+  id: string;
+  serialNumber: string;
+  capstoneTitle: string;
+  isRevoked: boolean;
+  issuedAt: string;
+  user: { fullName: string; email: string };
+  cohort: { code: string };
+}
+
+interface CommLogRow {
+  id: string;
+  channel: 'EMAIL' | 'WHATSAPP';
+  subject: string | null;
+  messageBody: string;
+  deliveryStatus: string;
+  sentAt: string;
+  admin: { fullName: string };
+}
+
+interface CouponRow {
+  id: string;
+  code: string;
+  description: string | null;
+  discountType: 'PERCENTAGE' | 'FIXED_NGN';
+  discountValue: number;
+  maxUses: number;
+  usedCount: number;
+  track: string | null;
+  expiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+type AdminTab = 'ledger' | 'coupons' | 'cohorts' | 'reviews' | 'exams' | 'followup';
+
+export const AdminDashboardPage: React.FC = () => {
+  const [tab, setTab] = useState<AdminTab>('ledger');
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [transactions, setTransactions] = useState<TransactionRow[]>([]);
+  const [cohorts, setCohorts] = useState<CohortRow[]>([]);
+  const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
+  const [assessments, setAssessments] = useState<AssessmentRow[]>([]);
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<string>('');
+  const [attempts, setAttempts] = useState<AttemptAuditRow[]>([]);
+  const [certificates, setCertificates] = useState<CertRow[]>([]);
+  const [coupons, setCoupons] = useState<CouponRow[]>([]);
+  const [students, setStudents] = useState<StudentRow[]>([]);
+  const [studentFilter, setStudentFilter] = useState<string>('ALL');
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [banner, setBanner] = useState('');
+  const [error, setError] = useState('');
+
+  // Manual bank-transfer override state
+  const [auditNotes, setAuditNotes] = useState<Record<string, string>>({});
+
+  // Review state
+  const [reviewDrafts, setReviewDrafts] = useState<
+    Record<string, { score: string; feedback: string }>
+  >({});
+
+  // New module form
+  const [modForm, setModForm] = useState({
+    cohortId: '',
+    weekNumber: '2',
+    title: '',
+    summary: '',
+    zoomJoinUrl: '',
+    replayVideoUrl: '',
+    slideResourceUrl: '',
+  });
+
+  // Follow-up drawer state
+  const [emailTemplate, setEmailTemplate] = useState<
+    'TUITION_REMINDER' | 'MISSING_ASSIGNMENT' | 'CAPSTONE_REVIEW' | 'CUSTOM'
+  >('TUITION_REMINDER');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailBody, setEmailBody] = useState('');
+  const [waMessage, setWaMessage] = useState(
+    'Hello {{name}}, checking in from ExtremeSolutions Academy regarding your cohort progress.'
+  );
+  const [waLinks, setWaLinks] = useState<
+    Array<{ fullName: string; deepLinkUrl: string; mode: string }>
+  >([]);
+  const [commHistoryStudent, setCommHistoryStudent] = useState<StudentRow | null>(null);
+  const [commLogs, setCommLogs] = useState<CommLogRow[]>([]);
+
+  // Certificate issue form
+  const [certForm, setCertForm] = useState({
+    userId: '',
+    cohortId: '',
+    capstoneTitle: '',
+    capstoneLiveUrl: '',
+  });
+
+  // Coupon creation form
+  const [couponForm, setCouponForm] = useState({
+    code: '',
+    description: '',
+    discountType: 'PERCENTAGE' as 'PERCENTAGE' | 'FIXED_NGN',
+    discountValue: '20',
+    maxUses: '50',
+    expiresAt: '',
+  });
+
+  const loadCore = useCallback(async () => {
+    setError('');
+    try {
+      const [mRes, txRes, cohRes, subRes, exRes, certRes, cpnRes] = await Promise.all([
+        apiRequest<{ metrics: Metrics }>('/admin/metrics'),
+        apiRequest<{ transactions: TransactionRow[] }>('/admin/transactions'),
+        apiRequest<{ cohorts: CohortRow[] }>('/admin/cohorts'),
+        apiRequest<{ submissions: SubmissionRow[] }>('/admin/submissions'),
+        apiRequest<{ assessments: AssessmentRow[] }>('/admin/assessments'),
+        apiRequest<{ certificates: CertRow[] }>('/admin/certificates'),
+        apiRequest<{ coupons: CouponRow[] }>('/admin/coupons'),
+      ]);
+      setMetrics(mRes.metrics);
+      setTransactions(txRes.transactions);
+      setCohorts(cohRes.cohorts);
+      setSubmissions(subRes.submissions);
+      setAssessments(exRes.assessments);
+      setCertificates(certRes.certificates);
+      setCoupons(cpnRes.coupons);
+      if (cohRes.cohorts[0] && !modForm.cohortId) {
+        setModForm((f) => ({ ...f, cohortId: cohRes.cohorts[0].id }));
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to load admin console.');
+    }
+  }, [modForm.cohortId]);
+
+  const loadStudents = useCallback(async (filter: string) => {
+    try {
+      const res = await apiRequest<{ students: StudentRow[] }>(
+        `/admin/students?filter=${encodeURIComponent(filter)}`
+      );
+      setStudents(res.students);
+    } catch {
+      // handled globally
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCore();
+  }, [loadCore]);
+
+  useEffect(() => {
+    void loadStudents(studentFilter);
+  }, [studentFilter, loadStudents]);
+
+  const handleCreateCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest('/admin/coupons', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: couponForm.code.trim().toUpperCase(),
+          description: couponForm.description,
+          discountType: couponForm.discountType,
+          discountValue: Number(couponForm.discountValue),
+          maxUses: Number(couponForm.maxUses),
+          ...(couponForm.expiresAt
+            ? { expiresAt: new Date(couponForm.expiresAt).toISOString() }
+            : {}),
+        }),
+      });
+      setBanner(`Coupon "${couponForm.code.trim().toUpperCase()}" created and activated.`);
+      setCouponForm({
+        code: '',
+        description: '',
+        discountType: 'PERCENTAGE',
+        discountValue: '20',
+        maxUses: '50',
+        expiresAt: '',
+      });
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to create coupon.');
+    }
+  };
+
+  const handleToggleCoupon = async (couponId: string) => {
+    try {
+      await apiRequest(`/admin/coupons/${couponId}/toggle`, { method: 'PATCH' });
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to toggle coupon.');
+    }
+  };
+
+  const handleManualApprove = async (txId: string) => {
+    const note = auditNotes[txId] || '';
+    if (note.trim().length < 5) {
+      setError('Enter an admin audit note (minimum 5 characters) before approving.');
+      return;
+    }
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest(`/admin/transactions/${txId}/manual-approve`, {
+        method: 'POST',
+        body: JSON.stringify({ adminAuditNote: note }),
+      });
+      setBanner('Manual bank-transfer verified. Student account activated.');
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to approve transaction.');
+    }
+  };
+
+  const handleCreateModule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest('/admin/modules', {
+        method: 'POST',
+        body: JSON.stringify({
+          cohortId: modForm.cohortId,
+          weekNumber: Number(modForm.weekNumber),
+          title: modForm.title,
+          summary: modForm.summary,
+          zoomJoinUrl: modForm.zoomJoinUrl,
+          replayVideoUrl: modForm.replayVideoUrl,
+          slideResourceUrl: modForm.slideResourceUrl,
+          isPublished: true,
+        }),
+      });
+      setBanner('Module published to student dashboards.');
+      setModForm((f) => ({
+        ...f,
+        title: '',
+        summary: '',
+        zoomJoinUrl: '',
+        replayVideoUrl: '',
+        slideResourceUrl: '',
+      }));
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to create module.');
+    }
+  };
+
+  const handleReviewSubmission = async (
+    subId: string,
+    status: 'APPROVED' | 'REVISION_REQUIRED'
+  ) => {
+    const draft = reviewDrafts[subId] || { score: '85', feedback: '' };
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest(`/admin/submissions/${subId}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status,
+          score: Number(draft.score || 0),
+          adminFeedback: draft.feedback,
+        }),
+      });
+      setBanner(`Submission marked ${status.replace('_', ' ')}.`);
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to save review.');
+    }
+  };
+
+  const loadAttempts = async (assessmentId: string) => {
+    setSelectedAssessmentId(assessmentId);
+    try {
+      const res = await apiRequest<{ attempts: AttemptAuditRow[] }>(
+        `/admin/assessments/${assessmentId}/attempts`
+      );
+      setAttempts(res.attempts);
+    } catch {
+      setAttempts([]);
+    }
+  };
+
+  const handleResetAttempt = async (attemptId: string) => {
+    try {
+      await apiRequest(`/admin/attempts/${attemptId}/reset`, { method: 'POST' });
+      setBanner('Exam attempt reset. Student may re-enter the proctored session.');
+      if (selectedAssessmentId) await loadAttempts(selectedAssessmentId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to reset attempt.');
+    }
+  };
+
+  const handleIssueCertificate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest('/admin/certificates/issue', {
+        method: 'POST',
+        body: JSON.stringify(certForm),
+      });
+      setBanner('Certificate issued and student marked GRADUATED.');
+      setCertForm({ userId: '', cohortId: '', capstoneTitle: '', capstoneLiveUrl: '' });
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to issue certificate.');
+    }
+  };
+
+  const handleRevokeCertificate = async (certId: string) => {
+    try {
+      await apiRequest(`/admin/certificates/${certId}/revoke`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Revoked by Academy Administration' }),
+      });
+      setBanner('Certificate revoked.');
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to revoke certificate.');
+    }
+  };
+
+  const handleDispatchEmail = async () => {
+    if (selectedStudentIds.length === 0) {
+      setError('Select at least one student to send an email.');
+      return;
+    }
+    setError('');
+    setBanner('');
+    try {
+      const res = await apiRequest<{ dispatchedCount: number }>('/admin/followup/email', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentIds: selectedStudentIds,
+          templateId: emailTemplate,
+          ...(emailTemplate === 'CUSTOM'
+            ? { subject: emailSubject, messageBody: emailBody }
+            : {}),
+        }),
+      });
+      setBanner(`Dispatched ${res.dispatchedCount} official academy email(s) and logged outreach.`);
+      await loadStudents(studentFilter);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Email dispatch failed.');
+    }
+  };
+
+  const handleDispatchWhatsApp = async () => {
+    if (selectedStudentIds.length === 0) {
+      setError('Select at least one student for WhatsApp follow-up.');
+      return;
+    }
+    setError('');
+    setBanner('');
+    try {
+      const res = await apiRequest<{
+        dispatchedCount: number;
+        results: Array<{ fullName: string; deepLinkUrl: string; mode: string }>;
+      }>('/admin/followup/whatsapp', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentIds: selectedStudentIds,
+          messageBody: waMessage,
+        }),
+      });
+      setWaLinks(res.results);
+      setBanner(`Logged ${res.dispatchedCount} WhatsApp outreach record(s).`);
+      await loadStudents(studentFilter);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'WhatsApp dispatch failed.');
+    }
+  };
+
+  const openCommHistory = async (student: StudentRow) => {
+    setCommHistoryStudent(student);
+    try {
+      const res = await apiRequest<{ logs: CommLogRow[] }>(
+        `/admin/students/${student.id}/communications`
+      );
+      setCommLogs(res.logs);
+    } catch {
+      setCommLogs([]);
+    }
+  };
+
+  const toggleStudentSelection = (id: string) => {
+    setSelectedStudentIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  return (
+    <div className="min-h-[85vh] bg-[#f8fafc] pb-16">
+      {/* Executive Header */}
+      <div className="bg-[#0a192f] text-white border-b border-white/10">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#00ff88]">
+            Executive Control Center · ADMIN
+          </div>
+          <h1 className="mt-1 text-xl sm:text-2xl font-bold">
+            ExtremeSolutions Academy Operations Console
+          </h1>
+
+          {/* KPI Strip */}
+          {metrics && (
+            <div className="mt-6 grid grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="rounded-lg border border-white/10 bg-white/5 p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-white/60">
+                  Active Students
+                </div>
+                <div className="mt-1 text-xl font-bold">{metrics.totalActiveStudents}</div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-white/5 p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-white/60">
+                  Revenue Collected
+                </div>
+                <div className="mt-1 text-xl font-bold text-[#00ff88]">
+                  {formatNgn(metrics.totalRevenueNgn)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-white/5 p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-white/60">
+                  Unpaid Signups
+                </div>
+                <div className="mt-1 text-xl font-bold">{metrics.pendingSignups}</div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-white/5 p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-white/60">
+                  Review Backlog
+                </div>
+                <div className="mt-1 text-xl font-bold">{metrics.assignmentReviewBacklog}</div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-white/5 p-3.5 col-span-2 lg:col-span-1">
+                <div className="text-[10px] uppercase tracking-wider text-white/60">
+                  Cohort Pass Rate
+                </div>
+                <div className="mt-1 text-xl font-bold">{metrics.cohortPassRatePercent}%</div>
+              </div>
+            </div>
+          )}
+
+          {/* Admin Navigation Tabs */}
+          <div className="mt-6 flex items-center gap-2 overflow-x-auto pb-1">
+            {(
+              [
+                { key: 'ledger', label: 'Financial Ledger', icon: CreditCard },
+                { key: 'coupons', label: 'Coupons & Scholarships', icon: Tag },
+                { key: 'cohorts', label: 'Cohorts & Zoom Replays', icon: BookOpen },
+                { key: 'reviews', label: 'Assignment Queue', icon: ClipboardCheck },
+                { key: 'exams', label: 'Exams & Certificates', icon: ShieldCheck },
+                { key: 'followup', label: 'Student Follow-Up', icon: Users },
+              ] as const
+            ).map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setTab(t.key)}
+                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    tab === t.key
+                      ? 'bg-[#00ff88] text-[#0a192f]'
+                      : 'bg-white/5 text-white/80 hover:bg-white/10'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-8 space-y-6">
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
+        {banner && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+            {banner}
+          </div>
+        )}
+
+        {/* TAB 1: FINANCIAL LEDGER */}
+        {tab === 'ledger' && (
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200">
+              <h2 className="text-sm font-bold text-[#0a192f] uppercase tracking-wider">
+                Monnify Transaction Ledger &amp; Manual Override
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase">
+                  <tr>
+                    <th className="py-3 px-4">Student</th>
+                    <th className="py-3 px-4">Reference</th>
+                    <th className="py-3 px-4">Amount</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Manual Bank-Transfer Approval</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {transactions.map((tx) => (
+                    <tr key={tx.id}>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-[#0a192f]">{tx.user.fullName}</div>
+                        <div className="text-slate-500">{tx.user.email}</div>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px]">{tx.paymentReference}</td>
+                      <td className="py-3 px-4 font-semibold">
+                        {formatNgn(tx.amountPaid || tx.cohort.tuitionAmountNgn)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            tx.status === 'PAID'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {tx.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        {tx.status !== 'PAID' ? (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={auditNotes[tx.id] || ''}
+                              onChange={(e) =>
+                                setAuditNotes((prev) => ({ ...prev, [tx.id]: e.target.value }))
+                              }
+                              placeholder="Bank teller / transfer audit note..."
+                              className="rounded border border-slate-300 px-2.5 py-1.5 text-xs w-52"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleManualApprove(tx.id)}
+                              className="rounded bg-[#0c1f3a] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1e3a5f] cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">
+                            {tx.adminAuditNote || tx.paymentMethod || 'Verified via Monnify'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: COUPONS & SCHOLARSHIPS */}
+        {tab === 'coupons' && (
+          <div className="grid lg:grid-cols-[1fr_1.4fr] gap-6">
+            <form
+              onSubmit={handleCreateCoupon}
+              className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"
+            >
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#0a192f]">
+                Issue New Coupon or Scholarship Code
+              </h2>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Coupon Code
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={couponForm.code}
+                  onChange={(e) => setCouponForm((f) => ({ ...f, code: e.target.value }))}
+                  placeholder="e.g. ES-SCHOLAR-100 or ES-EARLY-25"
+                  className="w-full font-mono uppercase rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Discount Type
+                  </label>
+                  <select
+                    value={couponForm.discountType}
+                    onChange={(e) =>
+                      setCouponForm((f) => ({
+                        ...f,
+                        discountType: e.target.value as 'PERCENTAGE' | 'FIXED_NGN',
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    <option value="PERCENTAGE">Percentage (%)</option>
+                    <option value="FIXED_NGN">Fixed Amount (NGN)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {couponForm.discountType === 'PERCENTAGE' ? 'Percent (1–100)' : 'Amount (NGN)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={couponForm.discountType === 'PERCENTAGE' ? 100 : 150000}
+                    required
+                    value={couponForm.discountValue}
+                    onChange={(e) => setCouponForm((f) => ({ ...f, discountValue: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Max Redemptions
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={couponForm.maxUses}
+                    onChange={(e) => setCouponForm((f) => ({ ...f, maxUses: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Expiry Date (Optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={couponForm.expiresAt}
+                    onChange={(e) => setCouponForm((f) => ({ ...f, expiresAt: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Internal Description
+                </label>
+                <input
+                  type="text"
+                  value={couponForm.description}
+                  onChange={(e) => setCouponForm((f) => ({ ...f, description: e.target.value }))}
+                  placeholder="e.g. Cohort 01 Founder Scholarship"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#0c1f3a] py-2.5 text-xs font-bold text-white hover:bg-[#1e3a5f] cursor-pointer"
+              >
+                Create Coupon Code
+              </button>
+            </form>
+
+            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200">
+                <h2 className="text-sm font-bold text-[#0a192f] uppercase tracking-wider">
+                  Issued Coupons &amp; Redemptions
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase">
+                    <tr>
+                      <th className="py-3 px-4">Code</th>
+                      <th className="py-3 px-4">Discount</th>
+                      <th className="py-3 px-4">Usage</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {coupons.map((cpn) => (
+                      <tr key={cpn.id}>
+                        <td className="py-3 px-4">
+                          <div className="font-mono font-bold text-[#0a192f]">{cpn.code}</div>
+                          {cpn.description && (
+                            <div className="text-[11px] text-slate-500">{cpn.description}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-semibold">
+                          {cpn.discountType === 'PERCENTAGE'
+                            ? `${cpn.discountValue}% OFF`
+                            : `${formatNgn(cpn.discountValue)} OFF`}
+                        </td>
+                        <td className="py-3 px-4 font-mono">
+                          {cpn.usedCount} / {cpn.maxUses}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              cpn.isActive
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {cpn.isActive ? 'ACTIVE' : 'DISABLED'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCoupon(cpn.id)}
+                            className="rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            {cpn.isActive ? 'Disable' : 'Activate'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {coupons.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-slate-500">
+                          No coupons issued yet. Create your first discount or 100% scholarship code on the left.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: COHORTS & ZOOM REPLAY MANAGER */}
+        {tab === 'cohorts' && (
+          <div className="grid lg:grid-cols-[1fr_1.4fr] gap-6">
+            <form
+              onSubmit={handleCreateModule}
+              className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"
+            >
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#0a192f]">
+                Publish Weekly Module &amp; Zoom Replay
+              </h2>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Cohort</label>
+                <select
+                  value={modForm.cohortId}
+                  onChange={(e) => setModForm((f) => ({ ...f, cohortId: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                >
+                  {cohorts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code} — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Week #</label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={modForm.weekNumber}
+                    onChange={(e) => setModForm((f) => ({ ...f, weekNumber: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Module Title
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={modForm.title}
+                    onChange={(e) => setModForm((f) => ({ ...f, title: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Summary</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={modForm.summary}
+                  onChange={(e) => setModForm((f) => ({ ...f, summary: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Live Zoom Join URL
+                </label>
+                <input
+                  type="url"
+                  value={modForm.zoomJoinUrl}
+                  onChange={(e) => setModForm((f) => ({ ...f, zoomJoinUrl: e.target.value }))}
+                  placeholder="https://zoom.us/j/..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Replay Video Embed URL (YouTube / Bunny / Cloudflare)
+                </label>
+                <input
+                  type="url"
+                  value={modForm.replayVideoUrl}
+                  onChange={(e) => setModForm((f) => ({ ...f, replayVideoUrl: e.target.value }))}
+                  placeholder="https://www.youtube.com/embed/..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Slide / Resource PDF URL
+                </label>
+                <input
+                  type="url"
+                  value={modForm.slideResourceUrl}
+                  onChange={(e) => setModForm((f) => ({ ...f, slideResourceUrl: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#0c1f3a] py-2.5 text-xs font-bold text-white hover:bg-[#1e3a5f] cursor-pointer"
+              >
+                Publish Module to Cohort
+              </button>
+            </form>
+
+            <div className="space-y-4">
+              {cohorts.map((c) => (
+                <div key={c.id} className="rounded-xl border border-slate-200 bg-white p-5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-[#00994d]">
+                        {c.code} · {c.track.replace('_', ' ')}
+                      </span>
+                      <h3 className="text-sm font-bold text-[#0a192f]">{c.name}</h3>
+                    </div>
+                    <span className="text-xs font-semibold text-slate-600">
+                      {c.modules.length} Module(s)
+                    </span>
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    {c.modules.map((m) => (
+                      <div
+                        key={m.id}
+                        className="rounded-lg border border-slate-100 bg-[#f8fafc] px-3.5 py-2.5 flex items-center justify-between text-xs"
+                      >
+                        <span>
+                          <strong>Week {m.weekNumber}:</strong> {m.title}
+                        </span>
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          {m.replayVideoUrl ? 'Replay Attached' : 'Live Only'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: ASSIGNMENT REVIEW QUEUE */}
+        {tab === 'reviews' && (
+          <div className="space-y-4">
+            {submissions.map((sub) => {
+              const draft = reviewDrafts[sub.id] || {
+                score: String(sub.score ?? sub.assignment.maxScore),
+                feedback: sub.adminFeedback || '',
+              };
+              return (
+                <div key={sub.id} className="rounded-xl border border-slate-200 bg-white p-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div>
+                      <div className="text-xs font-bold text-[#0a192f]">
+                        {sub.user.fullName} ({sub.user.email})
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        Week {sub.assignment.module.weekNumber}: {sub.assignment.title}
+                      </div>
+                    </div>
+                    <span className="rounded px-2.5 py-1 text-[10px] font-bold uppercase bg-slate-100 text-slate-800">
+                      {sub.status.replace('_', ' ')}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-3 text-xs">
+                    {sub.repoUrl && (
+                      <a
+                        href={sub.repoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#1e3a5f] hover:underline"
+                      >
+                        GitHub Repo <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {sub.liveUrl && (
+                      <a
+                        href={sub.liveUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#00994d] hover:underline"
+                      >
+                        Live URL <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {sub.documentUrl && (
+                      <a
+                        href={sub.documentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:underline"
+                      >
+                        Document / PRD <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  {sub.studentNotes && (
+                    <p className="mt-2 text-xs text-slate-600 bg-[#f8fafc] rounded p-3">
+                      {sub.studentNotes}
+                    </p>
+                  )}
+
+                  <div className="mt-4 grid sm:grid-cols-[120px_1fr_auto] gap-3 items-center">
+                    <input
+                      type="number"
+                      min={0}
+                      max={sub.assignment.maxScore}
+                      value={draft.score}
+                      onChange={(e) =>
+                        setReviewDrafts((prev) => ({
+                          ...prev,
+                          [sub.id]: { ...draft, score: e.target.value },
+                        }))
+                      }
+                      placeholder="Score"
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={draft.feedback}
+                      onChange={(e) =>
+                        setReviewDrafts((prev) => ({
+                          ...prev,
+                          [sub.id]: { ...draft, feedback: e.target.value },
+                        }))
+                      }
+                      placeholder="Mentor review feedback..."
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleReviewSubmission(sub.id, 'APPROVED')}
+                        className="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReviewSubmission(sub.id, 'REVISION_REQUIRED')}
+                        className="rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-700 cursor-pointer"
+                      >
+                        Request Revision
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {submissions.length === 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+                No assignment submissions in the review queue.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: PROCTORING AUDIT & CERTIFICATES */}
+        {tab === 'exams' && (
+          <div className="grid lg:grid-cols-2 gap-6">
+            <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#0a192f]">
+                Proctored Assessments &amp; Violation Audit
+              </h2>
+              <div className="space-y-2">
+                {assessments.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => loadAttempts(a.id)}
+                    className={`w-full text-left rounded-lg border p-3.5 text-xs cursor-pointer ${
+                      selectedAssessmentId === a.id
+                        ? 'border-[#0c1f3a] bg-[#0c1f3a]/5'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="font-bold text-[#0a192f]">{a.title}</div>
+                    <div className="text-slate-500 mt-0.5">
+                      {a.cohort.code} · {a.durationMinutes} min · {a._count.attempts} attempt(s)
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {attempts.length > 0 && (
+                <div className="pt-4 border-t border-slate-200 space-y-3">
+                  <div className="text-xs font-bold uppercase text-slate-500">Student Attempts</div>
+                  {attempts.map((att) => (
+                    <div
+                      key={att.id}
+                      className="rounded-lg border border-slate-200 bg-[#f8fafc] p-3.5 text-xs space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-[#0a192f]">{att.user.fullName}</div>
+                          <div className="text-slate-500">
+                            {att.status} · Score: {att.scorePercent ?? 'In Progress'}% · Violations:{' '}
+                            {att.tabViolationCount}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleResetAttempt(att.id)}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Reset
+                        </button>
+                      </div>
+                      {Array.isArray(att.violationLogsJson) && att.violationLogsJson.length > 0 && (
+                        <div className="text-[11px] text-red-700 font-mono">
+                          {att.violationLogsJson.map((v) => (
+                            <div key={v.violationNumber}>
+                              #{v.violationNumber} {v.type} @ {new Date(v.timestamp).toLocaleTimeString()}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#0a192f] flex items-center gap-2">
+                <Award className="w-4 h-4 text-[#00994d]" />
+                Certificate Issuance &amp; Revocation
+              </h2>
+
+              <form onSubmit={handleIssueCertificate} className="space-y-3">
+                <select
+                  required
+                  value={certForm.userId}
+                  onChange={(e) => {
+                    const st = students.find((s) => s.id === e.target.value);
+                    setCertForm((f) => ({
+                      ...f,
+                      userId: e.target.value,
+                      cohortId: st?.cohortId || f.cohortId,
+                    }));
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="">Select Graduate Student...</option>
+                  {students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.fullName} ({s.email})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  required
+                  value={certForm.capstoneTitle}
+                  onChange={(e) => setCertForm((f) => ({ ...f, capstoneTitle: e.target.value }))}
+                  placeholder="Verified Capstone Project Title"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+                <input
+                  type="url"
+                  value={certForm.capstoneLiveUrl}
+                  onChange={(e) => setCertForm((f) => ({ ...f, capstoneLiveUrl: e.target.value }))}
+                  placeholder="Capstone Live URL (optional)"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="w-full rounded-lg bg-[#0c1f3a] py-2.5 text-xs font-bold text-white hover:bg-[#1e3a5f] cursor-pointer"
+                >
+                  Issue Official Serial Certificate
+                </button>
+              </form>
+
+              <div className="pt-4 border-t border-slate-200 space-y-2">
+                {certificates.map((c) => (
+                  <div
+                    key={c.id}
+                    className="rounded-lg border border-slate-200 p-3 flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <div className="font-mono font-bold text-[#0a192f]">{c.serialNumber}</div>
+                      <div className="text-slate-600">
+                        {c.user.fullName} · {c.capstoneTitle}
+                      </div>
+                    </div>
+                    {!c.isRevoked ? (
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeCertificate(c.id)}
+                        className="rounded border border-red-200 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                      >
+                        Revoke
+                      </button>
+                    ) : (
+                      <span className="text-[10px] font-bold uppercase text-red-700">Revoked</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: STUDENT FOLLOW-UP ENGINE (EMAIL & WHATSAPP) */}
+        {tab === 'followup' && (
+          <div className="grid lg:grid-cols-[1.4fr_1fr] gap-6">
+            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { key: 'ALL', label: 'All Students' },
+                      { key: 'UNPAID', label: 'Unpaid Signups' },
+                      { key: 'INACTIVE_5D', label: 'Inactive (5+ Days)' },
+                      { key: 'OVERDUE_ASSIGNMENTS', label: 'Overdue Assignments' },
+                      { key: 'ALL_ACTIVE', label: 'All Active' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => {
+                        setStudentFilter(f.key);
+                        setSelectedStudentIds([]);
+                      }}
+                      className={`rounded-md px-3 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                        studentFilter === f.key
+                          ? 'bg-[#0c1f3a] text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs font-semibold text-slate-500">
+                  {selectedStudentIds.length} selected
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase">
+                    <tr>
+                      <th className="py-2.5 px-3">Sel</th>
+                      <th className="py-2.5 px-3">Student</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3">WhatsApp</th>
+                      <th className="py-2.5 px-3 text-right">History</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {students.map((st) => (
+                      <tr key={st.id}>
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedStudentIds.includes(st.id)}
+                            onChange={() => toggleStudentSelection(st.id)}
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-bold text-[#0a192f]">{st.fullName}</div>
+                          <div className="text-slate-500">{st.email}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase">
+                            {st.enrollmentStatus}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[11px]">{st.whatsappNumber}</td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openCommHistory(st)}
+                            className="text-[#1e3a5f] font-semibold hover:underline cursor-pointer"
+                          >
+                            Logs ({st._count.communicationsRecv})
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Direct Follow-Up Drawer */}
+            <div className="space-y-5">
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0a192f] flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-[#00994d]" />
+                  Direct Email Dispatch (academy@extremesolutions.com.ng)
+                </h3>
+                <select
+                  value={emailTemplate}
+                  onChange={(e) =>
+                    setEmailTemplate(
+                      e.target.value as
+                        | 'TUITION_REMINDER'
+                        | 'MISSING_ASSIGNMENT'
+                        | 'CAPSTONE_REVIEW'
+                        | 'CUSTOM'
+                    )
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="TUITION_REMINDER">Template: Tuition Completion Reminder</option>
+                  <option value="MISSING_ASSIGNMENT">Template: Missing Assignment Check-In</option>
+                  <option value="CAPSTONE_REVIEW">Template: Capstone Review Notice</option>
+                  <option value="CUSTOM">Custom Email Copy</option>
+                </select>
+
+                {emailTemplate === 'CUSTOM' && (
+                  <>
+                    <input
+                      type="text"
+                      value={emailSubject}
+                      onChange={(e) => setEmailSubject(e.target.value)}
+                      placeholder="Email Subject"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <textarea
+                      rows={3}
+                      value={emailBody}
+                      onChange={(e) => setEmailBody(e.target.value)}
+                      placeholder="Write official email message..."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleDispatchEmail}
+                  className="w-full rounded-lg bg-[#0c1f3a] py-2.5 text-xs font-bold text-white hover:bg-[#1e3a5f] cursor-pointer"
+                >
+                  Send Email to Selected ({selectedStudentIds.length})
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0a192f] flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-[#00994d]" />
+                  Direct WhatsApp Outreach (Cloud API + wa.me Fallback)
+                </h3>
+                <textarea
+                  rows={3}
+                  value={waMessage}
+                  onChange={(e) => setWaMessage(e.target.value)}
+                  placeholder="Use {{name}} to personalize per student..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleDispatchWhatsApp}
+                  className="w-full rounded-lg bg-[#00994d] py-2.5 text-xs font-bold text-white hover:bg-[#007a3d] cursor-pointer"
+                >
+                  Dispatch &amp; Log WhatsApp Outreach ({selectedStudentIds.length})
+                </button>
+
+                {waLinks.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                    <div className="text-[11px] font-bold text-slate-600">
+                      Direct WhatsApp Launch Links:
+                    </div>
+                    {waLinks.map((item, idx) => (
+                      <a
+                        key={idx}
+                        href={item.deepLinkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                      >
+                        <span>
+                          {item.fullName} ({item.mode})
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {commHistoryStudent && (
+                <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+                  <div className="text-xs font-bold text-[#0a192f]">
+                    Outreach History: {commHistoryStudent.fullName}
+                  </div>
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {commLogs.map((log) => (
+                      <div key={log.id} className="rounded border border-slate-100 bg-[#f8fafc] p-2.5 text-[11px]">
+                        <div className="flex justify-between font-bold text-[#0a192f]">
+                          <span>{log.channel}</span>
+                          <span className="text-slate-500">
+                            {new Date(log.sentAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-slate-600 line-clamp-3">{log.messageBody}</p>
+                      </div>
+                    ))}
+                    {commLogs.length === 0 && (
+                      <p className="text-xs text-slate-500">No outreach logged yet.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

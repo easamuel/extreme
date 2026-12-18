@@ -1,0 +1,394 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import { EnrollmentStatus, Track, UserRole } from '@prisma/client';
+import { prisma } from '../config/prisma';
+import { env } from '../config/env';
+import {
+  generateSecureToken,
+  hashPassword,
+  sha256Hex,
+  verifyPassword,
+} from '../utils/crypto';
+import { formatNigerianWhatsAppNumber, sanitizePlainText } from '../utils/sanitize';
+import {
+  clearAuthCookies,
+  REFRESH_COOKIE_NAME,
+  requireAuth,
+  setAuthCookies,
+  signAccessToken,
+} from '../middleware/auth';
+import { authRateLimiter, CSRF_COOKIE_NAME } from '../middleware/security';
+import { sendRegistrationWelcomeEmail } from '../services/email.service';
+
+const router = Router();
+
+const registerSchema = z.object({
+  fullName: z.string().min(3).max(160),
+  email: z.string().email().max(255),
+  phoneNumber: z.string().min(10).max(25),
+  whatsappNumber: z.string().min(10).max(25).optional(),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(128)
+    .regex(/[A-Z]/, 'Password must include an uppercase letter')
+    .regex(/[a-z]/, 'Password must include a lowercase letter')
+    .regex(/[0-9]/, 'Password must include a number'),
+  track: z.nativeEnum(Track),
+});
+
+const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1).max(128),
+});
+
+async function issueSession(
+  res: Response,
+  req: Request,
+  user: { id: string; role: UserRole }
+): Promise<void> {
+  const accessToken = signAccessToken(user.id, user.role);
+  const rawRefreshToken = generateSecureToken(48);
+  const tokenHash = sha256Hex(rawRefreshToken);
+  const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+  await prisma.refreshToken.create({
+    data: {
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+      userAgent: req.header('user-agent')?.slice(0, 500) ?? null,
+      ipAddress: req.ip?.slice(0, 64) ?? null,
+    },
+  });
+
+  setAuthCookies(res, accessToken, rawRefreshToken);
+}
+
+router.get('/csrf', (req: Request, res: Response) => {
+  res.json({ csrfToken: req.cookies?.[CSRF_COOKIE_NAME] || '' });
+});
+
+router.post('/register', authRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Validation failed.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const email = parsed.data.email.trim().toLowerCase();
+    const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (existing) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+
+    const activeCohort = await prisma.cohort.findFirst({
+      where: { track: parsed.data.track, isActive: true },
+      orderBy: { startDate: 'desc' },
+    });
+
+    const passwordHash = await hashPassword(parsed.data.password);
+    const cleanName = sanitizePlainText(parsed.data.fullName);
+    const cleanPhone = parsed.data.phoneNumber.trim();
+    const cleanWhatsApp = formatNigerianWhatsAppNumber(
+      parsed.data.whatsappNumber || parsed.data.phoneNumber
+    );
+
+    const user = await prisma.user.create({
+      data: {
+        fullName: cleanName,
+        email,
+        phoneNumber: cleanPhone,
+        whatsappNumber: `+${cleanWhatsApp}`,
+        passwordHash,
+        role: UserRole.STUDENT,
+        track: parsed.data.track,
+        enrollmentStatus: EnrollmentStatus.PENDING_PAYMENT,
+        cohortId: activeCohort?.id ?? null,
+        lastLoginAt: new Date(),
+      },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phoneNumber: true,
+        whatsappNumber: true,
+        role: true,
+        track: true,
+        enrollmentStatus: true,
+        cohortId: true,
+        createdAt: true,
+      },
+    });
+
+    await issueSession(res, req, user);
+
+    // Dispatch world-class enrollment welcome email immediately on registration
+    const trackLabels: Record<Track, string> = {
+      AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+      PRODUCT_MANAGEMENT: 'Product Management',
+      NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
+      FRONTEND_WEB_DEVELOPMENT: 'Frontend Web Development',
+      BACKEND_WEB_DEVELOPMENT: 'Backend Web Development',
+    };
+    const trackLabel = trackLabels[parsed.data.track];
+
+    sendRegistrationWelcomeEmail({
+      to: user.email,
+      fullName: user.fullName,
+      trackLabel,
+      cohortName: activeCohort?.name || `${trackLabel} Cohort`,
+      cohortCode: activeCohort?.code || 'ES-2026',
+      tuitionAmountNgn: activeCohort?.tuitionAmountNgn || env.TUITION_AMOUNT_NGN,
+    }).catch((err) => console.error('[Registration Welcome Email Error]', err));
+
+    res.status(201).json({
+      user,
+      cohort: activeCohort
+        ? {
+            id: activeCohort.id,
+            name: activeCohort.name,
+            code: activeCohort.code,
+            tuitionAmountNgn: activeCohort.tuitionAmountNgn,
+          }
+        : null,
+    });
+  } catch (err) {
+    console.error('[Register Error]', err);
+    res.status(500).json({ error: 'Unable to complete registration.' });
+  }
+});
+
+router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid email or password format.' });
+      return;
+    }
+
+    const email = parsed.data.email.trim().toLowerCase();
+    const user = await prisma.user.findUnique({
+      where: { email },
+      include: {
+        cohort: {
+          select: { id: true, name: true, code: true, tuitionAmountNgn: true, track: true },
+        },
+      },
+    });
+
+    if (!user) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
+    const valid = await verifyPassword(user.passwordHash, parsed.data.password);
+    if (!valid) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
+    if (user.enrollmentStatus === EnrollmentStatus.SUSPENDED) {
+      res.status(403).json({ error: 'Your account has been suspended. Contact administration.' });
+      return;
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+
+    await issueSession(res, req, user);
+
+    res.json({
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        phoneNumber: user.phoneNumber,
+        whatsappNumber: user.whatsappNumber,
+        role: user.role,
+        track: user.track,
+        enrollmentStatus: user.enrollmentStatus,
+        cohortId: user.cohortId,
+        cohort: user.cohort,
+      },
+    });
+  } catch (err) {
+    console.error('[Login Error]', err);
+    res.status(500).json({ error: 'Authentication failed.' });
+  }
+});
+
+/**
+ * Refresh token rotation with reuse detection.
+ */
+router.post('/refresh', authRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
+    if (!rawRefreshToken) {
+      res.status(401).json({ error: 'Missing refresh token.' });
+      return;
+    }
+
+    const tokenHash = sha256Hex(rawRefreshToken);
+    const stored = await prisma.refreshToken.findUnique({
+      where: { tokenHash },
+      include: { user: { select: { id: true, role: true, enrollmentStatus: true } } },
+    });
+
+    if (!stored) {
+      clearAuthCookies(res);
+      res.status(401).json({ error: 'Invalid refresh token.' });
+      return;
+    }
+
+    // Reuse detection: if an already-revoked refresh token is presented, revoke all sessions for that user
+    if (stored.revokedAt) {
+      await prisma.refreshToken.updateMany({
+        where: { userId: stored.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      clearAuthCookies(res);
+      res.status(401).json({ error: 'Session invalidated due to token reuse detection.' });
+      return;
+    }
+
+    if (stored.expiresAt < new Date()) {
+      clearAuthCookies(res);
+      res.status(401).json({ error: 'Refresh token expired.' });
+      return;
+    }
+
+    if (stored.user.enrollmentStatus === EnrollmentStatus.SUSPENDED) {
+      clearAuthCookies(res);
+      res.status(403).json({ error: 'Account suspended.' });
+      return;
+    }
+
+    const newRawRefresh = generateSecureToken(48);
+    const newHash = sha256Hex(newRawRefresh);
+    const newExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+    const replacement = await prisma.refreshToken.create({
+      data: {
+        userId: stored.userId,
+        tokenHash: newHash,
+        expiresAt: newExpiresAt,
+        userAgent: req.header('user-agent')?.slice(0, 500) ?? null,
+        ipAddress: req.ip?.slice(0, 64) ?? null,
+      },
+    });
+
+    await prisma.refreshToken.update({
+      where: { id: stored.id },
+      data: { revokedAt: new Date(), replacedByTokenId: replacement.id },
+    });
+
+    const newAccessToken = signAccessToken(stored.user.id, stored.user.role);
+    setAuthCookies(res, newAccessToken, newRawRefresh);
+
+    res.json({ refreshed: true });
+  } catch (err) {
+    console.error('[Refresh Error]', err);
+    res.status(500).json({ error: 'Unable to refresh session.' });
+  }
+});
+
+router.post('/logout', async (req: Request, res: Response) => {
+  try {
+    const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
+    if (rawRefreshToken) {
+      const tokenHash = sha256Hex(rawRefreshToken);
+      await prisma.refreshToken.updateMany({
+        where: { tokenHash, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    clearAuthCookies(res);
+    res.json({ loggedOut: true });
+  } catch {
+    clearAuthCookies(res);
+    res.json({ loggedOut: true });
+  }
+});
+
+router.get('/me', requireAuth, async (req: Request, res: Response) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.user!.id },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      phoneNumber: true,
+      whatsappNumber: true,
+      role: true,
+      track: true,
+      enrollmentStatus: true,
+      cohortId: true,
+      lastLoginAt: true,
+      createdAt: true,
+      cohort: {
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          track: true,
+          tuitionAmountNgn: true,
+          startDate: true,
+          endDate: true,
+          slackOrDiscordUrl: true,
+        },
+      },
+    },
+  });
+
+  if (!user) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+
+  res.json({ user });
+});
+
+/**
+ * IDOR-protected user lookup: students may only fetch their own profile; admins may fetch any.
+ */
+router.get('/users/:id', requireAuth, async (req: Request, res: Response) => {
+  const targetId = String(req.params.id);
+  if (req.user!.role !== UserRole.ADMIN && req.user!.id !== targetId) {
+    res.status(403).json({ error: 'Forbidden: cannot access another user profile.' });
+    return;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      phoneNumber: true,
+      whatsappNumber: true,
+      role: true,
+      track: true,
+      enrollmentStatus: true,
+      cohortId: true,
+      lastLoginAt: true,
+      createdAt: true,
+    },
+  });
+
+  if (!user) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+
+  res.json({ user });
+});
+
+export default router;

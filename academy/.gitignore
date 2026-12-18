@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+.pglite-data/
+.email-previews/
+*.log
+*.tsbuildinfo

@@ -1,0 +1,93 @@
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
+
+function getCookie(name: string): string {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+export class ApiError extends Error {
+  status: number;
+  data: Record<string, unknown>;
+
+  constructor(message: string, status: number, data: Record<string, unknown> = {}) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+let csrfInitialized = false;
+
+async function ensureCsrf(): Promise<string> {
+  let token = getCookie('es_csrf');
+  if (!token || !csrfInitialized) {
+    await fetch(`${API_BASE}/auth/csrf`, { credentials: 'include' });
+    csrfInitialized = true;
+    token = getCookie('es_csrf');
+  }
+  return token;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit & { skipAuthRefresh?: boolean } = {}
+): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = new Headers(options.headers || {});
+
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrfToken = await ensureCsrf();
+    if (csrfToken) {
+      headers.set('X-CSRF-Token', csrfToken);
+    }
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    method,
+    headers,
+    credentials: 'include',
+  });
+
+  if (
+    response.status === 401 &&
+    !options.skipAuthRefresh &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/register') &&
+    !path.startsWith('/auth/refresh')
+  ) {
+    const csrfToken = await ensureCsrf();
+    const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+    });
+
+    if (refreshRes.ok) {
+      return apiRequest<T>(path, { ...options, skipAuthRefresh: true });
+    }
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  const data = contentType.includes('application/json')
+    ? ((await response.json()) as Record<string, unknown>)
+    : {};
+
+  if (!response.ok) {
+    const message =
+      typeof data.error === 'string'
+        ? data.error
+        : `Request failed with status ${response.status}`;
+    throw new ApiError(message, response.status, data);
+  }
+
+  return data as T;
+}
+
+export function formatNgn(amount: number): string {
+  return `NGN ${new Intl.NumberFormat('en-NG').format(amount)}`;
+}

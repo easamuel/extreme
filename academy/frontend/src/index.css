@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Newsreader', Georgia, Cambria, 'Times New Roman', Times, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-obsidian: #0a0d12;
+  --color-ink: #0f172a;
+  --color-alabaster: #f8fafc;
+  --color-slate-muted: #475569;
+  --color-hairline-light: #e2e8f0;
+  --color-hairline-dark: #1e293b;
+  --color-brand-navy: #1e3a5f;
+  --color-brand-green: #00ff88;
+  --color-brand-green-dark: #00994d;
+}
+
+html,
+body {
+  overflow-x: hidden;
+  width: 100%;
+  max-width: 100vw;
+  color: #0a0d12;
+  background-color: #ffffff;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-meta {
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only-sheet {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+}

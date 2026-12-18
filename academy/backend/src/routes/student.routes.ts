@@ -1,0 +1,435 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import QRCode from 'qrcode';
+import { SubmissionStatus, UserRole } from '@prisma/client';
+import { prisma } from '../config/prisma';
+import { env } from '../config/env';
+import { requireActiveEnrollment, requireAuth } from '../middleware/auth';
+import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
+
+const router = Router();
+
+const submissionSchema = z.object({
+  repoUrl: z.string().max(1024).optional().or(z.literal('')),
+  liveUrl: z.string().max(1024).optional().or(z.literal('')),
+  documentUrl: z.string().max(1024).optional().or(z.literal('')),
+  studentNotes: z.string().max(4000).optional().or(z.literal('')),
+});
+
+/**
+ * Public Certificate Verification Endpoint — /api/verify/:serialNumber
+ */
+router.get('/verify/:serialNumber', async (req: Request, res: Response) => {
+  const serialNumber = String(req.params.serialNumber).trim().toUpperCase();
+  const cert = await prisma.certificate.findUnique({
+    where: { serialNumber },
+    select: {
+      serialNumber: true,
+      capstoneTitle: true,
+      capstoneLiveUrl: true,
+      issuedAt: true,
+      isRevoked: true,
+      revokedAt: true,
+      user: {
+        select: { fullName: true, track: true },
+      },
+      cohort: {
+        select: { name: true, code: true, startDate: true, endDate: true, track: true },
+      },
+    },
+  });
+
+  if (!cert) {
+    res.status(404).json({ valid: false, error: 'Certificate serial number not found.' });
+    return;
+  }
+
+  res.json({
+    valid: !cert.isRevoked,
+    certificate: {
+      serialNumber: cert.serialNumber,
+      recipientName: cert.user.fullName,
+      track: cert.user.track,
+      cohortName: cert.cohort.name,
+      cohortCode: cert.cohort.code,
+      cohortStartDate: cert.cohort.startDate,
+      cohortEndDate: cert.cohort.endDate,
+      capstoneTitle: cert.capstoneTitle,
+      capstoneLiveUrl: cert.capstoneLiveUrl,
+      issuedAt: cert.issuedAt,
+      isRevoked: cert.isRevoked,
+      revokedAt: cert.revokedAt,
+      issuer: 'ExtremeSolutions (Systems & Software)',
+    },
+  });
+});
+
+/**
+ * Student Portal Overview: Progress, Next Live Class, Replay Vault, Notice Board, Graduation Checklist.
+ */
+router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req: Request, res: Response) => {
+  const userId = req.user!.id;
+  const cohortId = req.user!.cohortId;
+
+  if (!cohortId) {
+    res.status(404).json({ error: 'No cohort assigned to your profile.' });
+    return;
+  }
+
+  const [cohort, modules, announcements, submissions, attempts, certificate] = await Promise.all([
+    prisma.cohort.findUnique({
+      where: { id: cohortId },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        track: true,
+        startDate: true,
+        endDate: true,
+        slackOrDiscordUrl: true,
+      },
+    }),
+    prisma.module.findMany({
+      where: { cohortId, isPublished: true },
+      orderBy: { weekNumber: 'asc' },
+      include: {
+        assignments: {
+          select: { id: true, title: true, deadline: true, maxScore: true, isRequired: true },
+        },
+      },
+    }),
+    prisma.announcement.findMany({
+      where: { cohortId },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      select: {
+        id: true,
+        title: true,
+        body: true,
+        priority: true,
+        createdAt: true,
+        author: { select: { fullName: true } },
+      },
+    }),
+    prisma.submission.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        assignmentId: true,
+        status: true,
+        score: true,
+        adminFeedback: true,
+        reviewedAt: true,
+      },
+    }),
+    prisma.examAttempt.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        assessmentId: true,
+        status: true,
+        scorePercent: true,
+        passed: true,
+        submittedAt: true,
+        assessment: { select: { title: true, passingScorePercent: true } },
+      },
+    }),
+    prisma.certificate.findFirst({
+      where: { userId, cohortId },
+      select: {
+        id: true,
+        serialNumber: true,
+        capstoneTitle: true,
+        capstoneLiveUrl: true,
+        issuedAt: true,
+        isRevoked: true,
+      },
+    }),
+  ]);
+
+  const now = new Date();
+  const nextLiveModule =
+    modules.find((m) => m.scheduledAt && new Date(m.scheduledAt) >= now) ??
+    modules.find((m) => Boolean(m.zoomJoinUrl)) ??
+    null;
+
+  const allAssignments = modules.flatMap((m) => m.assignments);
+  const requiredAssignments = allAssignments.filter((a) => a.isRequired);
+  const approvedSubmissionIds = new Set(
+    submissions.filter((s) => s.status === SubmissionStatus.APPROVED).map((s) => s.assignmentId)
+  );
+  const approvedAssignmentsCount = allAssignments.filter((a) =>
+    approvedSubmissionIds.has(a.id)
+  ).length;
+  const requiredApprovedCount = requiredAssignments.filter((a) =>
+    approvedSubmissionIds.has(a.id)
+  ).length;
+
+  const completedModulesCount = modules.filter((m) => {
+    if (m.assignments.length === 0) return Boolean(m.replayVideoUrl);
+    return m.assignments.every((a) => approvedSubmissionIds.has(a.id));
+  }).length;
+
+  const passedAssessmentsCount = attempts.filter((a) => a.passed).length;
+  const averageScore =
+    attempts.filter((a) => a.scorePercent !== null).length > 0
+      ? Math.round(
+          attempts
+            .filter((a) => a.scorePercent !== null)
+            .reduce((acc, a) => acc + (a.scorePercent ?? 0), 0) /
+            attempts.filter((a) => a.scorePercent !== null).length
+        )
+      : null;
+
+  const totalMilestones = Math.max(1, allAssignments.length + 1);
+  const completedMilestones = approvedAssignmentsCount + (passedAssessmentsCount > 0 ? 1 : 0);
+  const overallProgressPercent = Math.min(
+    100,
+    Math.round((completedMilestones / totalMilestones) * 100)
+  );
+
+  res.json({
+    cohort,
+    progress: {
+      overallProgressPercent,
+      modulesTotal: modules.length,
+      modulesCompleted: completedModulesCount,
+      assignmentsTotal: allAssignments.length,
+      assignmentsApproved: approvedAssignmentsCount,
+      averageAssessmentScore: averageScore,
+      passedAssessmentsCount,
+    },
+    graduationChecklist: {
+      allRequiredAssignmentsApproved:
+        requiredAssignments.length > 0 && requiredApprovedCount === requiredAssignments.length,
+      requiredApprovedCount,
+      requiredTotalCount: requiredAssignments.length,
+      finalAssessmentPassed: passedAssessmentsCount > 0,
+      certificateIssued: Boolean(certificate && !certificate.isRevoked),
+    },
+    nextLiveClass: nextLiveModule
+      ? {
+          moduleId: nextLiveModule.id,
+          weekNumber: nextLiveModule.weekNumber,
+          title: nextLiveModule.title,
+          scheduledAt: nextLiveModule.scheduledAt,
+          zoomJoinUrl: nextLiveModule.zoomJoinUrl,
+        }
+      : null,
+    modules,
+    announcements,
+    attempts,
+    certificate,
+  });
+});
+
+/**
+ * List all assignments for the student's cohort with their own submission details.
+ */
+router.get('/student/assignments', requireAuth, requireActiveEnrollment, async (req: Request, res: Response) => {
+  const cohortId = req.user!.cohortId;
+  if (!cohortId) {
+    res.status(404).json({ error: 'No cohort assigned.' });
+    return;
+  }
+
+  const assignments = await prisma.assignment.findMany({
+    where: { module: { cohortId, isPublished: true } },
+    orderBy: [{ module: { weekNumber: 'asc' } }, { deadline: 'asc' }],
+    include: {
+      module: { select: { weekNumber: true, title: true } },
+      submissions: {
+        where: { userId: req.user!.id },
+        take: 1,
+      },
+    },
+  });
+
+  res.json({
+    assignments: assignments.map((a) => ({
+      id: a.id,
+      moduleId: a.moduleId,
+      weekNumber: a.module.weekNumber,
+      moduleTitle: a.module.title,
+      title: a.title,
+      instructions: a.instructions,
+      deadline: a.deadline,
+      maxScore: a.maxScore,
+      isRequired: a.isRequired,
+      submission: a.submissions[0] ?? null,
+    })),
+  });
+});
+
+/**
+ * Submit or resubmit an assignment (strict URL validation & XSS sanitization).
+ */
+router.post(
+  '/student/assignments/:assignmentId/submit',
+  requireAuth,
+  requireActiveEnrollment,
+  async (req: Request, res: Response) => {
+    const parsed = submissionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid submission payload.', details: parsed.error.flatten() });
+      return;
+    }
+
+    const assignmentId = String(req.params.assignmentId);
+    const assignment = await prisma.assignment.findUnique({
+      where: { id: assignmentId },
+      include: { module: { select: { cohortId: true, isPublished: true } } },
+    });
+
+    if (!assignment || !assignment.module.isPublished || assignment.module.cohortId !== req.user!.cohortId) {
+      res.status(404).json({ error: 'Assignment not found for your cohort.' });
+      return;
+    }
+
+    const repoUrl = sanitizeHttpUrl(parsed.data.repoUrl);
+    const liveUrl = sanitizeHttpUrl(parsed.data.liveUrl);
+    const documentUrl = sanitizeHttpUrl(parsed.data.documentUrl);
+    const studentNotes = sanitizePlainText(parsed.data.studentNotes);
+
+    if (parsed.data.repoUrl && !repoUrl) {
+      res.status(400).json({ error: 'GitHub repository URL must be a valid http(s) URL.' });
+      return;
+    }
+    if (parsed.data.liveUrl && !liveUrl) {
+      res.status(400).json({ error: 'Live deployed URL must be a valid http(s) URL.' });
+      return;
+    }
+    if (parsed.data.documentUrl && !documentUrl) {
+      res.status(400).json({ error: 'Document URL must be a valid http(s) URL.' });
+      return;
+    }
+    if (!repoUrl && !liveUrl && !documentUrl) {
+      res.status(400).json({
+        error: 'Provide at least one link (GitHub Repository URL, Live Deployed URL, or Document/PRD URL).',
+      });
+      return;
+    }
+
+    const existing = await prisma.submission.findUnique({
+      where: { assignmentId_userId: { assignmentId, userId: req.user!.id } },
+    });
+
+    if (existing && existing.status === SubmissionStatus.APPROVED) {
+      res.status(409).json({ error: 'This assignment has already been approved and locked.' });
+      return;
+    }
+
+    const submission = await prisma.submission.upsert({
+      where: { assignmentId_userId: { assignmentId, userId: req.user!.id } },
+      create: {
+        assignmentId,
+        userId: req.user!.id,
+        repoUrl,
+        liveUrl,
+        documentUrl,
+        studentNotes,
+        status: SubmissionStatus.SUBMITTED,
+      },
+      update: {
+        repoUrl,
+        liveUrl,
+        documentUrl,
+        studentNotes,
+        status: SubmissionStatus.SUBMITTED,
+      },
+    });
+
+    res.status(existing ? 200 : 201).json({ submission });
+  }
+);
+
+/**
+ * IDOR-protected Submission lookup: GET /api/submissions/:id
+ */
+router.get('/submissions/:id', requireAuth, async (req: Request, res: Response) => {
+  const submission = await prisma.submission.findUnique({
+    where: { id: String(req.params.id) },
+    include: {
+      assignment: { select: { title: true, maxScore: true, deadline: true } },
+    },
+  });
+
+  if (!submission) {
+    res.status(404).json({ error: 'Submission not found.' });
+    return;
+  }
+
+  if (req.user!.role !== UserRole.ADMIN && submission.userId !== req.user!.id) {
+    res.status(403).json({ error: 'Forbidden: cannot access another student submission.' });
+    return;
+  }
+
+  res.json({ submission });
+});
+
+/**
+ * Student's own certificate + QR code data URI.
+ */
+router.get('/certificates/my', requireAuth, requireActiveEnrollment, async (req: Request, res: Response) => {
+  const cert = await prisma.certificate.findFirst({
+    where: { userId: req.user!.id },
+    include: {
+      user: { select: { fullName: true, track: true } },
+      cohort: { select: { name: true, code: true, startDate: true, endDate: true } },
+    },
+  });
+
+  if (!cert) {
+    res.json({ certificate: null });
+    return;
+  }
+
+  const verifyUrl = `${env.APP_URL}/verify/${cert.serialNumber}`;
+  const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+    width: 180,
+    margin: 1,
+    color: { dark: '#0a192f', light: '#ffffff' },
+  });
+
+  res.json({
+    certificate: {
+      ...cert,
+      verifyUrl,
+      qrDataUrl,
+    },
+  });
+});
+
+/**
+ * IDOR-protected Certificate lookup by ID: GET /api/certificates/:id
+ */
+router.get('/certificates/:id', requireAuth, async (req: Request, res: Response) => {
+  const cert = await prisma.certificate.findUnique({
+    where: { id: String(req.params.id) },
+    include: {
+      user: { select: { fullName: true, track: true } },
+      cohort: { select: { name: true, code: true, startDate: true, endDate: true } },
+    },
+  });
+
+  if (!cert) {
+    res.status(404).json({ error: 'Certificate not found.' });
+    return;
+  }
+
+  if (req.user!.role !== UserRole.ADMIN && cert.userId !== req.user!.id) {
+    res.status(403).json({ error: 'Forbidden: cannot access another student certificate.' });
+    return;
+  }
+
+  const verifyUrl = `${env.APP_URL}/verify/${cert.serialNumber}`;
+  const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+    width: 180,
+    margin: 1,
+    color: { dark: '#0a192f', light: '#ffffff' },
+  });
+
+  res.json({ certificate: { ...cert, verifyUrl, qrDataUrl } });
+});
+
+export default router;

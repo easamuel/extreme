@@ -1,0 +1,845 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import {
+  AnnouncementPriority,
+  CommunicationChannel,
+  DiscountType,
+  EnrollmentStatus,
+  SubmissionStatus,
+  Track,
+  TransactionStatus,
+  UserRole,
+} from '@prisma/client';
+import { prisma } from '../config/prisma';
+import { requireAuth, requireRole } from '../middleware/auth';
+import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
+import {
+  EMAIL_TEMPLATES,
+  sendAcademyEmail,
+  sendEnrollmentActivationEmail,
+} from '../services/email.service';
+import { dispatchWhatsAppMessage } from '../services/whatsapp.service';
+
+const router = Router();
+
+// Strict ADMIN-only guard across every route in this router
+router.use(requireAuth, requireRole(UserRole.ADMIN));
+
+/**
+ * Executive KPI Metrics
+ */
+router.get('/metrics', async (_req: Request, res: Response) => {
+  const [
+    activeStudents,
+    graduatedStudents,
+    pendingSignups,
+    revenueAgg,
+    pendingSubmissions,
+    gradedAttempts,
+    passedAttempts,
+  ] = await Promise.all([
+    prisma.user.count({ where: { role: UserRole.STUDENT, enrollmentStatus: EnrollmentStatus.ACTIVE } }),
+    prisma.user.count({ where: { role: UserRole.STUDENT, enrollmentStatus: EnrollmentStatus.GRADUATED } }),
+    prisma.user.count({ where: { role: UserRole.STUDENT, enrollmentStatus: EnrollmentStatus.PENDING_PAYMENT } }),
+    prisma.transaction.aggregate({
+      where: { status: TransactionStatus.PAID },
+      _sum: { amountPaid: true },
+    }),
+    prisma.submission.count({ where: { status: SubmissionStatus.SUBMITTED } }),
+    prisma.examAttempt.count({ where: { scorePercent: { not: null } } }),
+    prisma.examAttempt.count({ where: { passed: true } }),
+  ]);
+
+  const cohortPassRate =
+    gradedAttempts > 0 ? Math.round((passedAttempts / gradedAttempts) * 100) : 0;
+
+  res.json({
+    metrics: {
+      totalActiveStudents: activeStudents + graduatedStudents,
+      activeEnrolled: activeStudents,
+      graduatedStudents,
+      totalRevenueNgn: revenueAgg._sum.amountPaid ?? 0,
+      pendingSignups,
+      assignmentReviewBacklog: pendingSubmissions,
+      cohortPassRatePercent: cohortPassRate,
+    },
+  });
+});
+
+/**
+ * Financial Ledger & Manual Bank-Transfer Override
+ */
+router.get('/transactions', async (req: Request, res: Response) => {
+  const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined;
+  const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+
+  const transactions = await prisma.transaction.findMany({
+    where: {
+      ...(statusFilter && Object.values(TransactionStatus).includes(statusFilter as TransactionStatus)
+        ? { status: statusFilter as TransactionStatus }
+        : {}),
+      ...(search
+        ? {
+            OR: [
+              { paymentReference: { contains: search, mode: 'insensitive' } },
+              { user: { fullName: { contains: search, mode: 'insensitive' } } },
+              { user: { email: { contains: search, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 150,
+    include: {
+      user: { select: { id: true, fullName: true, email: true, enrollmentStatus: true } },
+      cohort: { select: { name: true, code: true, tuitionAmountNgn: true } },
+    },
+  });
+
+  res.json({ transactions });
+});
+
+const manualApproveSchema = z.object({
+  amountPaid: z.number().int().positive().optional(),
+  adminAuditNote: z.string().min(5, 'Audit note is required (minimum 5 characters)').max(1000),
+});
+
+router.post('/transactions/:id/manual-approve', async (req: Request, res: Response) => {
+  const parsed = manualApproveSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid admin audit note is required.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const tx = await prisma.transaction.findUnique({
+    where: { id: String(req.params.id) },
+    include: { user: true, cohort: true },
+  });
+
+  if (!tx) {
+    res.status(404).json({ error: 'Transaction not found.' });
+    return;
+  }
+
+  if (tx.status === TransactionStatus.PAID) {
+    res.status(409).json({ error: 'Transaction is already marked PAID.' });
+    return;
+  }
+
+  const verifiedAmount = parsed.data.amountPaid ?? tx.cohort.tuitionAmountNgn;
+  const cleanAuditNote = sanitizePlainText(parsed.data.adminAuditNote);
+
+  const [updatedTx] = await prisma.$transaction([
+    prisma.transaction.update({
+      where: { id: tx.id },
+      data: {
+        status: TransactionStatus.PAID,
+        amountPaid: verifiedAmount,
+        paymentMethod: 'MANUAL_BANK_TRANSFER',
+        adminAuditNote: `[Approved by ${req.user!.email}] ${cleanAuditNote}`,
+        verifiedAt: new Date(),
+      },
+    }),
+    prisma.user.update({
+      where: { id: tx.userId },
+      data: { enrollmentStatus: EnrollmentStatus.ACTIVE },
+    }),
+  ]);
+
+  sendEnrollmentActivationEmail({
+    to: tx.user.email,
+    fullName: tx.user.fullName,
+    cohortName: tx.cohort.name,
+    paymentReference: tx.paymentReference,
+    amountPaidNgn: verifiedAmount,
+  }).catch((e) => console.error('[Manual Approval Email Error]', e));
+
+  res.json({ transaction: updatedTx, activated: true });
+});
+
+/**
+ * Cohort & Module (Zoom + Replay) Manager
+ */
+router.get('/cohorts', async (_req: Request, res: Response) => {
+  const cohorts = await prisma.cohort.findMany({
+    orderBy: { startDate: 'desc' },
+    include: {
+      modules: {
+        orderBy: { weekNumber: 'asc' },
+        include: { assignments: true },
+      },
+      _count: { select: { students: true, assessments: true } },
+    },
+  });
+  res.json({ cohorts });
+});
+
+const cohortSchema = z.object({
+  name: z.string().min(3).max(160),
+  code: z.string().min(3).max(32),
+  track: z.nativeEnum(Track),
+  tuitionAmountNgn: z.number().int().positive().default(150000),
+  startDate: z.string().datetime(),
+  endDate: z.string().datetime(),
+  isActive: z.boolean().default(true),
+  slackOrDiscordUrl: z.string().max(512).optional().or(z.literal('')),
+});
+
+router.post('/cohorts', async (req: Request, res: Response) => {
+  const parsed = cohortSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid cohort data.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const cohort = await prisma.cohort.create({
+    data: {
+      name: sanitizePlainText(parsed.data.name),
+      code: sanitizePlainText(parsed.data.code).toUpperCase(),
+      track: parsed.data.track,
+      tuitionAmountNgn: parsed.data.tuitionAmountNgn,
+      startDate: new Date(parsed.data.startDate),
+      endDate: new Date(parsed.data.endDate),
+      isActive: parsed.data.isActive,
+      slackOrDiscordUrl: sanitizeHttpUrl(parsed.data.slackOrDiscordUrl),
+    },
+  });
+
+  res.status(201).json({ cohort });
+});
+
+const moduleSchema = z.object({
+  cohortId: z.string().min(1),
+  weekNumber: z.number().int().min(1).max(52),
+  title: z.string().min(3).max(200),
+  summary: z.string().min(3).max(4000),
+  zoomJoinUrl: z.string().max(1024).optional().or(z.literal('')),
+  scheduledAt: z.string().datetime().optional().or(z.literal('')),
+  replayVideoUrl: z.string().max(1024).optional().or(z.literal('')),
+  slideResourceUrl: z.string().max(1024).optional().or(z.literal('')),
+  isPublished: z.boolean().default(true),
+});
+
+router.post('/modules', async (req: Request, res: Response) => {
+  const parsed = moduleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid module payload.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const mod = await prisma.module.create({
+    data: {
+      cohortId: parsed.data.cohortId,
+      weekNumber: parsed.data.weekNumber,
+      title: sanitizePlainText(parsed.data.title),
+      summary: sanitizePlainText(parsed.data.summary),
+      zoomJoinUrl: sanitizeHttpUrl(parsed.data.zoomJoinUrl),
+      scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
+      replayVideoUrl: sanitizeHttpUrl(parsed.data.replayVideoUrl),
+      slideResourceUrl: sanitizeHttpUrl(parsed.data.slideResourceUrl),
+      isPublished: parsed.data.isPublished,
+    },
+  });
+
+  res.status(201).json({ module: mod });
+});
+
+router.patch('/modules/:id', async (req: Request, res: Response) => {
+  const parsed = moduleSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid module update.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const updated = await prisma.module.update({
+    where: { id: String(req.params.id) },
+    data: {
+      ...(parsed.data.title ? { title: sanitizePlainText(parsed.data.title) } : {}),
+      ...(parsed.data.summary ? { summary: sanitizePlainText(parsed.data.summary) } : {}),
+      ...(parsed.data.weekNumber !== undefined ? { weekNumber: parsed.data.weekNumber } : {}),
+      ...(parsed.data.zoomJoinUrl !== undefined
+        ? { zoomJoinUrl: sanitizeHttpUrl(parsed.data.zoomJoinUrl) }
+        : {}),
+      ...(parsed.data.scheduledAt !== undefined
+        ? { scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null }
+        : {}),
+      ...(parsed.data.replayVideoUrl !== undefined
+        ? { replayVideoUrl: sanitizeHttpUrl(parsed.data.replayVideoUrl) }
+        : {}),
+      ...(parsed.data.slideResourceUrl !== undefined
+        ? { slideResourceUrl: sanitizeHttpUrl(parsed.data.slideResourceUrl) }
+        : {}),
+      ...(parsed.data.isPublished !== undefined ? { isPublished: parsed.data.isPublished } : {}),
+    },
+  });
+
+  res.json({ module: updated });
+});
+
+/**
+ * Assignment Creation & Unified Review Queue
+ */
+const assignmentCreateSchema = z.object({
+  moduleId: z.string().min(1),
+  title: z.string().min(3).max(200),
+  instructions: z.string().min(5).max(8000),
+  deadline: z.string().datetime(),
+  maxScore: z.number().int().min(1).max(1000).default(100),
+  isRequired: z.boolean().default(true),
+});
+
+router.post('/assignments', async (req: Request, res: Response) => {
+  const parsed = assignmentCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid assignment payload.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const assignment = await prisma.assignment.create({
+    data: {
+      moduleId: parsed.data.moduleId,
+      title: sanitizePlainText(parsed.data.title),
+      instructions: sanitizePlainText(parsed.data.instructions),
+      deadline: new Date(parsed.data.deadline),
+      maxScore: parsed.data.maxScore,
+      isRequired: parsed.data.isRequired,
+    },
+  });
+
+  res.status(201).json({ assignment });
+});
+
+router.get('/submissions', async (req: Request, res: Response) => {
+  const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined;
+
+  const submissions = await prisma.submission.findMany({
+    where:
+      statusFilter && Object.values(SubmissionStatus).includes(statusFilter as SubmissionStatus)
+        ? { status: statusFilter as SubmissionStatus }
+        : undefined,
+    orderBy: { updatedAt: 'desc' },
+    include: {
+      user: { select: { id: true, fullName: true, email: true, track: true } },
+      assignment: {
+        select: {
+          id: true,
+          title: true,
+          maxScore: true,
+          deadline: true,
+          module: { select: { weekNumber: true, title: true } },
+        },
+      },
+    },
+  });
+
+  res.json({ submissions });
+});
+
+const reviewSubmissionSchema = z.object({
+  status: z.enum([SubmissionStatus.APPROVED, SubmissionStatus.REVISION_REQUIRED]),
+  score: z.number().int().min(0).max(1000),
+  adminFeedback: z.string().max(4000).default(''),
+});
+
+router.patch('/submissions/:id/review', async (req: Request, res: Response) => {
+  const parsed = reviewSubmissionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid review data.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const updated = await prisma.submission.update({
+    where: { id: String(req.params.id) },
+    data: {
+      status: parsed.data.status,
+      score: parsed.data.score,
+      adminFeedback: sanitizePlainText(parsed.data.adminFeedback),
+      reviewedAt: new Date(),
+    },
+  });
+
+  res.json({ submission: updated });
+});
+
+/**
+ * Exam Builder, Proctoring Audit & Attempt Reset
+ */
+router.get('/assessments', async (_req: Request, res: Response) => {
+  const assessments = await prisma.assessment.findMany({
+    orderBy: { createdAt: 'desc' },
+    include: {
+      cohort: { select: { name: true, code: true } },
+      _count: { select: { questions: true, attempts: true } },
+    },
+  });
+  res.json({ assessments });
+});
+
+const assessmentCreateSchema = z.object({
+  cohortId: z.string().min(1),
+  title: z.string().min(3).max(200),
+  description: z.string().min(5).max(3000),
+  durationMinutes: z.number().int().min(5).max(240),
+  passingScorePercent: z.number().int().min(1).max(100).default(70),
+  startWindow: z.string().datetime(),
+  endWindow: z.string().datetime(),
+  maxTabViolations: z.number().int().min(1).max(10).default(2),
+  isPublished: z.boolean().default(true),
+});
+
+router.post('/assessments', async (req: Request, res: Response) => {
+  const parsed = assessmentCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid assessment payload.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const assessment = await prisma.assessment.create({
+    data: {
+      cohortId: parsed.data.cohortId,
+      title: sanitizePlainText(parsed.data.title),
+      description: sanitizePlainText(parsed.data.description),
+      durationMinutes: parsed.data.durationMinutes,
+      passingScorePercent: parsed.data.passingScorePercent,
+      startWindow: new Date(parsed.data.startWindow),
+      endWindow: new Date(parsed.data.endWindow),
+      maxTabViolations: parsed.data.maxTabViolations,
+      isPublished: parsed.data.isPublished,
+    },
+  });
+
+  res.status(201).json({ assessment });
+});
+
+const questionCreateSchema = z.object({
+  questionText: z.string().min(5).max(4000),
+  codeSnippet: z.string().max(4000).optional().or(z.literal('')),
+  options: z.array(z.string().min(1).max(1000)).min(2).max(6),
+  correctOptionIndex: z.number().int().min(0).max(5),
+  points: z.number().int().min(1).max(100).default(5),
+  orderIndex: z.number().int().min(0).default(0),
+});
+
+router.post('/assessments/:id/questions', async (req: Request, res: Response) => {
+  const parsed = questionCreateSchema.safeParse(req.body);
+  if (!parsed.success || parsed.data.correctOptionIndex >= parsed.data.options.length) {
+    res.status(400).json({ error: 'Invalid question payload or correctOptionIndex out of range.' });
+    return;
+  }
+
+  const question = await prisma.question.create({
+    data: {
+      assessmentId: String(req.params.id),
+      questionText: sanitizePlainText(parsed.data.questionText),
+      codeSnippet: parsed.data.codeSnippet ? parsed.data.codeSnippet.trim() : null,
+      optionsJson: parsed.data.options.map((o) => sanitizePlainText(o)),
+      correctOptionIndex: parsed.data.correctOptionIndex,
+      points: parsed.data.points,
+      orderIndex: parsed.data.orderIndex,
+    },
+  });
+
+  res.status(201).json({ question });
+});
+
+router.get('/assessments/:id/attempts', async (req: Request, res: Response) => {
+  const attempts = await prisma.examAttempt.findMany({
+    where: { assessmentId: String(req.params.id) },
+    orderBy: { startedAt: 'desc' },
+    include: {
+      user: { select: { id: true, fullName: true, email: true, track: true } },
+    },
+  });
+  res.json({ attempts });
+});
+
+router.post('/attempts/:attemptId/reset', async (req: Request, res: Response) => {
+  const deleted = await prisma.examAttempt.delete({
+    where: { id: String(req.params.attemptId) },
+  });
+  res.json({ reset: true, deletedAttemptId: deleted.id });
+});
+
+/**
+ * Announcements
+ */
+const announcementSchema = z.object({
+  cohortId: z.string().min(1),
+  title: z.string().min(3).max(200),
+  body: z.string().min(5).max(6000),
+  priority: z.nativeEnum(AnnouncementPriority).default(AnnouncementPriority.NORMAL),
+});
+
+router.post('/announcements', async (req: Request, res: Response) => {
+  const parsed = announcementSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid announcement.' });
+    return;
+  }
+
+  const announcement = await prisma.announcement.create({
+    data: {
+      cohortId: parsed.data.cohortId,
+      title: sanitizePlainText(parsed.data.title),
+      body: sanitizePlainText(parsed.data.body),
+      priority: parsed.data.priority,
+      createdBy: req.user!.id,
+    },
+  });
+
+  res.status(201).json({ announcement });
+});
+
+/**
+ * Certificates: One-Click Issue & Revoke
+ */
+router.get('/certificates', async (_req: Request, res: Response) => {
+  const certificates = await prisma.certificate.findMany({
+    orderBy: { issuedAt: 'desc' },
+    include: {
+      user: { select: { id: true, fullName: true, email: true, track: true } },
+      cohort: { select: { name: true, code: true } },
+    },
+  });
+  res.json({ certificates });
+});
+
+const issueCertSchema = z.object({
+  userId: z.string().min(1),
+  cohortId: z.string().min(1),
+  capstoneTitle: z.string().min(3).max(240),
+  capstoneLiveUrl: z.string().max(1024).optional().or(z.literal('')),
+});
+
+router.post('/certificates/issue', async (req: Request, res: Response) => {
+  const parsed = issueCertSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid certificate payload.' });
+    return;
+  }
+
+  const student = await prisma.user.findUnique({ where: { id: parsed.data.userId } });
+  if (!student) {
+    res.status(404).json({ error: 'Student not found.' });
+    return;
+  }
+
+  const trackPrefixMap: Record<Track, string> = {
+    AI_SOFTWARE_DEVELOPMENT: 'AI',
+    PRODUCT_MANAGEMENT: 'PM',
+    NO_CODE_WEB_DEVELOPMENT: 'NC',
+    FRONTEND_WEB_DEVELOPMENT: 'FE',
+    BACKEND_WEB_DEVELOPMENT: 'BE',
+  };
+  const trackPrefix = trackPrefixMap[student.track] || 'ES';
+  const year = new Date().getFullYear();
+  const existingCount = await prisma.certificate.count();
+  const serialNumber = `ES-${trackPrefix}-${year}-${String(existingCount + 1).padStart(3, '0')}`;
+
+  const [certificate] = await prisma.$transaction([
+    prisma.certificate.create({
+      data: {
+        userId: parsed.data.userId,
+        cohortId: parsed.data.cohortId,
+        serialNumber,
+        capstoneTitle: sanitizePlainText(parsed.data.capstoneTitle),
+        capstoneLiveUrl: sanitizeHttpUrl(parsed.data.capstoneLiveUrl),
+      },
+    }),
+    prisma.user.update({
+      where: { id: parsed.data.userId },
+      data: { enrollmentStatus: EnrollmentStatus.GRADUATED },
+    }),
+  ]);
+
+  res.status(201).json({ certificate });
+});
+
+router.post('/certificates/:id/revoke', async (req: Request, res: Response) => {
+  const reason = sanitizePlainText(typeof req.body?.reason === 'string' ? req.body.reason : 'Administrative revocation');
+  const cert = await prisma.certificate.update({
+    where: { id: String(req.params.id) },
+    data: {
+      isRevoked: true,
+      revokedAt: new Date(),
+      revokeReason: reason,
+    },
+  });
+  res.json({ certificate: cert });
+});
+
+/**
+ * Student Roster & Follow-Up Filtering
+ * Filter modes: ALL_ACTIVE | UNPAID | INACTIVE_5D | OVERDUE_ASSIGNMENTS | ALL
+ */
+router.get('/students', async (req: Request, res: Response) => {
+  const filter = typeof req.query.filter === 'string' ? req.query.filter : 'ALL';
+  const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+
+  const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
+  const now = new Date();
+
+  const whereBase: Record<string, unknown> = {
+    role: UserRole.STUDENT,
+    ...(search
+      ? {
+          OR: [
+            { fullName: { contains: search, mode: 'insensitive' } },
+            { email: { contains: search, mode: 'insensitive' } },
+            { phoneNumber: { contains: search, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  };
+
+  if (filter === 'UNPAID') {
+    whereBase.enrollmentStatus = EnrollmentStatus.PENDING_PAYMENT;
+  } else if (filter === 'ALL_ACTIVE') {
+    whereBase.enrollmentStatus = { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.GRADUATED] };
+  } else if (filter === 'INACTIVE_5D') {
+    whereBase.enrollmentStatus = EnrollmentStatus.ACTIVE;
+    whereBase.OR = [{ lastLoginAt: null }, { lastLoginAt: { lt: fiveDaysAgo } }];
+  }
+
+  const students = await prisma.user.findMany({
+    where: whereBase,
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      phoneNumber: true,
+      whatsappNumber: true,
+      track: true,
+      enrollmentStatus: true,
+      cohortId: true,
+      lastLoginAt: true,
+      createdAt: true,
+      cohort: { select: { name: true, code: true } },
+      submissions: { select: { assignmentId: true, status: true } },
+      _count: { select: { communicationsRecv: true } },
+    },
+  });
+
+  if (filter === 'OVERDUE_ASSIGNMENTS') {
+    const overdueAssignments = await prisma.assignment.findMany({
+      where: { deadline: { lt: now }, isRequired: true, module: { isPublished: true } },
+      select: { id: true, module: { select: { cohortId: true } } },
+    });
+
+    const filtered = students.filter((student) => {
+      if (student.enrollmentStatus !== EnrollmentStatus.ACTIVE || !student.cohortId) return false;
+      const cohortOverdue = overdueAssignments.filter((a) => a.module.cohortId === student.cohortId);
+      const submittedIds = new Set(student.submissions.map((s) => s.assignmentId));
+      return cohortOverdue.some((a) => !submittedIds.has(a.id));
+    });
+
+    res.json({ students: filtered, templates: Object.values(EMAIL_TEMPLATES).map(({ id, label, subject }) => ({ id, label, subject })) });
+    return;
+  }
+
+  res.json({
+    students,
+    templates: Object.values(EMAIL_TEMPLATES).map(({ id, label, subject }) => ({ id, label, subject })),
+  });
+});
+
+router.get('/students/:id/communications', async (req: Request, res: Response) => {
+  const logs = await prisma.communicationLog.findMany({
+    where: { studentId: String(req.params.id) },
+    orderBy: { sentAt: 'desc' },
+    include: {
+      admin: { select: { fullName: true, email: true } },
+    },
+  });
+  res.json({ logs });
+});
+
+const emailFollowupSchema = z.object({
+  studentIds: z.array(z.string().min(1)).min(1).max(100),
+  templateId: z.enum(['TUITION_REMINDER', 'MISSING_ASSIGNMENT', 'CAPSTONE_REVIEW', 'CUSTOM']).default('CUSTOM'),
+  subject: z.string().min(3).max(255).optional(),
+  messageBody: z.string().min(5).max(6000).optional(),
+});
+
+router.post('/followup/email', async (req: Request, res: Response) => {
+  const parsed = emailFollowupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid email follow-up request.' });
+    return;
+  }
+
+  const students = await prisma.user.findMany({
+    where: { id: { in: parsed.data.studentIds }, role: UserRole.STUDENT },
+    select: { id: true, fullName: true, email: true },
+  });
+
+  const results = [];
+  for (const student of students) {
+    let subject = parsed.data.subject ? sanitizePlainText(parsed.data.subject) : '';
+    let body = parsed.data.messageBody ? sanitizePlainText(parsed.data.messageBody) : '';
+
+    if (parsed.data.templateId !== 'CUSTOM') {
+      const tpl = EMAIL_TEMPLATES[parsed.data.templateId];
+      subject = subject || tpl.subject;
+      body = body || tpl.body(student.fullName);
+    }
+
+    if (!subject || !body) {
+      continue;
+    }
+
+    const emailRes = await sendAcademyEmail({
+      to: student.email,
+      subject,
+      title: subject,
+      bodyText: body,
+    });
+
+    const log = await prisma.communicationLog.create({
+      data: {
+        studentId: student.id,
+        adminId: req.user!.id,
+        channel: CommunicationChannel.EMAIL,
+        subject,
+        messageBody: body,
+        deliveryStatus: emailRes.mode === 'SMTP' ? 'SENT_SMTP' : 'LOGGED_NO_SMTP',
+        externalRef: emailRes.messageId ?? null,
+      },
+    });
+
+    results.push({ studentId: student.id, email: student.email, logId: log.id, mode: emailRes.mode });
+  }
+
+  res.json({ dispatchedCount: results.length, results });
+});
+
+const whatsappFollowupSchema = z.object({
+  studentIds: z.array(z.string().min(1)).min(1).max(50),
+  messageBody: z.string().min(5).max(4000),
+});
+
+router.post('/followup/whatsapp', async (req: Request, res: Response) => {
+  const parsed = whatsappFollowupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid WhatsApp follow-up request.' });
+    return;
+  }
+
+  const cleanTemplate = sanitizePlainText(parsed.data.messageBody);
+  const students = await prisma.user.findMany({
+    where: { id: { in: parsed.data.studentIds }, role: UserRole.STUDENT },
+    select: { id: true, fullName: true, whatsappNumber: true, phoneNumber: true },
+  });
+
+  const results = [];
+  for (const student of students) {
+    const personalized = cleanTemplate.replace(/\{\{name\}\}/gi, student.fullName);
+    const dispatch = await dispatchWhatsAppMessage({
+      recipientPhone: student.whatsappNumber || student.phoneNumber,
+      messageBody: personalized,
+    });
+
+    const log = await prisma.communicationLog.create({
+      data: {
+        studentId: student.id,
+        adminId: req.user!.id,
+        channel: CommunicationChannel.WHATSAPP,
+        subject: 'Direct WhatsApp Outreach',
+        messageBody: personalized,
+        deliveryStatus: dispatch.deliveryStatus,
+        externalRef: dispatch.externalRef ?? dispatch.deepLinkUrl,
+      },
+    });
+
+    results.push({
+      studentId: student.id,
+      fullName: student.fullName,
+      recipient: dispatch.formattedRecipient,
+      mode: dispatch.mode,
+      deepLinkUrl: dispatch.deepLinkUrl,
+      logId: log.id,
+    });
+  }
+
+  res.json({ dispatchedCount: results.length, results });
+});
+
+/**
+ * Coupons & Scholarships Manager (Admin)
+ */
+router.get('/coupons', async (_req: Request, res: Response) => {
+  const coupons = await prisma.coupon.findMany({
+    orderBy: { createdAt: 'desc' },
+    include: {
+      author: { select: { fullName: true, email: true } },
+    },
+  });
+  res.json({ coupons });
+});
+
+const couponCreateSchema = z.object({
+  code: z
+    .string()
+    .min(3)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/, 'Coupon code may only contain letters, numbers, hyphens, and underscores'),
+  description: z.string().max(255).optional().or(z.literal('')),
+  discountType: z.nativeEnum(DiscountType),
+  discountValue: z.number().int().positive(),
+  maxUses: z.number().int().min(1).max(10000).default(50),
+  track: z.nativeEnum(Track).optional().nullable(),
+  expiresAt: z.string().datetime().optional().or(z.literal('')),
+});
+
+router.post('/coupons', async (req: Request, res: Response) => {
+  const parsed = couponCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid coupon parameters.', details: parsed.error.flatten() });
+    return;
+  }
+
+  if (parsed.data.discountType === DiscountType.PERCENTAGE && parsed.data.discountValue > 100) {
+    res.status(400).json({ error: 'Percentage discount cannot exceed 100%.' });
+    return;
+  }
+
+  const code = parsed.data.code.trim().toUpperCase();
+  const existing = await prisma.coupon.findUnique({ where: { code }, select: { id: true } });
+  if (existing) {
+    res.status(409).json({ error: `Coupon code "${code}" already exists.` });
+    return;
+  }
+
+  const coupon = await prisma.coupon.create({
+    data: {
+      code,
+      description: parsed.data.description ? sanitizePlainText(parsed.data.description) : null,
+      discountType: parsed.data.discountType,
+      discountValue: parsed.data.discountValue,
+      maxUses: parsed.data.maxUses,
+      track: parsed.data.track ?? null,
+      expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null,
+      createdBy: req.user!.id,
+    },
+  });
+
+  res.status(201).json({ coupon });
+});
+
+router.patch('/coupons/:id/toggle', async (req: Request, res: Response) => {
+  const existing = await prisma.coupon.findUnique({ where: { id: String(req.params.id) } });
+  if (!existing) {
+    res.status(404).json({ error: 'Coupon not found.' });
+    return;
+  }
+
+  const coupon = await prisma.coupon.update({
+    where: { id: existing.id },
+    data: { isActive: !existing.isActive },
+  });
+
+  res.json({ coupon });
+});
+
+export default router;
