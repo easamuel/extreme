@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Menu, X, LogOut } from 'lucide-react';
+import { Menu, X, LogOut, LayoutDashboard, ShieldCheck } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { useAuth } from '../context/AuthContext';
 
 export const Navbar: React.FC = () => {
@@ -15,79 +16,60 @@ export const Navbar: React.FC = () => {
   };
 
   return (
-    <header className="no-print sticky top-0 z-40 w-full bg-white border-b border-[#E2E8F0]">
-      {/* Top Institutional Bar */}
-      <div className="bg-[#0A0D12] text-[#CBD5E1] border-b border-[#1E293B]">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-2">
-          <p className="font-meta text-[10px] sm:text-[11px] leading-relaxed text-center sm:text-left truncate">
-            EXTREMESOLUTIONS LIMITED (RC-REGISTERED) &nbsp;|&nbsp; ACADEMIC &amp; PROFESSIONAL TRAINING DIVISION &nbsp;|&nbsp; COHORT 01 ADMISSIONS OPEN
-          </p>
-        </div>
-      </div>
-
-      {/* Primary Editorial Navigation */}
+    <header className="no-print sticky top-0 z-40 w-full bg-[#0a192f]/95 backdrop-blur-md border-b border-white/10">
       <nav className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8" aria-label="Primary Navigation">
-        <div className="flex h-16 sm:h-[72px] items-center justify-between gap-4">
-          {/* Left: EXTREMESOLUTIONS wordmark + / ACADEMY */}
-          <Link to="/" className="flex items-center gap-2.5 sm:gap-3 hover:opacity-85 transition-opacity">
-            <img
-              src="/images/es-mark.png"
-              alt="ExtremeSolutions Mark"
-              className="h-7 w-auto object-contain flex-shrink-0"
-            />
-            <div className="flex items-baseline gap-2">
-              <span className="text-sm sm:text-[15px] font-bold tracking-tight text-[#0A0D12]">
-                EXTREME<span className="text-[#1E3A5F]">SOLUTIONS</span>
-              </span>
-              <span className="font-meta text-[11px] font-medium text-[#475569]">
-                / ACADEMY
-              </span>
-            </div>
+        <div className="flex h-16 sm:h-[74px] items-center justify-between gap-4">
+          <Link to="/" className="flex items-center hover:opacity-90 transition-opacity">
+            <BrandLogo theme="dark" />
           </Link>
 
-          {/* Center Links */}
           <div className="hidden lg:flex items-center gap-7">
             <a
-              href="/#programmes"
-              className="text-[13px] font-medium text-[#475569] hover:text-[#0A0D12] transition-colors"
+              href="/#courses"
+              className="text-[13px] font-medium text-white/80 hover:text-[#00ff88] transition-colors"
             >
-              Programmes
+              Courses
             </a>
             <a
-              href="/#methodology"
-              className="text-[13px] font-medium text-[#475569] hover:text-[#0A0D12] transition-colors"
+              href="/#why-us"
+              className="text-[13px] font-medium text-white/80 hover:text-[#00ff88] transition-colors"
             >
-              Methodology
+              Why Choose Us
             </a>
             <a
-              href="/#admissions"
-              className="text-[13px] font-medium text-[#475569] hover:text-[#0A0D12] transition-colors"
+              href="/#how-it-works"
+              className="text-[13px] font-medium text-white/80 hover:text-[#00ff88] transition-colors"
             >
-              Admissions &amp; Fees
+              How It Works
+            </a>
+            <a
+              href="/#faq"
+              className="text-[13px] font-medium text-white/80 hover:text-[#00ff88] transition-colors"
+            >
+              FAQ
             </a>
             <Link
               to="/verify"
-              className="text-[13px] font-medium text-[#475569] hover:text-[#0A0D12] transition-colors"
+              className="text-[13px] font-medium text-white/80 hover:text-[#00ff88] transition-colors"
             >
-              Verify Credential
+              Verify Certificate
             </Link>
           </div>
 
-          {/* Right CTAs */}
           <div className="hidden md:flex items-center gap-3">
             {!user ? (
               <>
                 <Link
                   to="/login"
-                  className="border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0A0D12] hover:border-[#0A0D12] transition-colors"
+                  className="rounded-full border border-white/20 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10 transition-colors"
                 >
-                  Candidate Login
+                  Student Login
                 </Link>
                 <Link
                   to="/register"
-                  className="bg-[#0A0D12] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] transition-colors"
+                  className="rounded-full bg-[#00ff88] px-5 py-2.5 text-xs font-bold text-[#0a192f] hover:bg-[#00cc6a] transition-colors"
                 >
-                  Apply for Cohort 01
+                  Enrol Now
                 </Link>
               </>
             ) : (
@@ -100,18 +82,23 @@ export const Navbar: React.FC = () => {
                         ? '/checkout'
                         : '/dashboard'
                   }
-                  className="bg-[#0A0D12] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#00ff88] px-4 py-2 text-xs font-bold text-[#0a192f] hover:bg-[#00cc6a] transition-colors"
                 >
+                  {user.role === 'ADMIN' ? (
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  ) : (
+                    <LayoutDashboard className="w-3.5 h-3.5" />
+                  )}
                   {user.role === 'ADMIN'
                     ? 'Admin Console'
                     : user.enrollmentStatus === 'PENDING_PAYMENT'
                       ? 'Complete Tuition'
-                      : 'Candidate Portal'}
+                      : 'My Portal'}
                 </Link>
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="inline-flex items-center gap-1.5 border border-[#CBD5E1] px-3.5 py-2 text-xs font-medium text-[#0A0D12] hover:border-[#0A0D12] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-3.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sign Out
@@ -120,65 +107,70 @@ export const Navbar: React.FC = () => {
             )}
           </div>
 
-          {/* Mobile Toggle */}
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="md:hidden inline-flex items-center justify-center border border-[#E2E8F0] p-2 text-[#0A0D12]"
+            className="md:hidden inline-flex items-center justify-center rounded-lg border border-white/15 p-2 text-white hover:bg-white/10"
             aria-label="Toggle Menu"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
 
-        {/* Mobile Drawer */}
         {mobileOpen && (
-          <div className="md:hidden border-t border-[#E2E8F0] py-4 space-y-2">
+          <div className="md:hidden border-t border-white/10 py-4 space-y-2">
             <a
-              href="/#programmes"
+              href="/#courses"
               onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-[#0F172A]"
+              className="block py-2 text-sm text-white/85 hover:text-[#00ff88]"
             >
-              Programmes
+              Courses
             </a>
             <a
-              href="/#methodology"
+              href="/#why-us"
               onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-[#0F172A]"
+              className="block py-2 text-sm text-white/85 hover:text-[#00ff88]"
             >
-              Methodology
+              Why Choose Us
             </a>
             <a
-              href="/#admissions"
+              href="/#how-it-works"
               onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-[#0F172A]"
+              className="block py-2 text-sm text-white/85 hover:text-[#00ff88]"
             >
-              Admissions &amp; Fees
+              How It Works
+            </a>
+            <a
+              href="/#faq"
+              onClick={() => setMobileOpen(false)}
+              className="block py-2 text-sm text-white/85 hover:text-[#00ff88]"
+            >
+              FAQ
             </a>
             <Link
               to="/verify"
               onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-medium text-[#0F172A]"
+              className="block py-2 text-sm text-white/85 hover:text-[#00ff88]"
             >
-              Verify Credential
+              Verify Certificate
             </Link>
 
-            <div className="pt-3 border-t border-[#E2E8F0] flex flex-col gap-2">
+            <div className="pt-3 border-t border-white/10 flex flex-col gap-2">
               {!user ? (
                 <>
                   <Link
                     to="/login"
                     onClick={() => setMobileOpen(false)}
-                    className="w-full text-center border border-[#CBD5E1] px-4 py-2.5 text-xs font-semibold text-[#0A0D12]"
+                    className="w-full text-center rounded-full border border-white/20 px-4 py-2.5 text-xs font-semibold text-white"
                   >
-                    Candidate Login
+                    Student Login
                   </Link>
                   <Link
                     to="/register"
                     onClick={() => setMobileOpen(false)}
-                    className="w-full text-center bg-[#0A0D12] px-4 py-2.5 text-xs font-semibold text-white"
+                    className="w-full text-center rounded-full bg-[#00ff88] px-4 py-2.5 text-xs font-bold text-[#0a192f]"
                   >
-                    Apply for Cohort 01
+                    Enrol Now
                   </Link>
                 </>
               ) : (
@@ -192,14 +184,14 @@ export const Navbar: React.FC = () => {
                           : '/dashboard'
                     }
                     onClick={() => setMobileOpen(false)}
-                    className="w-full text-center bg-[#0A0D12] px-4 py-2.5 text-xs font-semibold text-white"
+                    className="w-full text-center rounded-full bg-[#00ff88] px-4 py-2.5 text-xs font-bold text-[#0a192f]"
                   >
-                    {user.role === 'ADMIN' ? 'Admin Console' : 'Candidate Portal'}
+                    {user.role === 'ADMIN' ? 'Admin Console' : 'My Portal'}
                   </Link>
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="w-full text-center border border-[#CBD5E1] px-4 py-2.5 text-xs font-medium text-[#0A0D12]"
+                    className="w-full text-center rounded-full border border-white/20 px-4 py-2.5 text-xs font-medium text-white"
                   >
                     Sign Out
                   </button>
