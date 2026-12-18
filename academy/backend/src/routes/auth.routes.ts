@@ -73,9 +73,13 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
   try {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
+      const fieldErrors = parsed.error.flatten().fieldErrors;
+      const firstError =
+        Object.values(fieldErrors).flat().find(Boolean) ||
+        'Please check your registration details and try again.';
       res.status(400).json({
-        error: 'Validation failed.',
-        details: parsed.error.flatten().fieldErrors,
+        error: firstError,
+        details: fieldErrors,
       });
       return;
     }

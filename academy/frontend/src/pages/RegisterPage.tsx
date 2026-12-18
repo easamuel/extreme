@@ -81,7 +81,9 @@ export const RegisterPage: React.FC = () => {
       navigate('/checkout');
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.message);
+        const details = err.data?.details as Record<string, string[] | undefined> | undefined;
+        const firstDetail = details ? Object.values(details).flat().find(Boolean) : undefined;
+        setError(firstDetail || err.message);
       } else {
         setError('Unable to complete registration. Please check your details.');
       }
@@ -279,6 +281,21 @@ export const RegisterPage: React.FC = () => {
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                {[
+                  { ok: password.length >= 8, label: '8+ characters' },
+                  { ok: /[A-Z]/.test(password), label: '1 uppercase' },
+                  { ok: /[a-z]/.test(password), label: '1 lowercase' },
+                  { ok: /[0-9]/.test(password), label: '1 number' },
+                ].map((rule) => (
+                  <span
+                    key={rule.label}
+                    className={rule.ok ? 'text-[#00994d] font-semibold' : 'text-slate-400'}
+                  >
+                    {rule.ok ? '✓' : '·'} {rule.label}
+                  </span>
+                ))}
               </div>
             </div>
 
