@@ -300,6 +300,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [uploadingSlide, setUploadingSlide] = useState(false);
   const [slideUploadStatus, setSlideUploadStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const slideFileInputRef = useRef<HTMLInputElement | null>(null);
+  const quizExcelInputRef = useRef<HTMLInputElement | null>(null);
 
   // Post-Class Quiz creation & Question Builder state
   const [quizForm, setQuizForm] = useState({
@@ -915,6 +916,22 @@ export const AdminDashboardPage: React.FC = () => {
       await loadCore();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to delete question.');
+    }
+  };
+
+  const handleDeleteQuiz = async (quizId: string) => {
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest(`/admin/assessments/${quizId}`, { method: 'DELETE' });
+      if (activeQuizId === quizId) {
+        setActiveQuizId('');
+        setQuizQuestions([]);
+      }
+      setBanner('Quiz deleted.');
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to delete quiz.');
     }
   };
 
@@ -2589,23 +2606,12 @@ export const AdminDashboardPage: React.FC = () => {
                     >
                       <div>
                         <h2 className="text-sm font-bold text-[#0a192f]">
-                          Create Post-Class Quiz / Proctored Test
+                          Create Post-Class Quiz / Test
                         </h2>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          Create a timed quiz immediately after class, then add questions below.
+                          For {activeCohort?.name} — create a timed quiz, then add questions below.
                         </p>
                       </div>
-                      <select
-                        value={quizForm.cohortId}
-                        onChange={(e) => setQuizForm((f) => ({ ...f, cohortId: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      >
-                        {cohorts.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.code} — {c.name}
-                          </option>
-                        ))}
-                      </select>
                       <input
                         type="text"
                         required
@@ -2689,14 +2695,23 @@ export const AdminDashboardPage: React.FC = () => {
                           Manage &amp; Preview Quiz Questions
                         </h3>
                         {activeQuizId && (
-                          <button
-                            type="button"
-                            onClick={() => setShowQuizPreview(true)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0a192f] bg-white px-3 py-1.5 text-[11px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            Preview Full Quiz ({quizQuestions.length})
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowQuizPreview(true)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0a192f] bg-white px-3 py-1.5 text-[11px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Preview ({quizQuestions.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteQuiz(activeQuizId)}
+                              className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-100 cursor-pointer"
+                            >
+                              Delete Quiz
+                            </button>
+                          </div>
                         )}
                       </div>
 
@@ -2705,12 +2720,14 @@ export const AdminDashboardPage: React.FC = () => {
                         onChange={(e) => void loadQuizQuestions(e.target.value)}
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#0a192f]"
                       >
-                        <option value="">-- Select Quiz to Manage Questions --</option>
-                        {assessments.map((ex) => (
-                          <option key={ex.id} value={ex.id}>
-                            {ex.cohort.code} · {ex.title} ({ex._count.questions} Qs)
-                          </option>
-                        ))}
+                        <option value="">-- Select Quiz for {activeCohort?.code || 'Cohort'} --</option>
+                        {assessments
+                          .filter((ex) => !activeCohort || ex.cohort.code === activeCohort.code)
+                          .map((ex) => (
+                            <option key={ex.id} value={ex.id}>
+                              {ex.title} ({ex._count.questions} Qs)
+                            </option>
+                          ))}
                       </select>
 
                       {activeQuizId && (
@@ -2735,19 +2752,25 @@ export const AdminDashboardPage: React.FC = () => {
                                   <Download className="w-3.5 h-3.5" />
                                   Excel Template (.xlsx)
                                 </button>
-                                <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#00994d] cursor-pointer">
+                                <input
+                                  ref={quizExcelInputRef}
+                                  type="file"
+                                  accept=".xlsx,.xls,.csv"
+                                  className="sr-only"
+                                  onChange={(e) => {
+                                    const picked = e.target.files?.[0] ?? null;
+                                    e.target.value = '';
+                                    if (picked) void handleExcelFileSelected(picked);
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => quizExcelInputRef.current?.click()}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                                >
                                   <Upload className="w-3.5 h-3.5" />
                                   Upload Excel / CSV
-                                  <input
-                                    type="file"
-                                    accept=".xlsx,.xls,.csv"
-                                    className="hidden"
-                                    onChange={(e) => {
-                                      void handleExcelFileSelected(e.target.files?.[0]);
-                                      e.target.value = '';
-                                    }}
-                                  />
-                                </label>
+                                </button>
                               </div>
                             </div>
 
@@ -3126,6 +3149,55 @@ export const AdminDashboardPage: React.FC = () => {
                           No modules compiled yet for this cohort. Use the form on the left to add Week 1.
                         </p>
                       )}
+                    </div>
+
+                    {/* Active Cohort Quizzes List (with Manage & Delete) */}
+                    <div className="mt-5 pt-4 border-t border-slate-100">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                        Published Quizzes ({assessments.filter((ex) => ex.cohort.code === activeCohort.code).length})
+                      </div>
+                      <div className="space-y-2">
+                        {assessments
+                          .filter((ex) => ex.cohort.code === activeCohort.code)
+                          .map((ex) => (
+                            <div
+                              key={ex.id}
+                              className="rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <div className="font-bold text-[#0a192f]">{ex.title}</div>
+                                <div className="text-[10px] text-slate-500">
+                                  {ex._count.questions} Qs · {ex.durationMinutes} min · Pass {ex.passingScorePercent}%
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCompilerTool('quiz');
+                                    void loadQuizQuestions(ex.id);
+                                  }}
+                                  className="rounded border border-[#0a192f] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white cursor-pointer"
+                                >
+                                  Questions
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteQuiz(ex.id)}
+                                  className="text-[10px] font-bold text-red-600 hover:underline px-1 cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        {assessments.filter((ex) => ex.cohort.code === activeCohort.code).length ===
+                          0 && (
+                          <p className="text-xs text-slate-400">
+                            No quizzes created for this cohort yet.
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}
