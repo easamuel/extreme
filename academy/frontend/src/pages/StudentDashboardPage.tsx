@@ -7,6 +7,7 @@ import {
   Calendar,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Clock,
@@ -194,6 +195,8 @@ export const StudentDashboardPage: React.FC = () => {
 
   const [activeView, setActiveView] = useState<PanelView>('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
+  const [syllabusCollapsed, setSyllabusCollapsed] = useState(false);
   const [selectedDayOffset, setSelectedDayOffset] = useState(0);
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -521,24 +524,35 @@ export const StudentDashboardPage: React.FC = () => {
         />
       )}
 
-      {/* LEFT SIDEBAR (Rocket LMS Layout, ExtremeSolutions Brand Tokens) */}
+      {/* LEFT SIDEBAR (Rocket LMS Layout, Collapsible on Desktop & Mobile) */}
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        } ${desktopSidebarCollapsed ? 'lg:-translate-x-full' : 'lg:translate-x-0'}`}
       >
-        <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
+        <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
           <Link to="/" className="flex items-center">
             <BrandLogo theme="light" />
           </Link>
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
-            aria-label="Close menu"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setDesktopSidebarCollapsed(true)}
+              className="hidden lg:inline-flex p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-[#0a192f] hover:bg-slate-100 cursor-pointer"
+              title="Collapse menu"
+              aria-label="Collapse menu"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              aria-label="Close menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
@@ -611,7 +625,11 @@ export const StudentDashboardPage: React.FC = () => {
       </aside>
 
       {/* MAIN CONTENT SHELL */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
+          desktopSidebarCollapsed ? 'lg:pl-0' : 'lg:pl-64'
+        }`}
+      >
         {/* TOP BAR */}
         <header className="no-print sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -622,6 +640,21 @@ export const StudentDashboardPage: React.FC = () => {
               aria-label="Open menu"
             >
               <Menu className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopSidebarCollapsed((prev) => !prev)}
+              className="hidden lg:inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0a192f] hover:border-[#0a192f] hover:bg-slate-50 cursor-pointer"
+              title={desktopSidebarCollapsed ? 'Expand sidebar menu' : 'Collapse sidebar menu'}
+            >
+              {desktopSidebarCollapsed ? (
+                <>
+                  <ChevronRight className="w-4 h-4 text-[#00994d]" />
+                  <span>Menu</span>
+                </>
+              ) : (
+                <ChevronLeft className="w-4 h-4 text-slate-500" />
+              )}
             </button>
             <h1 className="text-sm sm:text-base font-bold text-[#0a192f]">
               {viewTitles[activeView]}
@@ -663,7 +696,11 @@ export const StudentDashboardPage: React.FC = () => {
         </header>
 
         {/* WORKSPACE CANVAS */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1320px] w-full mx-auto space-y-6">
+        <main
+          className={`flex-1 px-4 sm:px-6 lg:px-8 py-6 w-full mx-auto space-y-6 transition-all ${
+            activeView === 'modules' ? 'max-w-[1640px]' : 'max-w-[1320px]'
+          }`}
+        >
           {error && (
             <div className="no-print rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
               {error}
@@ -1504,12 +1541,28 @@ export const StudentDashboardPage: React.FC = () => {
               null;
 
             return (
-              <div className="grid lg:grid-cols-[310px_1fr] gap-5 items-start">
+              <div
+                className={`grid gap-5 items-start ${
+                  syllabusCollapsed ? 'grid-cols-1' : 'lg:grid-cols-[310px_1fr]'
+                }`}
+              >
                 {/* LEFT SYLLABUS SIDEBAR (Collapsible Weeks — TS Academy Style) */}
+                {!syllabusCollapsed && (
                 <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
                   <div className="p-4 border-b border-slate-200 bg-[#f8fafc]">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#00994d]">
-                      {overview.cohort.code}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#00994d]">
+                        {overview.cohort.code}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSyllabusCollapsed(true)}
+                        className="hidden lg:inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:border-[#0a192f] cursor-pointer"
+                        title="Expand course viewer"
+                      >
+                        <ChevronLeft className="w-3 h-3" />
+                        Hide
+                      </button>
                     </div>
                     <h2 className="mt-0.5 text-sm font-bold text-[#0a192f]">
                       {overview.cohort.name}
@@ -1694,12 +1747,24 @@ export const StudentDashboardPage: React.FC = () => {
                     )}
                   </div>
                 </div>
+                )}
 
                 {/* RIGHT MAIN STAGE: FULL PDF VIEWER OR CLASS REPLAY PLAYER */}
                 <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col">
                   {/* Top Content Toolbar (TS Academy / Thinkific Style) */}
                   <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
-                    <div>
+                    <div className="flex items-center gap-3">
+                      {syllabusCollapsed && (
+                        <button
+                          type="button"
+                          onClick={() => setSyllabusCollapsed(false)}
+                          className="hidden lg:inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4 text-[#00994d]" />
+                          Syllabus
+                        </button>
+                      )}
+                      <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-[#00994d]">
                         {courseStageMode === 'outline'
                           ? `${overview.cohort.code} · Course Outline`
@@ -1718,6 +1783,7 @@ export const StudentDashboardPage: React.FC = () => {
                             ? selectedReplay.title
                             : 'Select a Module'}
                       </h3>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -1761,7 +1827,11 @@ export const StudentDashboardPage: React.FC = () => {
                   {(courseStageMode === 'pdf' || courseStageMode === 'outline') && slideUrl ? (
                     <div
                       ref={pdfContainerRef}
-                      className="bg-[#525659] w-full h-[72vh] min-h-[540px] relative"
+                      className={`bg-[#525659] w-full relative ${
+                        syllabusCollapsed || desktopSidebarCollapsed
+                          ? 'h-[80vh] min-h-[640px]'
+                          : 'h-[74vh] min-h-[560px]'
+                      }`}
                     >
                       <iframe
                         src={`${slideUrl}#toolbar=1&navpanes=0&scrollbar=1`}

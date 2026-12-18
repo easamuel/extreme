@@ -46,7 +46,7 @@ export const PricingPage: React.FC = () => {
                   {[
                     'Full cohort curriculum and structured weekly modules',
                     'Direct practitioner reviews on every weekly submission',
-                    'Proctored timed assessments inside your student console',
+                    'Proctored timed assessments inside your student dashboard',
                     'Official ExtremeSolutions Certificate of Proficiency upon graduation',
                     'Card, Bank Transfer, USSD, and scholarship coupon support',
                   ].map((item) => (

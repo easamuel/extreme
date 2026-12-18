@@ -96,12 +96,18 @@ export function formatNgn(amount: number): string {
 
 export async function uploadSlideFile(
   endpoint: '/admin/uploads/slide' | '/tutor/uploads/slide',
-  file: File
-): Promise<{ url: string; originalName: string; sizeBytes: number }> {
+  file: File,
+  meta?: { title?: string; subtitle?: string }
+): Promise<{ url: string; originalName: string; sizeBytes: number; branded?: boolean }> {
   const formData = new FormData();
   formData.append('file', file);
-  return apiRequest<{ url: string; originalName: string; sizeBytes: number }>(endpoint, {
-    method: 'POST',
-    body: formData,
-  });
+  if (meta?.title) formData.append('title', meta.title);
+  if (meta?.subtitle) formData.append('subtitle', meta.subtitle);
+  return apiRequest<{ url: string; originalName: string; sizeBytes: number; branded?: boolean }>(
+    endpoint,
+    {
+      method: 'POST',
+      body: formData,
+    }
+  );
 }

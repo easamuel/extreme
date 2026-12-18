@@ -20,6 +20,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { generatePaymentReference, generateSecureToken, hashPassword, sha256Hex } from '../utils/crypto';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
 import { slideUploadMiddleware } from '../utils/uploads';
+import { brandPdfWithExtremeTemplate } from '../services/pdf-branding.service';
 import {
   EMAIL_TEMPLATES,
   sendAcademyEmail,
@@ -289,10 +290,10 @@ router.delete('/modules/:id', async (req: Request, res: Response) => {
 });
 
 /**
- * Direct PDF / PPTX Slide Upload for Class Modules
+ * Direct PDF / PPTX Slide Upload for Class Modules (Auto-branded with ExtremeSolutions Template & Watermark)
  */
 router.post('/uploads/slide', (req: Request, res: Response) => {
-  slideUploadMiddleware.single('file')(req, res, (err) => {
+  slideUploadMiddleware.single('file')(req, res, async (err) => {
     if (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Slide upload failed.' });
       return;
@@ -301,10 +302,16 @@ router.post('/uploads/slide', (req: Request, res: Response) => {
       res.status(400).json({ error: 'Please select a PDF, PPT, or PPTX file to upload.' });
       return;
     }
+    const branded = await brandPdfWithExtremeTemplate(req.file.path, {
+      originalName: req.file.originalname,
+      customTitle: typeof req.body?.title === 'string' ? req.body.title : undefined,
+      subtitle: typeof req.body?.subtitle === 'string' ? req.body.subtitle : undefined,
+    });
     res.status(201).json({
       url: `/api/uploads/slides/${req.file.filename}`,
       originalName: req.file.originalname,
       sizeBytes: req.file.size,
+      branded,
     });
   });
 });

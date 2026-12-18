@@ -5,6 +5,7 @@ import { prisma } from '../config/prisma';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
 import { slideUploadMiddleware } from '../utils/uploads';
+import { brandPdfWithExtremeTemplate } from '../services/pdf-branding.service';
 
 const router = Router();
 
@@ -297,7 +298,7 @@ const tutorAssignmentSchema = z.object({
 });
 
 router.post('/uploads/slide', (req: Request, res: Response) => {
-  slideUploadMiddleware.single('file')(req, res, (err) => {
+  slideUploadMiddleware.single('file')(req, res, async (err) => {
     if (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Slide upload failed.' });
       return;
@@ -306,10 +307,16 @@ router.post('/uploads/slide', (req: Request, res: Response) => {
       res.status(400).json({ error: 'Please select a PDF, PPT, or PPTX file to upload.' });
       return;
     }
+    const branded = await brandPdfWithExtremeTemplate(req.file.path, {
+      originalName: req.file.originalname,
+      customTitle: typeof req.body?.title === 'string' ? req.body.title : undefined,
+      subtitle: typeof req.body?.subtitle === 'string' ? req.body.subtitle : undefined,
+    });
     res.status(201).json({
       url: `/api/uploads/slides/${req.file.filename}`,
       originalName: req.file.originalname,
       sizeBytes: req.file.size,
+      branded,
     });
   });
 });

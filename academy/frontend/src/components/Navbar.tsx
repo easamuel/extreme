@@ -85,7 +85,7 @@ export const Navbar: React.FC = () => {
                     <LayoutDashboard className="w-3.5 h-3.5 text-[#00ff88]" />
                   )}
                   {user.role === 'ADMIN'
-                    ? 'Admin Console'
+                    ? 'Admin Dashboard'
                     : user.enrollmentStatus === 'PENDING_PAYMENT'
                       ? 'Complete Tuition'
                       : 'My Portal'}
@@ -156,7 +156,7 @@ export const Navbar: React.FC = () => {
                     onClick={() => setMobileOpen(false)}
                     className="w-full text-center rounded-full bg-[#0a192f] px-4 py-2.5 text-xs font-semibold text-white"
                   >
-                    {user.role === 'ADMIN' ? 'Admin Console' : 'My Portal'}
+                    {user.role === 'ADMIN' ? 'Admin Dashboard' : 'My Dashboard'}
                   </Link>
                   <button
                     type="button"

@@ -415,7 +415,7 @@ export const AdminDashboardPage: React.FC = () => {
         setAnnForm((f) => ({ ...f, cohortId: f.cohortId || firstId }));
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load admin console.');
+      setError(err instanceof ApiError ? err.message : 'Unable to load admin dashboard.');
     }
   }, [modForm.cohortId]);
 
@@ -712,7 +712,11 @@ export const AdminDashboardPage: React.FC = () => {
     setError('');
     setBanner('');
     try {
-      const uploaded = await uploadSlideFile('/admin/uploads/slide', file);
+      const targetCohort = cohorts.find((c) => c.id === cohortId);
+      const uploaded = await uploadSlideFile('/admin/uploads/slide', file, {
+        title: `${targetCohort?.name || 'Cohort'} — Course Outline`,
+        subtitle: `Official Programme Syllabus · ${targetCohort?.code || 'ExtremeSolutions Academy'}`,
+      });
       await apiRequest(`/admin/cohorts/${cohortId}/outline`, {
         method: 'PATCH',
         body: JSON.stringify({ courseOutlineUrl: uploaded.url }),
@@ -733,7 +737,13 @@ export const AdminDashboardPage: React.FC = () => {
     setError('');
     setBanner('');
     try {
-      const res = await uploadSlideFile('/admin/uploads/slide', file);
+      const targetCohort = cohorts.find((c) => c.id === (modForm.cohortId || selectedCohortId));
+      const res = await uploadSlideFile('/admin/uploads/slide', file, {
+        title: modForm.title || undefined,
+        subtitle: targetCohort
+          ? `Week ${modForm.weekNumber} · ${targetCohort.name}`
+          : `Week ${modForm.weekNumber} · ExtremeSolutions Academy`,
+      });
       setModForm((f) => ({ ...f, slideResourceUrl: res.url }));
       const msg = `Uploaded "${res.originalName}" (${Math.max(1, Math.round(res.sizeBytes / 1024))} KB). Click Save/Update Module below to attach.`;
       setSlideUploadStatus({ type: 'ok', text: msg });

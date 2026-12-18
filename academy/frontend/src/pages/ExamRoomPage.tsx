@@ -360,7 +360,7 @@ export const ExamRoomPage: React.FC = () => {
                 to="/dashboard"
                 className="rounded-lg border border-slate-300 px-5 py-3 text-xs font-semibold text-slate-700 text-center hover:bg-slate-50"
               >
-                Return to Console
+                Return to Dashboard
               </Link>
             </div>
           </div>

@@ -52,7 +52,7 @@ export const AdminLoginPage: React.FC = () => {
             EXTREMESOLUTIONS // RESTRICTED ACCESS
           </div>
           <h1 className="font-editorial mt-2 text-2xl font-medium text-white">
-            Administration Console
+            Administration Dashboard
           </h1>
         </div>
 
@@ -106,7 +106,7 @@ export const AdminLoginPage: React.FC = () => {
             disabled={submitting}
             className="w-full bg-[#00ff88] px-5 py-3 text-xs font-bold uppercase tracking-wider text-[#0A0D12] hover:bg-[#00cc6a] disabled:opacity-60 transition-colors cursor-pointer"
           >
-            {submitting ? 'Authenticating...' : 'Sign In to Admin Console'}
+            {submitting ? 'Authenticating...' : 'Sign In to Admin Dashboard'}
           </button>
         </form>
       </div>

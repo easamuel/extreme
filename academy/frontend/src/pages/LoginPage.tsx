@@ -47,7 +47,7 @@ export const LoginPage: React.FC = () => {
     <div className="min-h-[78vh] bg-[#f8fafc] flex items-center justify-center py-12 px-4 sm:px-6">
       <SeoHead
         title="Student Login | ExtremeSolutions Academy"
-        description="Sign in to your ExtremeSolutions Academy student console."
+        description="Sign in to your ExtremeSolutions Academy student dashboard."
         path="/login"
         noindex
       />
