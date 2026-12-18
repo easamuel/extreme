@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, ChevronDown, Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { TRACK_LABELS, Track, useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 import { SeoHead } from '../components/SeoHead';
@@ -34,6 +34,9 @@ export const RegisterPage: React.FC = () => {
 
   const [track, setTrack] = useState<Track>(initialTrack);
   const [changingTrack, setChangingTrack] = useState(!hasPreselectedTrack);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -42,6 +45,25 @@ export const RegisterPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,9 +98,10 @@ export const RegisterPage: React.FC = () => {
         path="/register"
         noindex
       />
+
       <div className="mx-auto max-w-2xl">
-        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
-          <div className="bg-[#0a192f] px-6 sm:px-8 py-6 border-b border-white/10">
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-visible shadow-sm">
+          <div className="rounded-t-2xl bg-[#0a192f] px-6 sm:px-8 py-6 border-b border-white/10">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#00ff88]">
               Step 1 of 2 · Enrolment
             </span>
@@ -97,7 +120,7 @@ export const RegisterPage: React.FC = () => {
               </div>
             )}
 
-            {/* If pre-selected from homepage/course page, lock it cleanly so user does not select twice */}
+            {/* Pre-selected locked state OR custom brand-matched dropdown */}
             {!changingTrack ? (
               <div className="rounded-xl border border-[#00994d]/30 bg-[#00994d]/5 px-4 py-3.5 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
@@ -111,38 +134,69 @@ export const RegisterPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setChangingTrack(true)}
-                  className="text-xs font-semibold text-slate-600 hover:text-[#0a192f] underline cursor-pointer"
+                  onClick={() => {
+                    setChangingTrack(true);
+                    setDropdownOpen(true);
+                  }}
+                  className="text-xs font-semibold text-[#0a192f] hover:text-[#00994d] underline cursor-pointer"
                 >
                   Change
                 </button>
               </div>
             ) : (
-              <div>
-                <label
-                  htmlFor="programme-select"
-                  className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2"
-                >
+              <div ref={dropdownRef} className="relative">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
                   Select Programme
                 </label>
-                <div className="relative">
-                  <select
-                    id="programme-select"
-                    value={track}
-                    onChange={(e) => {
-                      setTrack(e.target.value as Track);
-                      setChangingTrack(false);
-                    }}
-                    className="w-full appearance-none rounded-lg border border-slate-300 bg-white pl-3.5 pr-10 py-3 text-sm font-semibold text-[#0a192f] focus:border-[#1e3a5f] focus:outline-none cursor-pointer"
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={dropdownOpen}
+                  onClick={() => setDropdownOpen((prev) => !prev)}
+                  className={`w-full flex items-center justify-between rounded-xl border px-4 py-3 text-left text-sm font-semibold transition-all cursor-pointer ${
+                    dropdownOpen
+                      ? 'border-[#00994d] bg-white text-[#0a192f] ring-2 ring-[#00994d]/15'
+                      : 'border-slate-300 bg-white text-[#0a192f] hover:border-[#0a192f]'
+                  }`}
+                >
+                  <span>{TRACK_LABELS[track]}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#0a192f] transition-transform duration-200 ${
+                      dropdownOpen ? 'rotate-180 text-[#00994d]' : ''
+                    }`}
+                  />
+                </button>
+
+                {dropdownOpen && (
+                  <ul
+                    role="listbox"
+                    className="absolute left-0 right-0 z-30 mt-2 rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_16px_40px_rgba(10,25,47,0.12)] space-y-1"
                   >
-                    {TRACK_OPTIONS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.title}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                </div>
+                    {TRACK_OPTIONS.map((item) => {
+                      const isSelected = track === item.value;
+                      return (
+                        <li key={item.value} role="option" aria-selected={isSelected}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTrack(item.value);
+                              setDropdownOpen(false);
+                              setChangingTrack(false);
+                            }}
+                            className={`w-full flex items-center justify-between rounded-lg px-3.5 py-2.5 text-left text-sm font-semibold transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#0a192f] text-white'
+                                : 'bg-white text-[#0a192f] hover:bg-[#00994d]/10 hover:text-[#0a192f]'
+                            }`}
+                          >
+                            <span>{item.title}</span>
+                            {isSelected && <Check className="w-4 h-4 text-[#00ff88]" />}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
             )}
 
@@ -157,7 +211,7 @@ export const RegisterPage: React.FC = () => {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Chinedu Okafor"
-                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#00994d] focus:outline-none"
               />
             </div>
 
@@ -171,7 +225,7 @@ export const RegisterPage: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@domain.com"
-                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#00994d] focus:outline-none"
               />
             </div>
 
@@ -186,7 +240,7 @@ export const RegisterPage: React.FC = () => {
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="0803 000 0000"
-                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#00994d] focus:outline-none"
                 />
               </div>
               <div>
@@ -198,7 +252,7 @@ export const RegisterPage: React.FC = () => {
                   value={whatsappNumber}
                   onChange={(e) => setWhatsappNumber(e.target.value)}
                   placeholder="Same as phone if blank"
-                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#00994d] focus:outline-none"
                 />
               </div>
             </div>
@@ -215,7 +269,7 @@ export const RegisterPage: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 8 chars (uppercase, lowercase, number)"
-                  className="w-full rounded-lg border border-slate-300 pl-3.5 pr-11 py-2.5 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 pl-3.5 pr-11 py-2.5 text-sm text-slate-900 focus:border-[#00994d] focus:outline-none"
                 />
                 <button
                   type="button"
@@ -231,7 +285,7 @@ export const RegisterPage: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#0c1f3a] px-5 py-3 text-sm font-bold text-white hover:bg-[#1e3a5f] disabled:opacity-60 transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#0a192f] px-5 py-3 text-sm font-bold text-white hover:bg-[#00994d] disabled:opacity-60 transition-colors cursor-pointer"
             >
               {submitting ? 'Creating Account...' : 'Continue to Tuition Checkout'}
               <ArrowRight className="w-4 h-4" />
@@ -239,7 +293,7 @@ export const RegisterPage: React.FC = () => {
 
             <div className="pt-2 text-center text-xs text-slate-500">
               Already registered?{' '}
-              <Link to="/login" className="font-semibold text-[#1e3a5f] hover:underline">
+              <Link to="/login" className="font-semibold text-[#0a192f] hover:text-[#00994d] hover:underline">
                 Sign in
               </Link>
             </div>
