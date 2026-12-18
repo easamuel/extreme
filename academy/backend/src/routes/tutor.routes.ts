@@ -4,7 +4,12 @@ import { AnnouncementPriority, AssignmentType, SubmissionStatus, UserRole } from
 import { prisma } from '../config/prisma';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
-import { slideUploadMiddleware, videoUploadMiddleware, VIDEO_RETENTION_HOURS } from '../utils/uploads';
+import {
+  imageUploadMiddleware,
+  slideUploadMiddleware,
+  videoUploadMiddleware,
+  VIDEO_RETENTION_HOURS,
+} from '../utils/uploads';
 import { brandPdfWithExtremeTemplate } from '../services/pdf-branding.service';
 
 const router = Router();
@@ -70,6 +75,7 @@ router.get('/overview', async (req: Request, res: Response) => {
       orderBy: [{ cohortId: 'asc' }, { weekNumber: 'asc' }],
       include: {
         cohort: { select: { id: true, name: true, code: true } },
+        topics: { orderBy: { orderIndex: 'asc' } },
         assignments: {
           orderBy: { deadline: 'asc' },
           select: { id: true, type: true, title: true, deadline: true, maxScore: true, isRequired: true },
@@ -354,6 +360,194 @@ router.post('/uploads/video', (req: Request, res: Response) => {
       retentionHours: VIDEO_RETENTION_HOURS,
     });
   });
+});
+
+router.post('/uploads/image', (req: Request, res: Response) => {
+  imageUploadMiddleware.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Image upload failed.' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'Please select a PNG, JPG, or WebP image file to upload.' });
+      return;
+    }
+    res.status(201).json({
+      url: `/api/uploads/images/${req.file.filename}`,
+      originalName: req.file.originalname,
+      sizeBytes: req.file.size,
+    });
+  });
+});
+
+const tutorTopicSchema = z.object({
+  orderIndex: z.number().int().min(1).max(100).optional(),
+  title: z.string().min(2).max(200),
+  content: z.string().max(15000).optional().or(z.literal('')),
+  slideResourceUrl: z.string().max(1024).optional().or(z.literal('')),
+  slideImages: z
+    .array(
+      z.object({
+        url: z.string().min(1).max(1024),
+        caption: z.string().max(300).optional().or(z.literal('')),
+      })
+    )
+    .max(20)
+    .optional(),
+  videoUrl: z.string().max(1024).optional().or(z.literal('')),
+  isPublished: z.boolean().default(true),
+});
+
+function sanitizeTutorImages(
+  images?: Array<{ url: string; caption?: string }>
+): Array<{ url: string; caption: string }> {
+  if (!images || !Array.isArray(images)) return [];
+  const cleaned: Array<{ url: string; caption: string }> = [];
+  for (const img of images) {
+    const cleanUrl = sanitizeHttpUrl(img.url);
+    if (cleanUrl) {
+      cleaned.push({ url: cleanUrl, caption: sanitizePlainText(img.caption || '') });
+    }
+  }
+  return cleaned;
+}
+
+router.post('/modules/:moduleId/topics', async (req: Request, res: Response) => {
+  const parsed = tutorTopicSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid topic payload.' });
+    return;
+  }
+
+  const moduleId = String(req.params.moduleId);
+  const mod = await prisma.module.findUnique({
+    where: { id: moduleId },
+    select: { id: true, cohortId: true },
+  });
+  if (!mod) {
+    res.status(404).json({ error: 'Module not found.' });
+    return;
+  }
+
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(mod.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: module belongs to an unassigned cohort.' });
+    return;
+  }
+
+  const existingCount = await prisma.moduleTopic.count({ where: { moduleId } });
+  const cleanVideo = parsed.data.videoUrl ? sanitizeHttpUrl(parsed.data.videoUrl) : null;
+  const isLocalVideo = Boolean(cleanVideo && cleanVideo.startsWith('/api/uploads/videos/'));
+  const now = new Date();
+
+  const topic = await prisma.moduleTopic.create({
+    data: {
+      moduleId,
+      orderIndex: parsed.data.orderIndex ?? existingCount + 1,
+      title: sanitizePlainText(parsed.data.title),
+      content: sanitizePlainText(parsed.data.content || ''),
+      slideResourceUrl: parsed.data.slideResourceUrl
+        ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
+        : null,
+      slideImagesJson: sanitizeTutorImages(parsed.data.slideImages),
+      videoUrl: cleanVideo,
+      ...(isLocalVideo
+        ? {
+            videoUploadedAt: now,
+            videoExpiresAt: new Date(now.getTime() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000),
+          }
+        : {}),
+      isPublished: parsed.data.isPublished,
+    },
+  });
+
+  res.status(201).json({ topic });
+});
+
+router.patch('/topics/:topicId', async (req: Request, res: Response) => {
+  const parsed = tutorTopicSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid topic update payload.' });
+    return;
+  }
+
+  const topicId = String(req.params.topicId);
+  const existing = await prisma.moduleTopic.findUnique({
+    where: { id: topicId },
+    include: { module: { select: { cohortId: true } } },
+  });
+  if (!existing) {
+    res.status(404).json({ error: 'Topic not found.' });
+    return;
+  }
+
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(existing.module.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: topic belongs to an unassigned cohort.' });
+    return;
+  }
+
+  const cleanVideo =
+    parsed.data.videoUrl !== undefined
+      ? parsed.data.videoUrl
+        ? sanitizeHttpUrl(parsed.data.videoUrl)
+        : null
+      : existing.videoUrl;
+  const videoChanged = parsed.data.videoUrl !== undefined && cleanVideo !== existing.videoUrl;
+  const isLocalVideo = Boolean(cleanVideo && cleanVideo.startsWith('/api/uploads/videos/'));
+  const now = new Date();
+
+  const topic = await prisma.moduleTopic.update({
+    where: { id: topicId },
+    data: {
+      ...(parsed.data.orderIndex !== undefined ? { orderIndex: parsed.data.orderIndex } : {}),
+      ...(parsed.data.title !== undefined ? { title: sanitizePlainText(parsed.data.title) } : {}),
+      ...(parsed.data.content !== undefined
+        ? { content: sanitizePlainText(parsed.data.content || '') }
+        : {}),
+      ...(parsed.data.slideResourceUrl !== undefined
+        ? {
+            slideResourceUrl: parsed.data.slideResourceUrl
+              ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
+              : null,
+          }
+        : {}),
+      ...(parsed.data.slideImages !== undefined
+        ? { slideImagesJson: sanitizeTutorImages(parsed.data.slideImages) }
+        : {}),
+      ...(parsed.data.videoUrl !== undefined ? { videoUrl: cleanVideo } : {}),
+      ...(videoChanged
+        ? isLocalVideo
+          ? {
+              videoUploadedAt: now,
+              videoExpiresAt: new Date(now.getTime() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000),
+            }
+          : { videoUploadedAt: null, videoExpiresAt: null }
+        : {}),
+      ...(parsed.data.isPublished !== undefined ? { isPublished: parsed.data.isPublished } : {}),
+    },
+  });
+
+  res.json({ topic });
+});
+
+router.delete('/topics/:topicId', async (req: Request, res: Response) => {
+  const topicId = String(req.params.topicId);
+  const existing = await prisma.moduleTopic.findUnique({
+    where: { id: topicId },
+    include: { module: { select: { cohortId: true } } },
+  });
+  if (!existing) {
+    res.status(404).json({ error: 'Topic not found.' });
+    return;
+  }
+  const cohortIds = await getAssignedCohortIds(req.user!.id, req.user!.role);
+  if (!cohortIds.includes(existing.module.cohortId)) {
+    res.status(403).json({ error: 'Forbidden: topic belongs to an unassigned cohort.' });
+    return;
+  }
+  await prisma.moduleTopic.delete({ where: { id: topicId } });
+  res.json({ deleted: true });
 });
 
 router.patch('/cohorts/:id/outline', async (req: Request, res: Response) => {

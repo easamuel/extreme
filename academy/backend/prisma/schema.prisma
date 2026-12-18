@@ -126,6 +126,7 @@ model User {
   chatSessionsJoined      ChatSession[]           @relation("ChatAdmin")
   tutorAssignments        TutorCohortAssignment[]
   moduleCompletions       ModuleCompletion[]
+  topicCompletions        TopicCompletion[]
   refreshTokens           RefreshToken[]
 
   @@index([cohortId])
@@ -226,6 +227,7 @@ model Module {
   updatedAt        DateTime  @updatedAt
 
   cohort      Cohort             @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  topics      ModuleTopic[]
   assignments Assignment[]
   assessments Assessment[]
   completions ModuleCompletion[]
@@ -233,6 +235,43 @@ model Module {
   @@unique([cohortId, weekNumber])
   @@index([cohortId, isPublished])
   @@map("modules")
+}
+
+model ModuleTopic {
+  id               String    @id @default(cuid())
+  moduleId         String
+  orderIndex       Int       @default(1)
+  title            String    @db.VarChar(200)
+  content          String    @db.Text
+  slideResourceUrl String?   @db.VarChar(1024)
+  slideImagesJson  Json?
+  videoUrl         String?   @db.VarChar(1024)
+  videoUploadedAt  DateTime?
+  videoExpiresAt   DateTime?
+  isPublished      Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  module      Module            @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  completions TopicCompletion[]
+
+  @@index([moduleId, orderIndex])
+  @@map("module_topics")
+}
+
+model TopicCompletion {
+  id          String   @id @default(cuid())
+  userId      String
+  topicId     String
+  completedAt DateTime @default(now())
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic ModuleTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, topicId])
+  @@index([userId])
+  @@index([topicId])
+  @@map("topic_completions")
 }
 
 model Assignment {

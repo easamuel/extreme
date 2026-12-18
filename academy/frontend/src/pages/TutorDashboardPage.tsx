@@ -26,6 +26,7 @@ import { useAuth } from '../context/AuthContext';
 import { ApiError, apiRequest, uploadClassVideoFile, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
+import { TopicStudioModal, type ModuleTopicItem } from '../components/TopicStudioModal';
 import {
   downloadQuizExcelTemplate,
   parseQuizSpreadsheet,
@@ -68,6 +69,7 @@ interface TutorModule {
   slideResourceUrl: string | null;
   isPublished: boolean;
   cohort: { id: string; name: string; code: string };
+  topics?: ModuleTopicItem[];
   _count: { assignments: number };
 }
 
@@ -228,6 +230,14 @@ export const TutorDashboardPage: React.FC = () => {
     }>
   >([]);
   const [stagedExcelQuestions, setStagedExcelQuestions] = useState<ParsedQuizQuestion[]>([]);
+  const [topicStudio, setTopicStudio] = useState<{
+    cohortCode: string;
+    moduleId: string;
+    weekNumber: number;
+    moduleTitle: string;
+    existingTopic: ModuleTopicItem | null;
+    nextOrderIndex: number;
+  } | null>(null);
   const [importingExcel, setImportingExcel] = useState(false);
   const [showQuizPreview, setShowQuizPreview] = useState(false);
   const [qForm, setQForm] = useState({
@@ -1363,13 +1373,29 @@ export const TutorDashboardPage: React.FC = () => {
                   </h3>
                 <div className="space-y-2.5 max-h-[520px] overflow-y-auto">
                   {data.modules.map((m) => (
-                    <div key={m.id} className="rounded-xl border border-slate-200 p-3.5 text-xs">
-                      <div className="flex items-center justify-between gap-2">
+                    <div key={m.id} className="rounded-xl border border-slate-200 p-3.5 text-xs space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-[#00994d]">
                           {m.cohort.code} · Week {m.weekNumber}
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-slate-500">{m._count.assignments} tasks</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTopicStudio({
+                                cohortCode: m.cohort.code,
+                                moduleId: m.id,
+                                weekNumber: m.weekNumber,
+                                moduleTitle: m.title,
+                                existingTopic: null,
+                                nextOrderIndex: (m.topics?.length ?? 0) + 1,
+                              })
+                            }
+                            className="rounded bg-[#00994d] px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                          >
+                            + Add Topic
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -1390,12 +1416,91 @@ export const TutorDashboardPage: React.FC = () => {
                             }}
                             className="rounded border border-[#0a192f] px-2 py-0.5 text-[10px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white cursor-pointer"
                           >
-                            Edit
+                            Edit Week
                           </button>
                         </div>
                       </div>
-                      <div className="font-bold text-[#0a192f] mt-1">{m.title}</div>
-                      <div className="text-slate-500 mt-0.5 line-clamp-2">{m.summary}</div>
+                      <div className="font-bold text-[#0a192f]">{m.title}</div>
+                      <div className="text-slate-500 line-clamp-2">{m.summary}</div>
+
+                      {/* Topics under this Week */}
+                      <div className="pl-3 border-l-2 border-[#0a192f]/20 space-y-1.5 pt-1">
+                        {m.topics && m.topics.length > 0 ? (
+                          m.topics.map((topic) => {
+                            const imgCount = Array.isArray(topic.slideImagesJson)
+                              ? topic.slideImagesJson.length
+                              : 0;
+                            return (
+                              <div
+                                key={topic.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#f8fafc] px-3 py-2 text-[11px]"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold text-[#00994d] mr-1.5">
+                                    Topic {topic.orderIndex}:
+                                  </span>
+                                  <span className="font-semibold text-[#0a192f]">{topic.title}</span>
+                                  <div className="mt-0.5 flex flex-wrap gap-2 text-[10px] text-slate-500">
+                                    {topic.slideResourceUrl && (
+                                      <span className="text-[#00994d] font-semibold">PDF Slide</span>
+                                    )}
+                                    {imgCount > 0 && (
+                                      <span className="text-[#0a192f] font-semibold">
+                                        {imgCount} Slide {imgCount === 1 ? 'Image' : 'Images'}
+                                      </span>
+                                    )}
+                                    {topic.videoUrl && <span>Video</span>}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setTopicStudio({
+                                        cohortCode: m.cohort.code,
+                                        moduleId: m.id,
+                                        weekNumber: m.weekNumber,
+                                        moduleTitle: m.title,
+                                        existingTopic: topic,
+                                        nextOrderIndex: topic.orderIndex,
+                                      })
+                                    }
+                                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                                  >
+                                    Edit &amp; Preview
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      if (!window.confirm(`Delete Topic "${topic.title}"?`)) return;
+                                      try {
+                                        await apiRequest(`/tutor/topics/${topic.id}`, {
+                                          method: 'DELETE',
+                                        });
+                                        setBanner(`Topic "${topic.title}" deleted.`);
+                                        await loadData();
+                                      } catch (err) {
+                                        setError(
+                                          err instanceof ApiError
+                                            ? err.message
+                                            : 'Unable to delete topic.'
+                                        );
+                                      }
+                                    }}
+                                    className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="text-[11px] text-slate-400 italic">
+                            No topics added yet — click &ldquo;+ Add Topic&rdquo; to upload topic slides &amp; images.
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ))}
                   {data.modules.length === 0 && (
@@ -1975,6 +2080,24 @@ export const TutorDashboardPage: React.FC = () => {
           }
           questions={quizQuestions}
           onClose={() => setShowQuizPreview(false)}
+        />
+      )}
+
+      {topicStudio && (
+        <TopicStudioModal
+          role="tutor"
+          cohortCode={topicStudio.cohortCode}
+          moduleId={topicStudio.moduleId}
+          weekNumber={topicStudio.weekNumber}
+          moduleTitle={topicStudio.moduleTitle}
+          existingTopic={topicStudio.existingTopic}
+          nextOrderIndex={topicStudio.nextOrderIndex}
+          onClose={() => setTopicStudio(null)}
+          onSaved={async (msg) => {
+            setTopicStudio(null);
+            setBanner(msg);
+            await loadData();
+          }}
         />
       )}
     </div>

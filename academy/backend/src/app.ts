@@ -5,7 +5,12 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env';
 import { prisma } from './config/prisma';
-import { SLIDES_UPLOAD_DIR, VIDEOS_UPLOAD_DIR, VIDEO_RETENTION_HOURS } from './utils/uploads';
+import {
+  IMAGES_UPLOAD_DIR,
+  SLIDES_UPLOAD_DIR,
+  VIDEOS_UPLOAD_DIR,
+  VIDEO_RETENTION_HOURS,
+} from './utils/uploads';
 import {
   apiRateLimiter,
   ensureCsrfCookie,
@@ -112,6 +117,33 @@ export function createApp() {
       'Content-Disposition',
       `${isDownload ? 'attachment' : 'inline'}; filename="${filename}"`
     );
+    res.sendFile(filePath);
+  });
+
+  // Slide visual image delivery (PNG/JPG/WebP/GIF attached to topic slides)
+  app.get('/api/uploads/images/:filename', (req, res) => {
+    const filename = String(req.params.filename || '');
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename) || filename.includes('..')) {
+      res.status(400).json({ error: 'Invalid filename.' });
+      return;
+    }
+    const filePath = path.join(IMAGES_UPLOAD_DIR, filename);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Image not found.' });
+      return;
+    }
+    const ext = path.extname(filename).toLowerCase();
+    const contentType =
+      ext === '.jpg' || ext === '.jpeg'
+        ? 'image/jpeg'
+        : ext === '.webp'
+          ? 'image/webp'
+          : ext === '.gif'
+            ? 'image/gif'
+            : 'image/png';
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
     res.sendFile(filePath);
   });
 

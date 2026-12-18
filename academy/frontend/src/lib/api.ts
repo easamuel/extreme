@@ -149,3 +149,23 @@ export async function uploadClassVideoFile(
     body: formData,
   });
 }
+
+export async function uploadSlideImageFile(
+  endpoint: '/admin/uploads/image' | '/tutor/uploads/image',
+  file: File
+): Promise<{
+  url: string;
+  originalName: string;
+  sizeBytes: number;
+}> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiRequest<{
+    url: string;
+    originalName: string;
+    sizeBytes: number;
+  }>(endpoint, {
+    method: 'POST',
+    body: formData,
+  });
+}

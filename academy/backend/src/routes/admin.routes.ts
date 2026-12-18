@@ -19,7 +19,12 @@ import { env } from '../config/env';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { generatePaymentReference, generateSecureToken, hashPassword, sha256Hex } from '../utils/crypto';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
-import { slideUploadMiddleware, videoUploadMiddleware, VIDEO_RETENTION_HOURS } from '../utils/uploads';
+import {
+  imageUploadMiddleware,
+  slideUploadMiddleware,
+  videoUploadMiddleware,
+  VIDEO_RETENTION_HOURS,
+} from '../utils/uploads';
 import { brandPdfWithExtremeTemplate } from '../services/pdf-branding.service';
 import {
   EMAIL_TEMPLATES,
@@ -178,7 +183,10 @@ router.get('/cohorts', async (_req: Request, res: Response) => {
     include: {
       modules: {
         orderBy: { weekNumber: 'asc' },
-        include: { assignments: true },
+        include: {
+          assignments: true,
+          topics: { orderBy: { orderIndex: 'asc' } },
+        },
       },
       _count: { select: { students: true, assessments: true } },
     },
@@ -298,6 +306,162 @@ router.post('/modules', async (req: Request, res: Response) => {
 router.delete('/modules/:id', async (req: Request, res: Response) => {
   await prisma.module.delete({ where: { id: String(req.params.id) } });
   res.json({ deleted: true });
+});
+
+const topicImageSchema = z.object({
+  url: z.string().min(1).max(1024),
+  caption: z.string().max(300).optional().or(z.literal('')),
+});
+
+const topicPayloadSchema = z.object({
+  orderIndex: z.number().int().min(1).max(100).optional(),
+  title: z.string().min(2).max(200),
+  content: z.string().max(15000).optional().or(z.literal('')),
+  slideResourceUrl: z.string().max(1024).optional().or(z.literal('')),
+  slideImages: z.array(topicImageSchema).max(20).optional(),
+  videoUrl: z.string().max(1024).optional().or(z.literal('')),
+  isPublished: z.boolean().default(true),
+});
+
+function sanitizeSlideImages(
+  images?: Array<{ url: string; caption?: string }>
+): Array<{ url: string; caption: string }> {
+  if (!images || !Array.isArray(images)) return [];
+  const cleaned: Array<{ url: string; caption: string }> = [];
+  for (const img of images) {
+    const cleanUrl = sanitizeHttpUrl(img.url);
+    if (cleanUrl) {
+      cleaned.push({ url: cleanUrl, caption: sanitizePlainText(img.caption || '') });
+    }
+  }
+  return cleaned;
+}
+
+/**
+ * Create a Topic under a Week (Module)
+ */
+router.post('/modules/:moduleId/topics', async (req: Request, res: Response) => {
+  const parsed = topicPayloadSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid topic data.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const moduleId = String(req.params.moduleId);
+  const existingCount = await prisma.moduleTopic.count({ where: { moduleId } });
+  const cleanVideo = parsed.data.videoUrl ? sanitizeHttpUrl(parsed.data.videoUrl) : null;
+  const isLocalVideo = Boolean(cleanVideo && cleanVideo.startsWith('/api/uploads/videos/'));
+  const now = new Date();
+
+  const topic = await prisma.moduleTopic.create({
+    data: {
+      moduleId,
+      orderIndex: parsed.data.orderIndex ?? existingCount + 1,
+      title: sanitizePlainText(parsed.data.title),
+      content: sanitizePlainText(parsed.data.content || ''),
+      slideResourceUrl: parsed.data.slideResourceUrl
+        ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
+        : null,
+      slideImagesJson: sanitizeSlideImages(parsed.data.slideImages),
+      videoUrl: cleanVideo,
+      ...(isLocalVideo
+        ? {
+            videoUploadedAt: now,
+            videoExpiresAt: new Date(now.getTime() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000),
+          }
+        : {}),
+      isPublished: parsed.data.isPublished,
+    },
+  });
+
+  res.status(201).json({ topic });
+});
+
+/**
+ * Update a Topic under a Week (Module)
+ */
+router.patch('/topics/:topicId', async (req: Request, res: Response) => {
+  const parsed = topicPayloadSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid topic update payload.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const topicId = String(req.params.topicId);
+  const existing = await prisma.moduleTopic.findUnique({ where: { id: topicId } });
+  if (!existing) {
+    res.status(404).json({ error: 'Topic not found.' });
+    return;
+  }
+
+  const cleanVideo =
+    parsed.data.videoUrl !== undefined
+      ? parsed.data.videoUrl
+        ? sanitizeHttpUrl(parsed.data.videoUrl)
+        : null
+      : existing.videoUrl;
+  const videoChanged = parsed.data.videoUrl !== undefined && cleanVideo !== existing.videoUrl;
+  const isLocalVideo = Boolean(cleanVideo && cleanVideo.startsWith('/api/uploads/videos/'));
+  const now = new Date();
+
+  const topic = await prisma.moduleTopic.update({
+    where: { id: topicId },
+    data: {
+      ...(parsed.data.orderIndex !== undefined ? { orderIndex: parsed.data.orderIndex } : {}),
+      ...(parsed.data.title !== undefined ? { title: sanitizePlainText(parsed.data.title) } : {}),
+      ...(parsed.data.content !== undefined
+        ? { content: sanitizePlainText(parsed.data.content || '') }
+        : {}),
+      ...(parsed.data.slideResourceUrl !== undefined
+        ? {
+            slideResourceUrl: parsed.data.slideResourceUrl
+              ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
+              : null,
+          }
+        : {}),
+      ...(parsed.data.slideImages !== undefined
+        ? { slideImagesJson: sanitizeSlideImages(parsed.data.slideImages) }
+        : {}),
+      ...(parsed.data.videoUrl !== undefined ? { videoUrl: cleanVideo } : {}),
+      ...(videoChanged
+        ? isLocalVideo
+          ? {
+              videoUploadedAt: now,
+              videoExpiresAt: new Date(now.getTime() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000),
+            }
+          : { videoUploadedAt: null, videoExpiresAt: null }
+        : {}),
+      ...(parsed.data.isPublished !== undefined ? { isPublished: parsed.data.isPublished } : {}),
+    },
+  });
+
+  res.json({ topic });
+});
+
+router.delete('/topics/:topicId', async (req: Request, res: Response) => {
+  await prisma.moduleTopic.delete({ where: { id: String(req.params.topicId) } });
+  res.json({ deleted: true });
+});
+
+/**
+ * Direct Image Upload for Topic Slides (PNG, JPG, WebP, GIF)
+ */
+router.post('/uploads/image', (req: Request, res: Response) => {
+  imageUploadMiddleware.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Image upload failed.' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'Please select a PNG, JPG, or WebP image file to upload.' });
+      return;
+    }
+    res.status(201).json({
+      url: `/api/uploads/images/${req.file.filename}`,
+      originalName: req.file.originalname,
+      sizeBytes: req.file.size,
+    });
+  });
 });
 
 /**

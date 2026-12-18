@@ -78,7 +78,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
     return;
   }
 
-  const [cohort, modules, announcements, submissions, attempts, certificate, billing, completions] = await Promise.all([
+  const [cohort, modules, announcements, submissions, attempts, certificate, billing, completions, topicCompletions] = await Promise.all([
     prisma.cohort.findUnique({
       where: { id: cohortId },
       select: {
@@ -96,6 +96,10 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       where: { cohortId, isPublished: true },
       orderBy: { weekNumber: 'asc' },
       include: {
+        topics: {
+          where: { isPublished: true },
+          orderBy: { orderIndex: 'asc' },
+        },
         assignments: {
           select: { id: true, title: true, deadline: true, maxScore: true, isRequired: true },
         },
@@ -153,6 +157,10 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       where: { userId },
       select: { moduleId: true },
     }),
+    prisma.topicCompletion.findMany({
+      where: { userId },
+      select: { topicId: true },
+    }),
   ]);
 
   const now = new Date();
@@ -174,7 +182,15 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
   ).length;
 
   const completedModuleSet = new Set(completions.map((c) => c.moduleId));
-  const completedModulesCount = modules.filter((m) => completedModuleSet.has(m.id)).length;
+  const completedTopicSet = new Set(topicCompletions.map((c) => c.topicId));
+  const allTopics = modules.flatMap((m) => m.topics);
+  const completedTopicsCount = allTopics.filter((t) => completedTopicSet.has(t.id)).length;
+  const completedModulesCount = modules.filter((m) => {
+    if (m.topics.length > 0) {
+      return m.topics.every((t) => completedTopicSet.has(t.id)) || completedModuleSet.has(m.id);
+    }
+    return completedModuleSet.has(m.id);
+  }).length;
 
   const passedAssessmentsCount = attempts.filter((a) => a.passed).length;
   const averageScore =
@@ -238,9 +254,23 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         ...m,
         replayVideoUrl: expired ? null : m.replayVideoUrl,
         replayExpiresAt: expired ? null : m.replayExpiresAt,
+        topics: m.topics.map((t) => {
+          const topicExpired = Boolean(t.videoExpiresAt && new Date(t.videoExpiresAt) <= now);
+          return {
+            ...t,
+            videoUrl: topicExpired ? null : t.videoUrl,
+            videoExpiresAt: topicExpired ? null : t.videoExpiresAt,
+            slideImages: Array.isArray(t.slideImagesJson) ? t.slideImagesJson : [],
+          };
+        }),
       };
     }),
     completedModuleIds: Array.from(completedModuleSet),
+    completedTopicIds: Array.from(completedTopicSet),
+    topicsProgress: {
+      total: allTopics.length,
+      completed: completedTopicsCount,
+    },
     announcements,
     attempts,
     certificate,
@@ -337,6 +367,137 @@ router.post(
     } catch (err) {
       console.error('[student/complete] failed:', err);
       res.status(500).json({ error: 'Unable to save lesson completion. Please try again.' });
+    }
+  }
+);
+
+/**
+ * Mark or unmark an individual Topic complete and auto-sync parent Week (Module) completion.
+ */
+router.post(
+  '/student/topics/:topicId/complete',
+  requireAuth,
+  requireActiveEnrollment,
+  async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+      const userId = req.user!.id;
+      const topicId = String(req.params.topicId);
+      const markComplete = req.body?.completed !== false;
+
+      const topic = await prisma.moduleTopic.findUnique({
+        where: { id: topicId },
+        include: { module: { select: { id: true, cohortId: true, isPublished: true } } },
+      });
+
+      if (
+        !topic ||
+        !topic.isPublished ||
+        !topic.module.isPublished ||
+        (req.user!.role !== UserRole.ADMIN && topic.module.cohortId !== req.user!.cohortId)
+      ) {
+        res.status(404).json({ error: 'Topic not found for your cohort.' });
+        return;
+      }
+
+      if (markComplete) {
+        await prisma.topicCompletion.upsert({
+          where: { userId_topicId: { userId, topicId } },
+          update: { completedAt: new Date() },
+          create: { userId, topicId },
+        });
+      } else {
+        await prisma.topicCompletion.deleteMany({
+          where: { userId, topicId },
+        });
+      }
+
+      // Auto-sync parent module completion based on all published topics in that week
+      const siblingTopics = await prisma.moduleTopic.findMany({
+        where: { moduleId: topic.moduleId, isPublished: true },
+        select: { id: true },
+      });
+      const completedSiblingCount = await prisma.topicCompletion.count({
+        where: { userId, topicId: { in: siblingTopics.map((s) => s.id) } },
+      });
+      if (siblingTopics.length > 0 && completedSiblingCount === siblingTopics.length) {
+        await prisma.moduleCompletion.upsert({
+          where: { userId_moduleId: { userId, moduleId: topic.moduleId } },
+          update: { completedAt: new Date() },
+          create: { userId, moduleId: topic.moduleId },
+        });
+      } else {
+        await prisma.moduleCompletion.deleteMany({
+          where: { userId, moduleId: topic.moduleId },
+        });
+      }
+
+      const [modules, modCompletions, topCompletions, submissions, attempts] = await Promise.all([
+        prisma.module.findMany({
+          where: { cohortId: topic.module.cohortId, isPublished: true },
+          select: {
+            id: true,
+            topics: { where: { isPublished: true }, select: { id: true } },
+            assignments: { select: { id: true } },
+          },
+        }),
+        prisma.moduleCompletion.findMany({
+          where: { userId, module: { cohortId: topic.module.cohortId, isPublished: true } },
+          select: { moduleId: true },
+        }),
+        prisma.topicCompletion.findMany({
+          where: { userId, topic: { module: { cohortId: topic.module.cohortId, isPublished: true } } },
+          select: { topicId: true },
+        }),
+        prisma.submission.findMany({
+          where: { userId, status: SubmissionStatus.APPROVED },
+          select: { assignmentId: true },
+        }),
+        prisma.examAttempt.findMany({
+          where: { userId },
+          select: { passed: true },
+        }),
+      ]);
+
+      const completedModuleIds = modCompletions.map((c) => c.moduleId);
+      const completedTopicIds = topCompletions.map((c) => c.topicId);
+      const totalTopics = modules.reduce((sum, m) => sum + m.topics.length, 0);
+      const lessonProgressPercent =
+        totalTopics > 0
+          ? Math.round((completedTopicIds.length / totalTopics) * 100)
+          : modules.length > 0
+            ? Math.round((completedModuleIds.length / modules.length) * 100)
+            : 0;
+
+      const allAssignments = modules.flatMap((m) => m.assignments);
+      const approvedIds = new Set(submissions.map((s) => s.assignmentId));
+      const approvedAssignmentsCount = allAssignments.filter((a) => approvedIds.has(a.id)).length;
+      const passedAssessmentsCount = attempts.filter((a) => a.passed).length;
+      const totalMilestones = Math.max(
+        1,
+        modules.length + allAssignments.length + (attempts.length > 0 ? 1 : 0)
+      );
+      const completedMilestones =
+        completedModuleIds.length + approvedAssignmentsCount + (passedAssessmentsCount > 0 ? 1 : 0);
+      const overallProgressPercent = Math.min(
+        100,
+        Math.round((completedMilestones / totalMilestones) * 100)
+      );
+
+      res.json({
+        completed: markComplete,
+        completedTopicIds,
+        completedModuleIds,
+        topicsCompleted: completedTopicIds.length,
+        topicsTotal: totalTopics,
+        modulesCompleted: completedModuleIds.length,
+        modulesTotal: modules.length,
+        lessonProgressPercent,
+        overallProgressPercent,
+      });
+    } catch (err) {
+      console.error('[student/topic-complete] failed:', err);
+      res.status(500).json({ error: 'Unable to save topic completion. Please try again.' });
     }
   }
 );

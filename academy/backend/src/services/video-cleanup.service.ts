@@ -52,6 +52,40 @@ export async function purgeExpiredClassVideos(): Promise<{
       clearedModules += 1;
     }
 
+    // 1b. Clear expired topic videos as well
+    const expiredTopics = await prisma.moduleTopic.findMany({
+      where: {
+        videoUrl: { startsWith: '/api/uploads/videos/' },
+        videoExpiresAt: { lte: now },
+      },
+      select: { id: true, videoUrl: true },
+    });
+
+    for (const topic of expiredTopics) {
+      if (topic.videoUrl) {
+        const filename = path.basename(topic.videoUrl);
+        if (/^[a-zA-Z0-9._-]+$/.test(filename)) {
+          const fullPath = path.join(VIDEOS_UPLOAD_DIR, filename);
+          try {
+            await fs.unlink(fullPath);
+            deletedFiles += 1;
+          } catch {
+            // file may already be gone
+          }
+        }
+      }
+
+      await prisma.moduleTopic.update({
+        where: { id: topic.id },
+        data: {
+          videoUrl: null,
+          videoUploadedAt: null,
+          videoExpiresAt: null,
+        },
+      });
+      clearedModules += 1;
+    }
+
     // 2. Also sweep any orphaned files in uploads/videos older than 48 hours
     try {
       const entries = await fs.readdir(VIDEOS_UPLOAD_DIR);

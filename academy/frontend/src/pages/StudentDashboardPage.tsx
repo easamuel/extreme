@@ -32,6 +32,23 @@ import { useAuth } from '../context/AuthContext';
 import { ApiError, apiRequest, formatNgn } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 
+interface TopicSlideImage {
+  url: string;
+  caption?: string;
+}
+
+interface ModuleTopicItem {
+  id: string;
+  moduleId: string;
+  orderIndex: number;
+  title: string;
+  content: string;
+  slideResourceUrl: string | null;
+  slideImages?: TopicSlideImage[];
+  videoUrl: string | null;
+  videoExpiresAt?: string | null;
+}
+
 interface ModuleItem {
   id: string;
   weekNumber: number;
@@ -42,6 +59,7 @@ interface ModuleItem {
   replayVideoUrl: string | null;
   replayExpiresAt?: string | null;
   slideResourceUrl: string | null;
+  topics?: ModuleTopicItem[];
 }
 
 interface AnnouncementItem {
@@ -96,6 +114,8 @@ interface OverviewResponse {
   } | null;
   modules: ModuleItem[];
   completedModuleIds?: string[];
+  completedTopicIds?: string[];
+  topicsProgress?: { total: number; completed: number };
   announcements: AnnouncementItem[];
 }
 
@@ -207,8 +227,10 @@ export const StudentDashboardPage: React.FC = () => {
   const [certificate, setCertificate] = useState<StudentCertificate | null>(null);
   const [certMissing, setCertMissing] = useState<string[]>([]);
   const [selectedReplay, setSelectedReplay] = useState<ModuleItem | null>(null);
-  const [courseStageMode, setCourseStageMode] = useState<'outline' | 'pdf' | 'video'>('pdf');
+  const [selectedTopic, setSelectedTopic] = useState<ModuleTopicItem | null>(null);
+  const [courseStageMode, setCourseStageMode] = useState<'outline' | 'notes' | 'pdf' | 'video'>('pdf');
   const [completedModuleIds, setCompletedModuleIds] = useState<string[]>([]);
+  const [completedTopicIds, setCompletedTopicIds] = useState<string[]>([]);
   const [markingComplete, setMarkingComplete] = useState(false);
   const [completionStatusMsg, setCompletionStatusMsg] = useState<{
     type: 'success' | 'error';
@@ -247,13 +269,16 @@ export const StudentDashboardPage: React.FC = () => {
       ]);
       setOverview(ov);
       setCompletedModuleIds(ov.completedModuleIds || []);
+      setCompletedTopicIds(ov.completedTopicIds || []);
       setAssignments(asg.assignments);
       setAssessments(exm.assessments);
       setCertificate(cert.certificate);
       setCertMissing(cert.missingRequirements || []);
 
       const firstReplay =
-        ov.modules.find((m) => m.slideResourceUrl || m.replayVideoUrl) ?? ov.modules[0] ?? null;
+        ov.modules.find((m) => (m.topics && m.topics.length > 0) || m.slideResourceUrl || m.replayVideoUrl) ??
+        ov.modules[0] ??
+        null;
       setSelectedReplay((prev) => {
         if (prev) {
           const freshMatch = ov.modules.find((m) => m.id === prev.id);
@@ -261,8 +286,27 @@ export const StudentDashboardPage: React.FC = () => {
         }
         return firstReplay;
       });
+      const allTopics = ov.modules.flatMap((m) => m.topics || []);
+      setSelectedTopic((prev) => {
+        if (prev) {
+          const freshTopic = allTopics.find((t) => t.id === prev.id);
+          if (freshTopic) return freshTopic;
+        }
+        return firstReplay?.topics?.[0] ?? null;
+      });
       if (firstReplay && !opts?.silent) {
-        setCourseStageMode(firstReplay.slideResourceUrl ? 'pdf' : 'video');
+        const firstTopic = firstReplay.topics?.[0] ?? null;
+        if (firstTopic) {
+          setCourseStageMode(
+            firstTopic.slideResourceUrl
+              ? 'pdf'
+              : firstTopic.content || (firstTopic.slideImages && firstTopic.slideImages.length > 0)
+                ? 'notes'
+                : 'video'
+          );
+        } else {
+          setCourseStageMode(firstReplay.slideResourceUrl ? 'pdf' : 'video');
+        }
         setExpandedWeeks((prev) =>
           Object.keys(prev).length > 0 ? prev : { [firstReplay.id]: true }
         );
@@ -356,6 +400,57 @@ export const StudentDashboardPage: React.FC = () => {
     } catch (err) {
       const errMsg =
         err instanceof ApiError ? err.message : 'Unable to update lesson completion.';
+      setError(errMsg);
+      setCompletionStatusMsg({ type: 'error', text: errMsg });
+    } finally {
+      setMarkingComplete(false);
+    }
+  };
+
+  const handleToggleTopicComplete = async (topicId: string) => {
+    const isCurrentlyDone = completedTopicIds.includes(topicId);
+    setMarkingComplete(true);
+    setCompletionStatusMsg(null);
+    setError('');
+    try {
+      const res = await apiRequest<{
+        completed: boolean;
+        completedTopicIds: string[];
+        completedModuleIds: string[];
+        lessonProgressPercent: number;
+        modulesCompleted: number;
+        modulesTotal: number;
+        overallProgressPercent: number;
+      }>(`/student/topics/${topicId}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ completed: !isCurrentlyDone }),
+      });
+      setCompletedTopicIds(res.completedTopicIds);
+      setCompletedModuleIds(res.completedModuleIds);
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              completedTopicIds: res.completedTopicIds,
+              completedModuleIds: res.completedModuleIds,
+              progress: {
+                ...prev.progress,
+                modulesCompleted: res.modulesCompleted,
+                modulesTotal: res.modulesTotal,
+                overallProgressPercent: res.overallProgressPercent,
+              },
+            }
+          : prev
+      );
+      const msg = res.completed
+        ? `Topic completed! Course progress: ${res.lessonProgressPercent}%.`
+        : 'Topic marked incomplete.';
+      setFeedbackBanner(msg);
+      setCompletionStatusMsg({ type: 'success', text: msg });
+      await loadAll({ silent: true });
+    } catch (err) {
+      const errMsg =
+        err instanceof ApiError ? err.message : 'Unable to update topic completion.';
       setError(errMsg);
       setCompletionStatusMsg({ type: 'error', text: errMsg });
     } finally {
@@ -1566,23 +1661,61 @@ export const StudentDashboardPage: React.FC = () => {
               }
             };
 
+            const allTopics = overview.modules.flatMap((m) => m.topics || []);
+            const hasTopics = allTopics.length > 0;
+            const activeTopic =
+              selectedTopic && selectedReplay?.topics?.some((t) => t.id === selectedTopic.id)
+                ? selectedTopic
+                : null;
+
+            const activeTopicIdx = activeTopic
+              ? allTopics.findIndex((t) => t.id === activeTopic.id)
+              : -1;
+            const prevTopic = activeTopicIdx > 0 ? allTopics[activeTopicIdx - 1] : null;
+            const nextTopic =
+              activeTopicIdx >= 0 && activeTopicIdx < allTopics.length - 1
+                ? allTopics[activeTopicIdx + 1]
+                : null;
+
             const slideUrl =
               courseStageMode === 'outline'
                 ? overview.cohort.courseOutlineUrl || null
-                : selectedReplay?.slideResourceUrl || null;
+                : activeTopic
+                  ? activeTopic.slideResourceUrl || null
+                  : selectedReplay?.slideResourceUrl || null;
             const downloadUrl = slideUrl
               ? slideUrl.startsWith('/api/uploads/slides/')
                 ? `${slideUrl}?download=1`
                 : slideUrl
               : null;
 
-            const isCurrentModuleDone = selectedReplay
-              ? completedModuleIds.includes(selectedReplay.id)
-              : false;
-            const lessonPercent =
-              overview.modules.length > 0
+            const activeVideoUrl = activeTopic
+              ? activeTopic.videoUrl || null
+              : selectedReplay?.replayVideoUrl || null;
+            const activeVideoExpiresAt = activeTopic
+              ? activeTopic.videoExpiresAt || null
+              : selectedReplay?.replayExpiresAt || null;
+
+            const activeTopicImages = activeTopic?.slideImages || [];
+            const activeTopicHasNotesOrImages = Boolean(
+              activeTopic && (activeTopic.content?.trim() || activeTopicImages.length > 0)
+            );
+
+            const isCurrentItemDone = activeTopic
+              ? completedTopicIds.includes(activeTopic.id)
+              : selectedReplay
+                ? completedModuleIds.includes(selectedReplay.id)
+                : false;
+
+            const lessonPercent = hasTopics
+              ? Math.round((completedTopicIds.length / allTopics.length) * 100)
+              : overview.modules.length > 0
                 ? Math.round((completedModuleIds.length / overview.modules.length) * 100)
                 : 0;
+            const completedCountLabel = hasTopics
+              ? `${completedTopicIds.length}/${allTopics.length}`
+              : `${completedModuleIds.length}/${overview.modules.length}`;
+            const progressUnitLabel = hasTopics ? 'topics complete' : 'lessons complete';
 
             const nextQuizForModule =
               assessments.find((ex) => selectedReplay && ex.moduleId === selectedReplay.id) ||
@@ -1623,10 +1756,10 @@ export const StudentDashboardPage: React.FC = () => {
                       />
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                      <span>{lessonPercent}% lessons complete</span>
                       <span>
-                        {completedModuleIds.length}/{overview.modules.length}
+                        {lessonPercent}% {progressUnitLabel}
                       </span>
+                      <span>{completedCountLabel}</span>
                     </div>
                   </div>
 
@@ -1701,53 +1834,112 @@ export const StudentDashboardPage: React.FC = () => {
 
                           {isExpanded && (
                             <div className="bg-[#f8fafc] border-t border-slate-100 py-1.5 px-2 space-y-1">
-                              {/* Lesson / Video item */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedReplay(mod);
-                                  setCourseStageMode('video');
-                                }}
-                                className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                                  isModSelected && courseStageMode === 'video'
-                                    ? 'bg-[#0a192f] text-white font-semibold'
-                                    : 'text-slate-700 hover:bg-slate-200/60'
-                                }`}
-                              >
-                                <PlayCircle
-                                  className={`w-3.5 h-3.5 flex-shrink-0 ${
-                                    isModSelected && courseStageMode === 'video'
-                                      ? 'text-[#00ff88]'
-                                      : 'text-slate-400'
-                                  }`}
-                                />
-                                <span className="truncate">
-                                  Class {mod.weekNumber} — {mod.title}
-                                </span>
-                              </button>
+                              {/* Individual Topics under this Week */}
+                              {mod.topics && mod.topics.length > 0 && (
+                                <div className="space-y-1 pb-1">
+                                  {mod.topics.map((topic) => {
+                                    const isTopicSelected =
+                                      courseStageMode !== 'outline' && activeTopic?.id === topic.id;
+                                    const isTopicDone = completedTopicIds.includes(topic.id);
+                                    return (
+                                      <button
+                                        key={topic.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedReplay(mod);
+                                          setSelectedTopic(topic);
+                                          setCompletionStatusMsg(null);
+                                          setCourseStageMode(
+                                            topic.slideResourceUrl
+                                              ? 'pdf'
+                                              : topic.content ||
+                                                  (topic.slideImages &&
+                                                    topic.slideImages.length > 0)
+                                                ? 'notes'
+                                                : 'video'
+                                          );
+                                        }}
+                                        className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                                          isTopicSelected
+                                            ? 'bg-[#0a192f] text-white font-semibold'
+                                            : 'text-slate-700 hover:bg-slate-200/60'
+                                        }`}
+                                      >
+                                        <span className="flex items-center gap-2 min-w-0">
+                                          <CheckCircle2
+                                            className={`w-3.5 h-3.5 flex-shrink-0 ${
+                                              isTopicDone
+                                                ? isTopicSelected
+                                                  ? 'text-[#00ff88]'
+                                                  : 'text-[#00994d]'
+                                                : isTopicSelected
+                                                  ? 'text-white/40'
+                                                  : 'text-slate-300'
+                                            }`}
+                                          />
+                                          <span className="truncate">
+                                            Topic {topic.orderIndex}: {topic.title}
+                                          </span>
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
 
-                              {/* PDF Slides & Resources item */}
+                              {/* Week Class Replay / Live Session item */}
+                              {(mod.replayVideoUrl || mod.zoomJoinUrl || !mod.topics?.length) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedReplay(mod);
+                                    setSelectedTopic(null);
+                                    setCompletionStatusMsg(null);
+                                    setCourseStageMode('video');
+                                  }}
+                                  className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                                    isModSelected && !activeTopic && courseStageMode === 'video'
+                                      ? 'bg-[#0a192f] text-white font-semibold'
+                                      : 'text-slate-700 hover:bg-slate-200/60'
+                                  }`}
+                                >
+                                  <PlayCircle
+                                    className={`w-3.5 h-3.5 flex-shrink-0 ${
+                                      isModSelected && !activeTopic && courseStageMode === 'video'
+                                        ? 'text-[#00ff88]'
+                                        : 'text-slate-400'
+                                    }`}
+                                  />
+                                  <span className="truncate">
+                                    Class {mod.weekNumber} — {mod.title}
+                                  </span>
+                                </button>
+                              )}
+
+                              {/* Week-level PDF Slides & Resources item */}
                               {mod.slideResourceUrl && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setSelectedReplay(mod);
+                                    setSelectedTopic(null);
+                                    setCompletionStatusMsg(null);
                                     setCourseStageMode('pdf');
                                   }}
                                   className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                                    isModSelected && courseStageMode === 'pdf'
+                                    isModSelected && !activeTopic && courseStageMode === 'pdf'
                                       ? 'bg-[#0a192f] text-white font-semibold'
                                       : 'text-slate-700 hover:bg-slate-200/60'
                                   }`}
                                 >
                                   <FileText
                                     className={`w-3.5 h-3.5 flex-shrink-0 ${
-                                      isModSelected && courseStageMode === 'pdf'
+                                      isModSelected && !activeTopic && courseStageMode === 'pdf'
                                         ? 'text-[#00ff88]'
                                         : 'text-[#00994d]'
                                     }`}
                                   />
-                                  <span className="truncate">Slides &amp; Resources (PDF)</span>
+                                  <span className="truncate">Week Slides &amp; Resources (PDF)</span>
                                 </button>
                               )}
 
@@ -1817,26 +2009,73 @@ export const StudentDashboardPage: React.FC = () => {
                       <div className="text-[10px] font-bold uppercase tracking-wider text-[#00994d]">
                         {courseStageMode === 'outline'
                           ? `${overview.cohort.code} · Course Outline`
-                          : selectedReplay
-                            ? `Week ${selectedReplay.weekNumber} · ${
-                                courseStageMode === 'pdf' && slideUrl
-                                  ? 'Slides & Resources'
-                                  : 'Class Lesson'
-                              }`
-                            : 'Course Content'}
+                          : activeTopic && selectedReplay
+                            ? `Week ${selectedReplay.weekNumber} · Topic ${activeTopic.orderIndex}`
+                            : selectedReplay
+                              ? `Week ${selectedReplay.weekNumber} · ${
+                                  courseStageMode === 'pdf' && slideUrl
+                                    ? 'Slides & Resources'
+                                    : 'Class Lesson'
+                                }`
+                              : 'Course Content'}
                       </div>
                       <h3 className="text-sm sm:text-base font-bold text-[#0a192f]">
                         {courseStageMode === 'outline'
                           ? `${overview.cohort.name} — Course Outline`
-                          : selectedReplay
-                            ? selectedReplay.title
-                            : 'Select a Module'}
+                          : activeTopic
+                            ? activeTopic.title
+                            : selectedReplay
+                              ? selectedReplay.title
+                              : 'Select a Topic'}
                       </h3>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {courseStageMode !== 'outline' && slideUrl && selectedReplay?.replayVideoUrl && (
+                      {courseStageMode !== 'outline' && activeTopic && (
+                        <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-[#f8fafc] p-0.5">
+                          {activeTopicHasNotesOrImages && (
+                            <button
+                              type="button"
+                              onClick={() => setCourseStageMode('notes')}
+                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                                courseStageMode === 'notes'
+                                  ? 'bg-[#0a192f] text-white'
+                                  : 'text-slate-600 hover:text-[#0a192f]'
+                              }`}
+                            >
+                              Explanation &amp; Images
+                            </button>
+                          )}
+                          {slideUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setCourseStageMode('pdf')}
+                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                                courseStageMode === 'pdf'
+                                  ? 'bg-[#0a192f] text-white'
+                                  : 'text-slate-600 hover:text-[#0a192f]'
+                              }`}
+                            >
+                              PDF Slides
+                            </button>
+                          )}
+                          {activeVideoUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setCourseStageMode('video')}
+                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                                courseStageMode === 'video'
+                                  ? 'bg-[#0a192f] text-white'
+                                  : 'text-slate-600 hover:text-[#0a192f]'
+                              }`}
+                            >
+                              Class Video
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {courseStageMode !== 'outline' && !activeTopic && slideUrl && activeVideoUrl && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1847,7 +2086,7 @@ export const StudentDashboardPage: React.FC = () => {
                           {courseStageMode === 'pdf' ? 'Watch Class Video' : 'View PDF Slides'}
                         </button>
                       )}
-                      {downloadUrl && (
+                      {downloadUrl && (courseStageMode === 'pdf' || courseStageMode === 'outline') && (
                         <a
                           href={downloadUrl}
                           download
@@ -1872,8 +2111,44 @@ export const StudentDashboardPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Viewer Body (Smooth transition between 48hr Class Replay Video & Branded PDF Slides) */}
-                  {(courseStageMode === 'pdf' || courseStageMode === 'outline') && slideUrl ? (
+                  {/* Viewer Body (Smooth transition between Topic Notes/Slide Images, Branded PDF Slides & 48hr Video) */}
+                  {courseStageMode === 'notes' && activeTopic ? (
+                    <div className="p-6 sm:p-8 bg-white space-y-6 min-h-[480px]">
+                      {activeTopicImages.length > 0 && (
+                        <div className="space-y-5">
+                          {activeTopicImages.map((img, idx) => (
+                            <figure
+                              key={`${img.url}-${idx}`}
+                              className="rounded-2xl border border-slate-200 overflow-hidden bg-[#f8fafc]"
+                            >
+                              <a
+                                href={img.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Open full resolution image"
+                              >
+                                <img
+                                  src={img.url}
+                                  alt={img.caption || `${activeTopic.title} slide ${idx + 1}`}
+                                  className="w-full max-h-[540px] object-contain bg-white"
+                                />
+                              </a>
+                              {img.caption && (
+                                <figcaption className="px-5 py-3 text-xs text-slate-600 border-t border-slate-200">
+                                  {img.caption}
+                                </figcaption>
+                              )}
+                            </figure>
+                          ))}
+                        </div>
+                      )}
+                      {activeTopic.content?.trim() && (
+                        <div className="max-w-3xl text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                          {activeTopic.content}
+                        </div>
+                      )}
+                    </div>
+                  ) : (courseStageMode === 'pdf' || courseStageMode === 'outline') && slideUrl ? (
                     <div
                       ref={pdfContainerRef}
                       className={`bg-[#525659] w-full relative transition-all duration-300 ${
@@ -1890,8 +2165,8 @@ export const StudentDashboardPage: React.FC = () => {
                     </div>
                   ) : (
                     <div className="bg-[#0a192f] flex flex-col transition-all duration-300">
-                      {selectedReplay?.replayVideoUrl && selectedReplay.replayExpiresAt && (() => {
-                        const msLeft = new Date(selectedReplay.replayExpiresAt).getTime() - Date.now();
+                      {activeVideoUrl && activeVideoExpiresAt && (() => {
+                        const msLeft = new Date(activeVideoExpiresAt).getTime() - Date.now();
                         if (msLeft <= 0) return null;
                         const hrs = Math.floor(msLeft / 3600000);
                         const mins = Math.floor((msLeft % 3600000) / 60000);
@@ -1904,7 +2179,7 @@ export const StudentDashboardPage: React.FC = () => {
                                 <strong className="text-[#00ff88]">
                                   {hrs}h {mins}m
                                 </strong>{' '}
-                                (auto-removes after 48 hours; PDF slides remain permanently)
+                                (auto-removes after 48 hours; PDF slides &amp; images remain permanently)
                               </span>
                             </span>
                           </div>
@@ -1912,11 +2187,11 @@ export const StudentDashboardPage: React.FC = () => {
                       })()}
 
                       <div className="aspect-video w-full flex items-center justify-center bg-black">
-                        {selectedReplay?.replayVideoUrl ? (
-                          selectedReplay.replayVideoUrl.startsWith('/api/uploads/videos/') ? (
+                        {activeVideoUrl ? (
+                          activeVideoUrl.startsWith('/api/uploads/videos/') ? (
                             <video
-                              key={selectedReplay.replayVideoUrl}
-                              src={selectedReplay.replayVideoUrl}
+                              key={activeVideoUrl}
+                              src={activeVideoUrl}
                               controls
                               controlsList="nodownload"
                               playsInline
@@ -1925,8 +2200,8 @@ export const StudentDashboardPage: React.FC = () => {
                             />
                           ) : (
                             <iframe
-                              src={selectedReplay.replayVideoUrl}
-                              title={selectedReplay.title}
+                              src={activeVideoUrl}
+                              title={activeTopic?.title || selectedReplay?.title || 'Class Video'}
                               className="w-full h-full border-0"
                               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                               allowFullScreen
@@ -1951,15 +2226,15 @@ export const StudentDashboardPage: React.FC = () => {
                         ) : (
                           <div className="text-center px-6 space-y-3 bg-[#0a192f] w-full h-full flex flex-col items-center justify-center">
                             <div className="text-sm font-bold text-white">
-                              {selectedReplay?.title || 'Select a Week'}
+                              {activeTopic?.title || selectedReplay?.title || 'Select a Topic'}
                             </div>
                             <p className="text-xs text-white/65 max-w-md">
-                              {selectedReplay?.slideResourceUrl
+                              {slideUrl
                                 ? 'The 48-hour class video replay window has ended. Your branded PDF class slides remain available permanently.'
                                 : selectedReplay?.summary ||
-                                  'Choose a module on the left to view slides or class recordings.'}
+                                  'Choose a topic on the left to view slides, diagrams, or class recordings.'}
                             </p>
-                            {selectedReplay?.slideResourceUrl && (
+                            {slideUrl && (
                               <button
                                 type="button"
                                 onClick={() => setCourseStageMode('pdf')}
@@ -1980,7 +2255,7 @@ export const StudentDashboardPage: React.FC = () => {
                     <div className="p-5 border-t border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#f8fafc]">
                       <div className="space-y-1 max-w-md">
                         <p className="text-xs text-slate-600 leading-relaxed">
-                          {selectedReplay.summary}
+                          {activeTopic ? `Week ${selectedReplay.weekNumber} · ${activeTopic.title}` : selectedReplay.summary}
                         </p>
                         {completionStatusMsg && (
                           <p
@@ -1998,9 +2273,13 @@ export const StudentDashboardPage: React.FC = () => {
                         <button
                           type="button"
                           disabled={markingComplete}
-                          onClick={() => void handleToggleModuleComplete(selectedReplay.id)}
+                          onClick={() =>
+                            void (activeTopic
+                              ? handleToggleTopicComplete(activeTopic.id)
+                              : handleToggleModuleComplete(selectedReplay.id))
+                          }
                           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold border transition-colors cursor-pointer ${
-                            isCurrentModuleDone
+                            isCurrentItemDone
                               ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
                               : 'border-[#00994d] bg-[#00994d] text-white hover:bg-[#007d3f]'
                           }`}
@@ -2008,12 +2287,14 @@ export const StudentDashboardPage: React.FC = () => {
                           <CheckCircle2 className="w-4 h-4" />
                           {markingComplete
                             ? 'Updating...'
-                            : isCurrentModuleDone
+                            : isCurrentItemDone
                               ? `Completed (${lessonPercent}% Done)`
-                              : `Mark Lesson Complete (${lessonPercent}% Done)`}
+                              : activeTopic
+                                ? `Mark Topic Complete (${lessonPercent}% Done)`
+                                : `Mark Lesson Complete (${lessonPercent}% Done)`}
                         </button>
 
-                        {isCurrentModuleDone && nextQuizForModule && (
+                        {isCurrentItemDone && nextQuizForModule && (
                           <Link
                             to={`/exams/${nextQuizForModule.id}`}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-[#00ff88] hover:bg-[#1e3a5f]"
@@ -2026,31 +2307,92 @@ export const StudentDashboardPage: React.FC = () => {
                           </Link>
                         )}
 
-                        {prevMod && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedReplay(prevMod);
-                              setExpandedWeeks((p) => ({ ...p, [prevMod.id]: true }));
-                              setCourseStageMode(prevMod.slideResourceUrl ? 'pdf' : 'video');
-                            }}
-                            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
-                          >
-                            Previous
-                          </button>
-                        )}
-                        {nextMod && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedReplay(nextMod);
-                              setExpandedWeeks((p) => ({ ...p, [nextMod.id]: true }));
-                              setCourseStageMode(nextMod.slideResourceUrl ? 'pdf' : 'video');
-                            }}
-                            className="rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
-                          >
-                            Continue
-                          </button>
+                        {activeTopic ? (
+                          <>
+                            {prevTopic && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const parentMod = overview.modules.find(
+                                    (m) => m.id === prevTopic.moduleId
+                                  );
+                                  if (parentMod) {
+                                    setSelectedReplay(parentMod);
+                                    setExpandedWeeks((p) => ({ ...p, [parentMod.id]: true }));
+                                  }
+                                  setSelectedTopic(prevTopic);
+                                  setCompletionStatusMsg(null);
+                                  setCourseStageMode(
+                                    prevTopic.slideResourceUrl
+                                      ? 'pdf'
+                                      : prevTopic.content || prevTopic.slideImages?.length
+                                        ? 'notes'
+                                        : 'video'
+                                  );
+                                }}
+                                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                              >
+                                Previous Topic
+                              </button>
+                            )}
+                            {nextTopic && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const parentMod = overview.modules.find(
+                                    (m) => m.id === nextTopic.moduleId
+                                  );
+                                  if (parentMod) {
+                                    setSelectedReplay(parentMod);
+                                    setExpandedWeeks((p) => ({ ...p, [parentMod.id]: true }));
+                                  }
+                                  setSelectedTopic(nextTopic);
+                                  setCompletionStatusMsg(null);
+                                  setCourseStageMode(
+                                    nextTopic.slideResourceUrl
+                                      ? 'pdf'
+                                      : nextTopic.content || nextTopic.slideImages?.length
+                                        ? 'notes'
+                                        : 'video'
+                                  );
+                                }}
+                                className="rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                              >
+                                Next Topic
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            {prevMod && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedReplay(prevMod);
+                                  setSelectedTopic(prevMod.topics?.[0] ?? null);
+                                  setExpandedWeeks((p) => ({ ...p, [prevMod.id]: true }));
+                                  setCourseStageMode(prevMod.slideResourceUrl ? 'pdf' : 'video');
+                                }}
+                                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                              >
+                                Previous
+                              </button>
+                            )}
+                            {nextMod && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedReplay(nextMod);
+                                  setSelectedTopic(nextMod.topics?.[0] ?? null);
+                                  setExpandedWeeks((p) => ({ ...p, [nextMod.id]: true }));
+                                  setCourseStageMode(nextMod.slideResourceUrl ? 'pdf' : 'video');
+                                }}
+                                className="rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                              >
+                                Continue
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>

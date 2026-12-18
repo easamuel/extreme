@@ -5,6 +5,7 @@ import multer from 'multer';
 
 export const SLIDES_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'slides');
 export const VIDEOS_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'videos');
+export const IMAGES_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'images');
 export const VIDEO_RETENTION_HOURS = 48;
 
 if (!fs.existsSync(SLIDES_UPLOAD_DIR)) {
@@ -12,6 +13,9 @@ if (!fs.existsSync(SLIDES_UPLOAD_DIR)) {
 }
 if (!fs.existsSync(VIDEOS_UPLOAD_DIR)) {
   fs.mkdirSync(VIDEOS_UPLOAD_DIR, { recursive: true });
+}
+if (!fs.existsSync(IMAGES_UPLOAD_DIR)) {
+  fs.mkdirSync(IMAGES_UPLOAD_DIR, { recursive: true });
 }
 
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.ppt', '.pptx']);
@@ -98,6 +102,51 @@ export const videoUploadMiddleware = multer({
     }
     if (!ALLOWED_VIDEO_MIME_TYPES.has(file.mimetype)) {
       cb(new Error('Invalid video MIME type. Please upload an MP4 or WebM video file.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  '',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/octet-stream',
+]);
+
+const imageStorage = multer.diskStorage({
+  destination(_req, _file, cb) {
+    if (!fs.existsSync(IMAGES_UPLOAD_DIR)) {
+      fs.mkdirSync(IMAGES_UPLOAD_DIR, { recursive: true });
+    }
+    cb(null, IMAGES_UPLOAD_DIR);
+  },
+  filename(_req, file, cb) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const safeExt = ALLOWED_IMAGE_EXTENSIONS.has(ext) ? ext : '.png';
+    const rand = crypto.randomBytes(8).toString('hex');
+    cb(null, `slide-img-${Date.now()}-${rand}${safeExt}`);
+  },
+});
+
+export const imageUploadMiddleware = multer({
+  storage: imageStorage,
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10 MB max per slide image
+    files: 1,
+  },
+  fileFilter(_req, file, cb) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+      cb(new Error('Only PNG, JPG, JPEG, WebP, or GIF slide images are allowed.'));
+      return;
+    }
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(file.mimetype)) {
+      cb(new Error('Invalid image MIME type. Please upload a PNG, JPG, or WebP image.'));
       return;
     }
     cb(null, true);

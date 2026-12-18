@@ -26,6 +26,7 @@ import { useAuth } from '../context/AuthContext';
 import { ApiError, apiRequest, formatNgn, uploadClassVideoFile, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
+import { TopicStudioModal, type ModuleTopicItem } from '../components/TopicStudioModal';
 import {
   downloadQuizExcelTemplate,
   parseQuizSpreadsheet,
@@ -104,6 +105,7 @@ interface CohortRow {
     replayVideoUrl: string | null;
     slideResourceUrl: string | null;
     isPublished: boolean;
+    topics?: ModuleTopicItem[];
     assignments?: Array<{
       id: string;
       type?: 'ASSIGNMENT' | 'MINI_PROJECT' | 'FINAL_PROJECT';
@@ -332,6 +334,14 @@ export const AdminDashboardPage: React.FC = () => {
   const [stagedExcelQuestions, setStagedExcelQuestions] = useState<ParsedQuizQuestion[]>([]);
   const [importingExcel, setImportingExcel] = useState(false);
   const [showQuizPreview, setShowQuizPreview] = useState(false);
+  const [topicStudio, setTopicStudio] = useState<{
+    cohortCode: string;
+    moduleId: string;
+    weekNumber: number;
+    moduleTitle: string;
+    existingTopic: ModuleTopicItem | null;
+    nextOrderIndex: number;
+  } | null>(null);
   const [qForm, setQForm] = useState({
     questionText: '',
     codeSnippet: '',
@@ -3277,10 +3287,26 @@ export const AdminDashboardPage: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
+                                onClick={() =>
+                                  setTopicStudio({
+                                    cohortCode: activeCohort.code,
+                                    moduleId: m.id,
+                                    weekNumber: m.weekNumber,
+                                    moduleTitle: m.title,
+                                    existingTopic: null,
+                                    nextOrderIndex: (m.topics?.length ?? 0) + 1,
+                                  })
+                                }
+                                className="rounded bg-[#00994d] px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                              >
+                                + Add Topic
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleEditModuleClick(activeCohort.id, m)}
                                 className="rounded border border-[#0a192f] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white cursor-pointer"
                               >
-                                Edit
+                                Edit Week
                               </button>
                               <button
                                 type="button"
@@ -3307,7 +3333,7 @@ export const AdminDashboardPage: React.FC = () => {
                                   }));
                                   setCompilerTool('quiz');
                                 }}
-                                className="rounded bg-[#00994d] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#007d3f] cursor-pointer"
+                                className="rounded border border-[#00994d] bg-white px-2 py-0.5 text-[10px] font-bold text-[#00994d] hover:bg-emerald-50 cursor-pointer"
                               >
                                 + Quiz
                               </button>
@@ -3319,6 +3345,87 @@ export const AdminDashboardPage: React.FC = () => {
                                 Delete
                               </button>
                             </div>
+                          </div>
+
+                          {/* Topics inside this Week */}
+                          <div className="pl-3 border-l-2 border-[#0a192f]/20 space-y-1.5">
+                            {m.topics && m.topics.length > 0 ? (
+                              m.topics.map((topic) => {
+                                const imgCount = Array.isArray(topic.slideImagesJson)
+                                  ? topic.slideImagesJson.length
+                                  : 0;
+                                return (
+                                  <div
+                                    key={topic.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px]"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="font-bold text-[#00994d] mr-1.5">
+                                        Topic {topic.orderIndex}:
+                                      </span>
+                                      <span className="font-semibold text-[#0a192f]">
+                                        {topic.title}
+                                      </span>
+                                      <div className="mt-0.5 flex flex-wrap gap-2 text-[10px] text-slate-500">
+                                        {topic.slideResourceUrl && (
+                                          <span className="text-[#00994d] font-semibold">PDF Slide</span>
+                                        )}
+                                        {imgCount > 0 && (
+                                          <span className="text-[#0a192f] font-semibold">
+                                            {imgCount} Slide {imgCount === 1 ? 'Image' : 'Images'}
+                                          </span>
+                                        )}
+                                        {topic.videoUrl && <span>Video Attached</span>}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setTopicStudio({
+                                            cohortCode: activeCohort.code,
+                                            moduleId: m.id,
+                                            weekNumber: m.weekNumber,
+                                            moduleTitle: m.title,
+                                            existingTopic: topic,
+                                            nextOrderIndex: topic.orderIndex,
+                                          })
+                                        }
+                                        className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-[#0a192f] hover:border-[#0a192f] cursor-pointer"
+                                      >
+                                        Edit &amp; Preview
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          if (!window.confirm(`Delete Topic "${topic.title}"?`)) return;
+                                          try {
+                                            await apiRequest(`/admin/topics/${topic.id}`, {
+                                              method: 'DELETE',
+                                            });
+                                            setBanner(`Topic "${topic.title}" deleted.`);
+                                            await loadCore();
+                                          } catch (err) {
+                                            setError(
+                                              err instanceof ApiError
+                                                ? err.message
+                                                : 'Unable to delete topic.'
+                                            );
+                                          }
+                                        }}
+                                        className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            ) : (
+                              <div className="text-[11px] text-slate-400 italic">
+                                No topics under Week {m.weekNumber} yet — click &ldquo;+ Add Topic&rdquo; to upload topic slides, images, and notes.
+                              </div>
+                            )}
                           </div>
 
                           {m.assignments && m.assignments.length > 0 && (
@@ -4099,6 +4206,24 @@ export const AdminDashboardPage: React.FC = () => {
           passingScorePercent={assessments.find((a) => a.id === activeQuizId)?.passingScorePercent}
           questions={quizQuestions}
           onClose={() => setShowQuizPreview(false)}
+        />
+      )}
+
+      {topicStudio && (
+        <TopicStudioModal
+          role="admin"
+          cohortCode={topicStudio.cohortCode}
+          moduleId={topicStudio.moduleId}
+          weekNumber={topicStudio.weekNumber}
+          moduleTitle={topicStudio.moduleTitle}
+          existingTopic={topicStudio.existingTopic}
+          nextOrderIndex={topicStudio.nextOrderIndex}
+          onClose={() => setTopicStudio(null)}
+          onSaved={async (msg) => {
+            setTopicStudio(null);
+            setBanner(msg);
+            await loadCore();
+          }}
         />
       )}
     </div>
