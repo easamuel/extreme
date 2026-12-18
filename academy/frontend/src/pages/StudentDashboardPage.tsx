@@ -58,12 +58,19 @@ interface OverviewResponse {
     passedAssessmentsCount: number;
   };
   graduationChecklist: {
+    tuitionFullySettled?: boolean;
     allRequiredAssignmentsApproved: boolean;
     requiredApprovedCount: number;
     requiredTotalCount: number;
     finalAssessmentPassed: boolean;
     certificateIssued: boolean;
   };
+  billing?: {
+    netTuitionNgn: number;
+    totalPaidNgn: number;
+    remainingBalanceNgn: number;
+    isFullyPaid: boolean;
+  } | null;
   nextLiveClass: {
     moduleId: string;
     weekNumber: number;
@@ -138,6 +145,7 @@ export const StudentDashboardPage: React.FC = () => {
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
   const [assessments, setAssessments] = useState<AssessmentRow[]>([]);
   const [certificate, setCertificate] = useState<StudentCertificate | null>(null);
+  const [certMissing, setCertMissing] = useState<string[]>([]);
   const [selectedReplay, setSelectedReplay] = useState<ModuleItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -157,12 +165,17 @@ export const StudentDashboardPage: React.FC = () => {
         apiRequest<OverviewResponse>('/student/overview'),
         apiRequest<{ assignments: AssignmentRow[] }>('/student/assignments'),
         apiRequest<{ assessments: AssessmentRow[] }>('/exams'),
-        apiRequest<{ certificate: StudentCertificate | null }>('/certificates/my'),
+        apiRequest<{
+          certificate: StudentCertificate | null;
+          eligibleForDownload?: boolean;
+          missingRequirements?: string[];
+        }>('/certificates/my'),
       ]);
       setOverview(ov);
       setAssignments(asg.assignments);
       setAssessments(exm.assessments);
       setCertificate(cert.certificate);
+      setCertMissing(cert.missingRequirements || []);
 
       const firstReplay = ov.modules.find((m) => m.replayVideoUrl) ?? null;
       setSelectedReplay((prev) => prev ?? firstReplay);
@@ -276,6 +289,21 @@ export const StudentDashboardPage: React.FC = () => {
       </div>
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-8 space-y-6">
+        {overview?.billing && overview.billing.remainingBalanceNgn > 0 && (
+          <div className="no-print rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-amber-950">
+              <strong>Outstanding Tuition Balance:</strong> NGN{' '}
+              {new Intl.NumberFormat('en-NG').format(overview.billing.remainingBalanceNgn)} remaining.
+              Settle your 2nd installment to maintain uninterrupted access and unlock graduation certification.
+            </div>
+            <Link
+              to="/checkout"
+              className="rounded-lg bg-[#0a192f] px-4 py-2 text-xs font-bold text-white hover:bg-[#00994d] whitespace-nowrap text-center"
+            >
+              Pay Remaining Balance
+            </Link>
+          </div>
+        )}
         {error && (
           <div className="no-print rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
             {error}
@@ -950,11 +978,19 @@ export const StudentDashboardPage: React.FC = () => {
               <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
                 <Award className="w-8 h-8 text-slate-400 mx-auto" />
                 <h3 className="mt-3 text-sm font-bold text-[#0a192f]">
-                  Certificate Not Yet Unlocked
+                  Certificate Download Locked Until Course Completion
                 </h3>
-                <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
-                  Complete all required assignments and pass your proctored cohort assessment. Once verified by ExtremeSolutions administration, your QR-authenticated certificate will appear here.
-                </p>
+                {certMissing.length > 0 ? (
+                  <ul className="mt-3 max-w-md mx-auto text-left text-xs text-slate-600 space-y-1.5 list-disc pl-5">
+                    {certMissing.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
+                    Complete all required assignments, pass your proctored cohort assessment, and settle full tuition to unlock certificate download.
+                  </p>
+                )}
               </div>
             )}
           </div>

@@ -14,6 +14,8 @@ export interface AuthUser {
   role: UserRole;
   enrollmentStatus: EnrollmentStatus;
   cohortId: string | null;
+  emailVerifiedAt: Date | null;
+  accessBlockedReason: string | null;
 }
 
 declare global {
@@ -101,16 +103,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         role: true,
         enrollmentStatus: true,
         cohortId: true,
+        emailVerifiedAt: true,
+        accessBlockedReason: true,
       },
     });
 
     if (!user) {
       res.status(401).json({ error: 'Account not found.' });
-      return;
-    }
-
-    if (user.enrollmentStatus === EnrollmentStatus.SUSPENDED) {
-      res.status(403).json({ error: 'Account suspended. Contact academy administration.' });
       return;
     }
 
@@ -149,6 +148,17 @@ export function requireActiveEnrollment(req: Request, res: Response, next: NextF
   }
   if (req.user.role === UserRole.ADMIN) {
     next();
+    return;
+  }
+  if (req.user.enrollmentStatus === EnrollmentStatus.SUSPENDED) {
+    res.status(403).json({
+      error:
+        req.user.accessBlockedReason ||
+        'Your portal access is temporarily restricted due to an outstanding tuition balance. Please settle your balance on the checkout page.',
+      enrollmentStatus: req.user.enrollmentStatus,
+      blocked: true,
+      accessBlockedReason: req.user.accessBlockedReason,
+    });
     return;
   }
   if (

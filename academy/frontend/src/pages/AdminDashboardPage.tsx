@@ -140,7 +140,24 @@ interface CouponRow {
   createdAt: string;
 }
 
-type AdminTab = 'ledger' | 'coupons' | 'cohorts' | 'reviews' | 'exams' | 'followup';
+interface SpecialRequestRow {
+  id: string;
+  requestedAmountNgn: number;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAID';
+  adminNote: string | null;
+  createdAt: string;
+  student: { id: string; fullName: string; email: string; phoneNumber: string; track: string };
+  cohort: { name: string; code: string; tuitionAmountNgn: number };
+  generatedTransaction?: {
+    id: string;
+    paymentReference: string;
+    expectedAmountNgn: number;
+    status: string;
+  } | null;
+}
+
+type AdminTab = 'ledger' | 'specialRequests' | 'coupons' | 'cohorts' | 'reviews' | 'exams' | 'followup';
 
 export const AdminDashboardPage: React.FC = () => {
   const [tab, setTab] = useState<AdminTab>('ledger');
@@ -153,6 +170,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [attempts, setAttempts] = useState<AttemptAuditRow[]>([]);
   const [certificates, setCertificates] = useState<CertRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
+  const [specialRequests, setSpecialRequests] = useState<SpecialRequestRow[]>([]);
+  const [specialNotes, setSpecialNotes] = useState<Record<string, string>>({});
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [studentFilter, setStudentFilter] = useState<string>('ALL');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
@@ -214,7 +233,7 @@ export const AdminDashboardPage: React.FC = () => {
   const loadCore = useCallback(async () => {
     setError('');
     try {
-      const [mRes, txRes, cohRes, subRes, exRes, certRes, cpnRes] = await Promise.all([
+      const [mRes, txRes, cohRes, subRes, exRes, certRes, cpnRes, spRes] = await Promise.all([
         apiRequest<{ metrics: Metrics }>('/admin/metrics'),
         apiRequest<{ transactions: TransactionRow[] }>('/admin/transactions'),
         apiRequest<{ cohorts: CohortRow[] }>('/admin/cohorts'),
@@ -222,6 +241,7 @@ export const AdminDashboardPage: React.FC = () => {
         apiRequest<{ assessments: AssessmentRow[] }>('/admin/assessments'),
         apiRequest<{ certificates: CertRow[] }>('/admin/certificates'),
         apiRequest<{ coupons: CouponRow[] }>('/admin/coupons'),
+        apiRequest<{ requests: SpecialRequestRow[] }>('/admin/special-requests'),
       ]);
       setMetrics(mRes.metrics);
       setTransactions(txRes.transactions);
@@ -230,6 +250,7 @@ export const AdminDashboardPage: React.FC = () => {
       setAssessments(exRes.assessments);
       setCertificates(certRes.certificates);
       setCoupons(cpnRes.coupons);
+      setSpecialRequests(spRes.requests);
       if (cohRes.cohorts[0] && !modForm.cohortId) {
         setModForm((f) => ({ ...f, cohortId: cohRes.cohorts[0].id }));
       }
@@ -287,6 +308,61 @@ export const AdminDashboardPage: React.FC = () => {
       await loadCore();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to create coupon.');
+    }
+  };
+
+  const handleReviewSpecialRequest = async (
+    requestId: string,
+    decision: 'APPROVED' | 'REJECTED'
+  ) => {
+    setError('');
+    setBanner('');
+    try {
+      await apiRequest(`/admin/special-requests/${requestId}/review`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision,
+          adminNote: specialNotes[requestId] || '',
+        }),
+      });
+      setBanner(
+        decision === 'APPROVED'
+          ? 'Special request approved! A payment invoice was generated automatically and the student was emailed.'
+          : 'Special request disapproved and the student was notified by email.'
+      );
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to review special request.');
+    }
+  };
+
+  const handleToggleStudentAccess = async (student: StudentRow) => {
+    setError('');
+    setBanner('');
+    try {
+      if (student.enrollmentStatus === 'SUSPENDED') {
+        const note = window.prompt('Optional note for restoring portal access:', 'Tuition balance verified. Access restored.') ?? '';
+        await apiRequest(`/admin/students/${student.id}/unblock`, {
+          method: 'POST',
+          body: JSON.stringify({ note }),
+        });
+        setBanner(`Restored portal access for ${student.fullName} and sent email notification.`);
+      } else {
+        const reason = window.prompt(
+          'Enter reason for restricting access (this will be emailed to the student):',
+          'Your remaining tuition fee is due. Please settle your balance on the checkout page to restore full portal access.'
+        );
+        if (!reason || reason.trim().length < 5) return;
+        await apiRequest(`/admin/students/${student.id}/block`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        });
+        setBanner(`Restricted portal access for ${student.fullName} and emailed notification.`);
+      }
+      await loadStudents(studentFilter);
+      await loadCore();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to update student access.');
     }
   };
 
@@ -551,6 +627,7 @@ export const AdminDashboardPage: React.FC = () => {
             {(
               [
                 { key: 'ledger', label: 'Financial Ledger', icon: CreditCard },
+                { key: 'specialRequests', label: `Special Requests (${specialRequests.filter((r) => r.status === 'PENDING').length})`, icon: Mail },
                 { key: 'coupons', label: 'Coupons & Scholarships', icon: Tag },
                 { key: 'cohorts', label: 'Cohorts & Zoom Replays', icon: BookOpen },
                 { key: 'reviews', label: 'Assignment Queue', icon: ClipboardCheck },
@@ -663,6 +740,89 @@ export const AdminDashboardPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* TAB: SPECIAL INITIAL PAYMENT REQUESTS (< NGN 50,000) */}
+        {tab === 'specialRequests' && (
+          <div className="space-y-4">
+            {specialRequests.map((req) => (
+              <div key={req.id} className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <div className="text-sm font-bold text-[#0a192f]">
+                      {req.student.fullName} ({req.student.email})
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {req.cohort.name} · Requested Initial Payment:{' '}
+                      <strong className="text-[#0a192f]">{formatNgn(req.requestedAmountNgn)}</strong>
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded px-2.5 py-1 text-[10px] font-bold uppercase self-start sm:self-auto ${
+                      req.status === 'APPROVED' || req.status === 'PAID'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : req.status === 'REJECTED'
+                          ? 'bg-red-100 text-red-700'
+                          : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    {req.status}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-700 bg-[#f8fafc] rounded-lg p-3.5">
+                  <strong>Student Note:</strong> {req.reason}
+                </p>
+
+                {req.status === 'PENDING' ? (
+                  <div className="grid sm:grid-cols-[1fr_auto] gap-3 items-center">
+                    <input
+                      type="text"
+                      value={specialNotes[req.id] || ''}
+                      onChange={(e) =>
+                        setSpecialNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                      }
+                      placeholder="Write a message/note to the student (sent via email)..."
+                      className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleReviewSpecialRequest(req.id, 'APPROVED')}
+                        className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                      >
+                        Approve &amp; Generate Payment
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReviewSpecialRequest(req.id, 'REJECTED')}
+                        className="rounded-lg bg-red-700 px-4 py-2 text-xs font-bold text-white hover:bg-red-800 cursor-pointer"
+                      >
+                        Disapprove
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>Admin Note:</strong> {req.adminNote || 'None'}
+                    </span>
+                    {req.generatedTransaction && (
+                      <span className="font-mono text-[11px] text-[#0a192f]">
+                        Invoice: {req.generatedTransaction.paymentReference} (
+                        {req.generatedTransaction.status})
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            {specialRequests.length === 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+                No special payment requests submitted yet.
+              </div>
+            )}
           </div>
         )}
 
@@ -1308,7 +1468,18 @@ export const AdminDashboardPage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11px]">{st.whatsappNumber}</td>
-                        <td className="py-2.5 px-3 text-right">
+                        <td className="py-2.5 px-3 text-right space-x-2 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStudentAccess(st)}
+                            className={`rounded px-2 py-1 text-[10px] font-bold cursor-pointer ${
+                              st.enrollmentStatus === 'SUSPENDED'
+                                ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                : 'bg-red-100 text-red-800 hover:bg-red-200'
+                            }`}
+                          >
+                            {st.enrollmentStatus === 'SUSPENDED' ? 'Unblock' : 'Block (Fee Due)'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => openCommHistory(st)}

@@ -5,6 +5,7 @@ import {
   CommunicationChannel,
   DiscountType,
   EnrollmentStatus,
+  SpecialRequestStatus,
   SubmissionStatus,
   Track,
   TransactionStatus,
@@ -12,13 +13,17 @@ import {
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { generatePaymentReference } from '../utils/crypto';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
 import {
   EMAIL_TEMPLATES,
   sendAcademyEmail,
+  sendAccessStatusEmail,
   sendEnrollmentActivationEmail,
+  sendSpecialRequestDecisionEmail,
 } from '../services/email.service';
 import { dispatchWhatsAppMessage } from '../services/whatsapp.service';
+import { getStudentBillingSummary } from './payments.routes';
 
 const router = Router();
 
@@ -356,7 +361,23 @@ router.patch('/submissions/:id/review', async (req: Request, res: Response) => {
       adminFeedback: sanitizePlainText(parsed.data.adminFeedback),
       reviewedAt: new Date(),
     },
+    include: {
+      user: { select: { email: true, fullName: true } },
+      assignment: { select: { title: true, maxScore: true } },
+    },
   });
+
+  // Notify student via email whenever Admin reviews & writes feedback
+  sendAcademyEmail({
+    to: updated.user.email,
+    subject: `Assignment Reviewed (${updated.status.replace('_', ' ')}): ${updated.assignment.title}`,
+    title: `Your Submission Has Been Reviewed`,
+    bodyText: [
+      `Hello ${updated.user.fullName},`,
+      `Your submission for "${updated.assignment.title}" has been marked ${updated.status.replace('_', ' ')} with a score of ${updated.score}/${updated.assignment.maxScore}.`,
+      ...(updated.adminFeedback ? [`Mentor Feedback: ${updated.adminFeedback}`] : []),
+    ].join('\n\n'),
+  }).catch((e) => console.error('[Submission Review Email Error]', e));
 
   res.json({ submission: updated });
 });
@@ -613,6 +634,8 @@ router.get('/students', async (req: Request, res: Response) => {
       whatsappNumber: true,
       track: true,
       enrollmentStatus: true,
+      accessBlockedReason: true,
+      emailVerifiedAt: true,
       cohortId: true,
       lastLoginAt: true,
       createdAt: true,
@@ -841,6 +864,185 @@ router.patch('/coupons/:id/toggle', async (req: Request, res: Response) => {
   });
 
   res.json({ coupon });
+});
+
+/**
+ * Special Initial Payment Requests (< NGN 50,000) — Review & Auto-Generate Payment
+ */
+router.get('/special-requests', async (_req: Request, res: Response) => {
+  const requests = await prisma.specialPaymentRequest.findMany({
+    orderBy: { createdAt: 'desc' },
+    include: {
+      student: { select: { id: true, fullName: true, email: true, phoneNumber: true, track: true } },
+      cohort: { select: { name: true, code: true, tuitionAmountNgn: true } },
+      generatedTransaction: {
+        select: { id: true, paymentReference: true, expectedAmountNgn: true, status: true },
+      },
+    },
+  });
+  res.json({ requests });
+});
+
+const reviewSpecialRequestSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  adminNote: z.string().max(1500).default(''),
+});
+
+router.post('/special-requests/:id/review', async (req: Request, res: Response) => {
+  const parsed = reviewSpecialRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid review decision.' });
+    return;
+  }
+
+  const specialReq = await prisma.specialPaymentRequest.findUnique({
+    where: { id: String(req.params.id) },
+    include: { student: true, cohort: true },
+  });
+
+  if (!specialReq) {
+    res.status(404).json({ error: 'Special payment request not found.' });
+    return;
+  }
+
+  if (specialReq.status !== SpecialRequestStatus.PENDING) {
+    res.status(409).json({ error: 'This request has already been reviewed.' });
+    return;
+  }
+
+  const cleanNote = sanitizePlainText(parsed.data.adminNote);
+
+  if (parsed.data.decision === 'APPROVED') {
+    const paymentReference = generatePaymentReference();
+    const generatedTx = await prisma.transaction.create({
+      data: {
+        userId: specialReq.userId,
+        cohortId: specialReq.cohortId,
+        paymentReference,
+        expectedAmountNgn: specialReq.requestedAmountNgn,
+        discountAmountNgn: 0,
+        amountPaid: 0,
+        status: TransactionStatus.INITIALIZED,
+        adminAuditNote: `Auto-generated from approved special payment request by ${req.user!.email}${cleanNote ? `: ${cleanNote}` : ''}`,
+      },
+    });
+
+    const updated = await prisma.specialPaymentRequest.update({
+      where: { id: specialReq.id },
+      data: {
+        status: SpecialRequestStatus.APPROVED,
+        adminNote: cleanNote || null,
+        reviewedBy: req.user!.id,
+        reviewedAt: new Date(),
+        generatedTransactionId: generatedTx.id,
+      },
+      include: { generatedTransaction: true },
+    });
+
+    sendSpecialRequestDecisionEmail({
+      to: specialReq.student.email,
+      fullName: specialReq.student.fullName,
+      approved: true,
+      requestedAmountNgn: specialReq.requestedAmountNgn,
+      cohortName: specialReq.cohort.name,
+      adminNote: cleanNote,
+    }).catch((e) => console.error('[Special Request Approve Email Error]', e));
+
+    res.json({ request: updated });
+    return;
+  }
+
+  const rejected = await prisma.specialPaymentRequest.update({
+    where: { id: specialReq.id },
+    data: {
+      status: SpecialRequestStatus.REJECTED,
+      adminNote: cleanNote || null,
+      reviewedBy: req.user!.id,
+      reviewedAt: new Date(),
+    },
+  });
+
+  sendSpecialRequestDecisionEmail({
+    to: specialReq.student.email,
+    fullName: specialReq.student.fullName,
+    approved: false,
+    requestedAmountNgn: specialReq.requestedAmountNgn,
+    cohortName: specialReq.cohort.name,
+    adminNote: cleanNote,
+  }).catch((e) => console.error('[Special Request Reject Email Error]', e));
+
+  res.json({ request: rejected });
+});
+
+/**
+ * Admin Access Control: Block (e.g. overdue tuition balance) or Unblock Student Portal Access
+ */
+const blockStudentSchema = z.object({
+  reason: z.string().min(5, 'Provide a clear reason/note for the student').max(1000),
+});
+
+router.post('/students/:id/block', async (req: Request, res: Response) => {
+  const parsed = blockStudentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please enter a clear reason for restricting access.' });
+    return;
+  }
+
+  const studentId = String(req.params.id);
+  const cleanReason = sanitizePlainText(parsed.data.reason);
+  const billing = await getStudentBillingSummary(studentId);
+  if (!billing) {
+    res.status(404).json({ error: 'Student not found.' });
+    return;
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: studentId },
+    data: {
+      enrollmentStatus: EnrollmentStatus.SUSPENDED,
+      accessBlockedReason: cleanReason,
+    },
+    select: { id: true, fullName: true, email: true, enrollmentStatus: true, accessBlockedReason: true },
+  });
+
+  sendAccessStatusEmail({
+    to: updated.email,
+    fullName: updated.fullName,
+    blocked: true,
+    reason: cleanReason,
+    remainingBalanceNgn: billing.remainingBalanceNgn,
+  }).catch((e) => console.error('[Access Blocked Email Error]', e));
+
+  res.json({ student: updated });
+});
+
+router.post('/students/:id/unblock', async (req: Request, res: Response) => {
+  const studentId = String(req.params.id);
+  const note = sanitizePlainText(typeof req.body?.note === 'string' ? req.body.note : '');
+  const billing = await getStudentBillingSummary(studentId);
+  if (!billing) {
+    res.status(404).json({ error: 'Student not found.' });
+    return;
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: studentId },
+    data: {
+      enrollmentStatus: EnrollmentStatus.ACTIVE,
+      accessBlockedReason: null,
+    },
+    select: { id: true, fullName: true, email: true, enrollmentStatus: true, accessBlockedReason: true },
+  });
+
+  sendAccessStatusEmail({
+    to: updated.email,
+    fullName: updated.fullName,
+    blocked: false,
+    reason: note,
+    remainingBalanceNgn: billing.remainingBalanceNgn,
+  }).catch((e) => console.error('[Access Unblocked Email Error]', e));
+
+  res.json({ student: updated });
 });
 
 export default router;

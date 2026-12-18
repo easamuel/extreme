@@ -333,6 +333,189 @@ export async function sendEnrollmentActivationEmail(params: {
   });
 }
 
+/**
+ * Email verification link sent immediately after registration (required before payment).
+ */
+export async function sendEmailVerificationEmail(params: {
+  to: string;
+  fullName: string;
+  verifyUrl: string;
+  trackLabel: string;
+}): Promise<SendEmailResult> {
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: 'Verify Your Email Address — ExtremeSolutions Academy',
+    template: {
+      kicker: 'EMAIL VERIFICATION',
+      title: 'Confirm Your Email to Continue to Tuition Checkout',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs: [
+        `Thank you for registering for ${params.trackLabel} at ExtremeSolutions Academy.`,
+        'Before proceeding to tuition payment, please verify your email address using the button below. Even if you open this link on your phone or another tab, your checkout screen will automatically update.',
+      ],
+      summaryItems: [
+        { label: 'Student Name', value: params.fullName },
+        { label: 'Selected Programme', value: params.trackLabel },
+        { label: 'Link Validity', value: '24 Hours' },
+      ],
+      ctaLabel: 'Verify Email Address',
+      ctaUrl: params.verifyUrl,
+      footnote:
+        'If you did not create an ExtremeSolutions Academy account, you may safely ignore this email.',
+    },
+  });
+}
+
+/**
+ * Confirmation email to student when they submit a special payment request (< NGN 50,000).
+ */
+export async function sendSpecialRequestStudentAckEmail(params: {
+  to: string;
+  fullName: string;
+  requestedAmountNgn: number;
+  cohortName: string;
+}): Promise<SendEmailResult> {
+  const formatted = `NGN ${new Intl.NumberFormat('en-NG').format(params.requestedAmountNgn)}`;
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: 'Special Payment Request Received — ExtremeSolutions Academy',
+    template: {
+      kicker: 'PAYMENT REQUEST RECEIVED',
+      title: 'Your Special First-Payment Request Is Under Review',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs: [
+        `We have received your request to make an initial tuition payment of ${formatted} for ${params.cohortName}.`,
+        'Our admissions team is reviewing your request. As soon as a decision is made, you will receive an email notification and, if approved, a dedicated payment link will appear automatically on your checkout page.',
+      ],
+      summaryItems: [
+        { label: 'Requested Initial Amount', value: formatted },
+        { label: 'Cohort', value: params.cohortName },
+        { label: 'Status', value: 'Pending Admin Review' },
+      ],
+      ctaLabel: 'View Checkout Status',
+      ctaUrl: `${env.APP_URL}/checkout`,
+    },
+  });
+}
+
+/**
+ * Alert email to Admin when a student submits a special payment request.
+ */
+export async function sendSpecialRequestAdminAlertEmail(params: {
+  to: string;
+  studentName: string;
+  studentEmail: string;
+  cohortName: string;
+  requestedAmountNgn: number;
+  reason: string;
+}): Promise<SendEmailResult> {
+  const formatted = `NGN ${new Intl.NumberFormat('en-NG').format(params.requestedAmountNgn)}`;
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: `[Action Required] Special Payment Request (${formatted}) — ${params.studentName}`,
+    template: {
+      kicker: 'ADMIN ACTION REQUIRED',
+      title: 'New Special First-Payment Request Submitted',
+      paragraphs: [
+        `${params.studentName} (${params.studentEmail}) has requested approval to start ${params.cohortName} with an initial payment of ${formatted}.`,
+        `Student's Note: "${params.reason}"`,
+      ],
+      summaryItems: [
+        { label: 'Student', value: `${params.studentName} (${params.studentEmail})` },
+        { label: 'Requested Amount', value: formatted },
+        { label: 'Cohort', value: params.cohortName },
+      ],
+      ctaLabel: 'Review in Admin Console',
+      ctaUrl: `${env.APP_URL}/admin`,
+    },
+  });
+}
+
+/**
+ * Decision email to student when Admin approves or disapproves a special payment request (always includes Admin note).
+ */
+export async function sendSpecialRequestDecisionEmail(params: {
+  to: string;
+  fullName: string;
+  approved: boolean;
+  requestedAmountNgn: number;
+  cohortName: string;
+  adminNote: string;
+}): Promise<SendEmailResult> {
+  const formatted = `NGN ${new Intl.NumberFormat('en-NG').format(params.requestedAmountNgn)}`;
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: params.approved
+      ? `Approved: Special First Payment (${formatted}) — ExtremeSolutions Academy`
+      : 'Update on Your Special Payment Request — ExtremeSolutions Academy',
+    template: {
+      kicker: params.approved ? 'REQUEST APPROVED' : 'REQUEST UPDATE',
+      title: params.approved
+        ? 'Your Special First Payment Has Been Approved'
+        : 'Your Special Payment Request Was Not Approved',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs: params.approved
+        ? [
+            `Good news — your request to make an initial payment of ${formatted} for ${params.cohortName} has been approved.`,
+            'A payment invoice for this exact amount has been generated automatically on your checkout page and will be deducted directly from your total tuition balance.',
+            ...(params.adminNote ? [`Administrator Note: ${params.adminNote}`] : []),
+          ]
+        : [
+            `Your request to make an initial payment of ${formatted} for ${params.cohortName} could not be approved at this time.`,
+            ...(params.adminNote ? [`Administrator Note: ${params.adminNote}`] : []),
+            'You may still proceed with the standard minimum initial payment of NGN 50,000 or submit an updated request.',
+          ],
+      summaryItems: [
+        { label: 'Requested Amount', value: formatted },
+        { label: 'Decision', value: params.approved ? 'APPROVED' : 'DISAPPROVED' },
+        ...(params.adminNote ? [{ label: 'Admin Message', value: params.adminNote }] : []),
+      ],
+      ctaLabel: params.approved ? `Pay Approved ${formatted} Now` : 'Open Checkout Page',
+      ctaUrl: `${env.APP_URL}/checkout`,
+    },
+  });
+}
+
+/**
+ * Notification email when Admin restricts (fee due) or restores portal access.
+ */
+export async function sendAccessStatusEmail(params: {
+  to: string;
+  fullName: string;
+  blocked: boolean;
+  reason: string;
+  remainingBalanceNgn: number;
+}): Promise<SendEmailResult> {
+  const formattedBal = `NGN ${new Intl.NumberFormat('en-NG').format(params.remainingBalanceNgn)}`;
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: params.blocked
+      ? 'Action Required: Student Portal Access Restricted — Tuition Balance Due'
+      : 'Student Portal Access Restored — ExtremeSolutions Academy',
+    template: {
+      kicker: params.blocked ? 'ACCESS RESTRICTED' : 'ACCESS RESTORED',
+      title: params.blocked
+        ? 'Your Student Portal Access Has Been Temporarily Restricted'
+        : 'Your Student Portal Access Is Active Again',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs: params.blocked
+        ? [
+            'Your access to the ExtremeSolutions Academy Student Portal has been temporarily restricted by administration.',
+            `Administrator Note: ${params.reason}`,
+            params.remainingBalanceNgn > 0
+              ? `Your current outstanding tuition balance is ${formattedBal}. Settle your balance on the checkout page to restore uninterrupted access.`
+              : 'Please reply to this email or contact admissions on WhatsApp at 09052585622 for clarification.',
+          ]
+        : [
+            'Your ExtremeSolutions Academy Student Portal access has been restored.',
+            ...(params.reason ? [`Administrator Note: ${params.reason}`] : []),
+          ],
+      ctaLabel: params.blocked ? 'Settle Balance on Checkout' : 'Open Student Portal',
+      ctaUrl: params.blocked ? `${env.APP_URL}/checkout` : `${env.APP_URL}/dashboard`,
+    },
+  });
+}
+
 export const EMAIL_TEMPLATES = {
   TUITION_REMINDER: {
     id: 'TUITION_REMINDER',

@@ -6,6 +6,7 @@ import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import { requireActiveEnrollment, requireAuth } from '../middleware/auth';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
+import { getStudentBillingSummary } from './payments.routes';
 
 const router = Router();
 
@@ -76,7 +77,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
     return;
   }
 
-  const [cohort, modules, announcements, submissions, attempts, certificate] = await Promise.all([
+  const [cohort, modules, announcements, submissions, attempts, certificate, billing] = await Promise.all([
     prisma.cohort.findUnique({
       where: { id: cohortId },
       select: {
@@ -145,6 +146,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         isRevoked: true,
       },
     }),
+    getStudentBillingSummary(userId),
   ]);
 
   const now = new Date();
@@ -200,6 +202,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       passedAssessmentsCount,
     },
     graduationChecklist: {
+      tuitionFullySettled: Boolean(billing?.isFullyPaid),
       allRequiredAssignmentsApproved:
         requiredAssignments.length > 0 && requiredApprovedCount === requiredAssignments.length,
       requiredApprovedCount,
@@ -207,6 +210,14 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       finalAssessmentPassed: passedAssessmentsCount > 0,
       certificateIssued: Boolean(certificate && !certificate.isRevoked),
     },
+    billing: billing
+      ? {
+          netTuitionNgn: billing.netTuitionNgn,
+          totalPaidNgn: billing.totalPaidNgn,
+          remainingBalanceNgn: billing.remainingBalanceNgn,
+          isFullyPaid: billing.isFullyPaid,
+        }
+      : null,
     nextLiveClass: nextLiveModule
       ? {
           moduleId: nextLiveModule.id,
@@ -369,18 +380,62 @@ router.get('/submissions/:id', requireAuth, async (req: Request, res: Response) 
 
 /**
  * Student's own certificate + QR code data URI.
+ * Strictly blocks download unless the course is 100% completed AND tuition balance is 0.
  */
 router.get('/certificates/my', requireAuth, requireActiveEnrollment, async (req: Request, res: Response) => {
-  const cert = await prisma.certificate.findFirst({
-    where: { userId: req.user!.id },
-    include: {
-      user: { select: { fullName: true, track: true } },
-      cohort: { select: { name: true, code: true, startDate: true, endDate: true } },
-    },
-  });
+  const userId = req.user!.id;
+  const cohortId = req.user!.cohortId;
 
-  if (!cert) {
-    res.json({ certificate: null });
+  const [cert, billing, requiredAssignments, approvedSubs, publishedAssessments, passedAttempts] =
+    await Promise.all([
+      prisma.certificate.findFirst({
+        where: { userId },
+        include: {
+          user: { select: { fullName: true, track: true } },
+          cohort: { select: { name: true, code: true, startDate: true, endDate: true } },
+        },
+      }),
+      getStudentBillingSummary(userId),
+      cohortId
+        ? prisma.assignment.findMany({
+            where: { isRequired: true, module: { cohortId, isPublished: true } },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
+      prisma.submission.findMany({
+        where: { userId, status: SubmissionStatus.APPROVED },
+        select: { assignmentId: true },
+      }),
+      cohortId
+        ? prisma.assessment.count({ where: { cohortId, isPublished: true } })
+        : Promise.resolve(0),
+      prisma.examAttempt.count({ where: { userId, passed: true } }),
+    ]);
+
+  const missingRequirements: string[] = [];
+  if (!billing?.isFullyPaid) {
+    missingRequirements.push('Full tuition balance must be settled before downloading your certificate.');
+  }
+  const approvedSet = new Set(approvedSubs.map((s) => s.assignmentId));
+  const incompleteAssignments = requiredAssignments.filter((a) => !approvedSet.has(a.id)).length;
+  if (requiredAssignments.length > 0 && incompleteAssignments > 0) {
+    missingRequirements.push(
+      `${incompleteAssignments} required course assignment(s) still pending approval.`
+    );
+  }
+  if (publishedAssessments > 0 && passedAttempts === 0) {
+    missingRequirements.push('You must pass your proctored course assessment.');
+  }
+  if (!cert || cert.isRevoked) {
+    missingRequirements.push('Awaiting final graduation clearance and certificate issuance.');
+  }
+
+  if (missingRequirements.length > 0 || !cert) {
+    res.json({
+      certificate: null,
+      eligibleForDownload: false,
+      missingRequirements,
+    });
     return;
   }
 
@@ -392,6 +447,8 @@ router.get('/certificates/my', requireAuth, requireActiveEnrollment, async (req:
   });
 
   res.json({
+    eligibleForDownload: true,
+    missingRequirements: [],
     certificate: {
       ...cert,
       verifyUrl,

@@ -18,7 +18,7 @@ import {
   signAccessToken,
 } from '../middleware/auth';
 import { authRateLimiter, CSRF_COOKIE_NAME } from '../middleware/security';
-import { sendRegistrationWelcomeEmail } from '../services/email.service';
+import { sendEmailVerificationEmail } from '../services/email.service';
 
 const router = Router();
 
@@ -102,6 +102,9 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
     const cleanWhatsApp = formatNigerianWhatsAppNumber(
       parsed.data.whatsappNumber || parsed.data.phoneNumber
     );
+    const rawVerifyToken = generateSecureToken(32);
+    const emailVerifyTokenHash = sha256Hex(rawVerifyToken);
+    const emailVerifyExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
     const user = await prisma.user.create({
       data: {
@@ -114,6 +117,9 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
         track: parsed.data.track,
         enrollmentStatus: EnrollmentStatus.PENDING_PAYMENT,
         cohortId: activeCohort?.id ?? null,
+        emailVerifiedAt: null,
+        emailVerifyTokenHash,
+        emailVerifyExpiresAt,
         lastLoginAt: new Date(),
       },
       select: {
@@ -126,13 +132,15 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
         track: true,
         enrollmentStatus: true,
         cohortId: true,
+        emailVerifiedAt: true,
+        accessBlockedReason: true,
         createdAt: true,
       },
     });
 
     await issueSession(res, req, user);
 
-    // Dispatch world-class enrollment welcome email immediately on registration
+    // Send mandatory email verification link immediately on registration
     const trackLabels: Record<Track, string> = {
       AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
       AI_AUTOMATION: 'AI Automation',
@@ -142,15 +150,14 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
       BACKEND_WEB_DEVELOPMENT: 'Backend Web Development',
     };
     const trackLabel = trackLabels[parsed.data.track];
+    const verifyUrl = `${env.APP_URL}/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;
 
-    sendRegistrationWelcomeEmail({
+    sendEmailVerificationEmail({
       to: user.email,
       fullName: user.fullName,
+      verifyUrl,
       trackLabel,
-      cohortName: activeCohort?.name || `${trackLabel} Cohort`,
-      cohortCode: activeCohort?.code || 'ES-2026',
-      tuitionAmountNgn: activeCohort?.tuitionAmountNgn || env.TUITION_AMOUNT_NGN,
-    }).catch((err) => console.error('[Registration Welcome Email Error]', err));
+    }).catch((err) => console.error('[Email Verification Send Error]', err));
 
     res.status(201).json({
       user,
@@ -198,11 +205,6 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
       return;
     }
 
-    if (user.enrollmentStatus === EnrollmentStatus.SUSPENDED) {
-      res.status(403).json({ error: 'Your account has been suspended. Contact administration.' });
-      return;
-    }
-
     await prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
@@ -221,6 +223,8 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
         track: user.track,
         enrollmentStatus: user.enrollmentStatus,
         cohortId: user.cohortId,
+        emailVerifiedAt: user.emailVerifiedAt,
+        accessBlockedReason: user.accessBlockedReason,
         cohort: user.cohort,
       },
     });
@@ -323,6 +327,89 @@ router.post('/logout', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * Public Email Verification Endpoint (works across tabs & devices).
+ */
+router.get('/verify-email', async (req: Request, res: Response) => {
+  const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+  if (!token) {
+    res.status(400).json({ verified: false, error: 'Missing verification token.' });
+    return;
+  }
+
+  const tokenHash = sha256Hex(token);
+  const user = await prisma.user.findUnique({
+    where: { emailVerifyTokenHash: tokenHash },
+    select: { id: true, email: true, fullName: true, emailVerifyExpiresAt: true },
+  });
+
+  if (!user) {
+    res.status(400).json({
+      verified: false,
+      error: 'Verification link is invalid or has already been used.',
+    });
+    return;
+  }
+
+  if (user.emailVerifyExpiresAt && user.emailVerifyExpiresAt < new Date()) {
+    res.status(400).json({
+      verified: false,
+      error: 'Verification link has expired. Please request a new link from your checkout page.',
+    });
+    return;
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      emailVerifiedAt: new Date(),
+      emailVerifyTokenHash: null,
+      emailVerifyExpiresAt: null,
+    },
+  });
+
+  res.json({ verified: true, email: user.email, fullName: user.fullName });
+});
+
+/**
+ * Resend verification email to authenticated student.
+ */
+router.post('/resend-verification', requireAuth, authRateLimiter, async (req: Request, res: Response) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.user!.id },
+    select: { id: true, email: true, fullName: true, track: true, emailVerifiedAt: true },
+  });
+
+  if (!user) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+
+  if (user.emailVerifiedAt) {
+    res.json({ alreadyVerified: true });
+    return;
+  }
+
+  const rawVerifyToken = generateSecureToken(32);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      emailVerifyTokenHash: sha256Hex(rawVerifyToken),
+      emailVerifyExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    },
+  });
+
+  const verifyUrl = `${env.APP_URL}/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;
+  await sendEmailVerificationEmail({
+    to: user.email,
+    fullName: user.fullName,
+    verifyUrl,
+    trackLabel: user.track.replace(/_/g, ' '),
+  });
+
+  res.json({ sent: true });
+});
+
 router.get('/me', requireAuth, async (req: Request, res: Response) => {
   const user = await prisma.user.findUnique({
     where: { id: req.user!.id },
@@ -336,6 +423,8 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
       track: true,
       enrollmentStatus: true,
       cohortId: true,
+      emailVerifiedAt: true,
+      accessBlockedReason: true,
       lastLoginAt: true,
       createdAt: true,
       cohort: {

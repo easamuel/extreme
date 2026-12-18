@@ -31,6 +31,9 @@ const AdminLoginPage = lazy(() =>
 const VerifyCertificatePage = lazy(() =>
   import('./pages/VerifyCertificatePage').then((m) => ({ default: m.VerifyCertificatePage }))
 );
+const VerifyEmailPage = lazy(() =>
+  import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage }))
+);
 
 const RouteLoader: React.FC = () => (
   <div className="min-h-[60vh] flex items-center justify-center text-xs text-slate-500">
@@ -89,6 +92,7 @@ const AppShell: React.FC = () => {
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/jj/web/admin" element={<AdminLoginPage />} />
             <Route path="/verify" element={<VerifyCertificatePage />} />
             <Route path="/verify/:serialNumber" element={<VerifyCertificatePage />} />

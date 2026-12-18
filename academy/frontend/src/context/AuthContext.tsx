@@ -30,6 +30,8 @@ export interface AuthUser {
   track: Track;
   enrollmentStatus: EnrollmentStatus;
   cohortId: string | null;
+  emailVerifiedAt?: string | null;
+  accessBlockedReason?: string | null;
   cohort?: {
     id: string;
     name: string;

@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { EnrollmentStatus, TransactionStatus } from '@prisma/client';
+import { EnrollmentStatus, SpecialRequestStatus, TransactionStatus } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import {
@@ -59,7 +59,7 @@ router.post('/monnify', webhookRateLimiter, async (req: Request, res: Response) 
 
     const tx = await prisma.transaction.findUnique({
       where: { paymentReference },
-      include: { user: true, cohort: true },
+      include: { user: true, cohort: true, specialRequest: true },
     });
 
     if (!tx) {
@@ -105,6 +105,7 @@ router.post('/monnify', webhookRateLimiter, async (req: Request, res: Response) 
         where: { id: tx.userId },
         data: {
           enrollmentStatus: EnrollmentStatus.ACTIVE,
+          accessBlockedReason: null,
         },
       }),
       ...(tx.couponId
@@ -112,6 +113,14 @@ router.post('/monnify', webhookRateLimiter, async (req: Request, res: Response) 
             prisma.coupon.update({
               where: { id: tx.couponId },
               data: { usedCount: { increment: 1 } },
+            }),
+          ]
+        : []),
+      ...(tx.specialRequest
+        ? [
+            prisma.specialPaymentRequest.update({
+              where: { id: tx.specialRequest.id },
+              data: { status: SpecialRequestStatus.PAID },
             }),
           ]
         : []),

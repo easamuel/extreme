@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   DiscountType,
   EnrollmentStatus,
+  SpecialRequestStatus,
   Track,
   TransactionStatus,
   UserRole,
@@ -11,14 +12,22 @@ import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import { requireAuth } from '../middleware/auth';
 import { generatePaymentReference } from '../utils/crypto';
+import { sanitizePlainText } from '../utils/sanitize';
 import {
   initializeMonnifyTransaction,
   verifyMonnifyTransaction,
 } from '../services/monnify.service';
-import { sendEnrollmentActivationEmail } from '../services/email.service';
+import {
+  sendEnrollmentActivationEmail,
+  sendSpecialRequestAdminAlertEmail,
+  sendSpecialRequestStudentAckEmail,
+} from '../services/email.service';
 import { renderPaymentReceiptHtml } from '../services/receipt.service';
 
 const router = Router();
+
+const MIN_FIRST_PAYMENT_NGN = 50_000;
+const MAX_INSTALLMENTS = 2;
 
 const couponValidateSchema = z.object({
   couponCode: z.string().min(2).max(64),
@@ -26,7 +35,71 @@ const couponValidateSchema = z.object({
 
 const initPaymentSchema = z.object({
   couponCode: z.string().max(64).optional().or(z.literal('')),
+  customAmountNgn: z.number().int().positive().optional(),
+  specialRequestId: z.string().min(1).optional(),
 });
+
+const specialRequestSchema = z.object({
+  requestedAmountNgn: z.number().int().min(1000, 'Minimum request amount is NGN 1,000').max(49999, 'For NGN 50,000 or more, pay directly without special approval'),
+  reason: z.string().min(10, 'Please explain your payment situation briefly (at least 10 characters)').max(1500),
+});
+
+export async function getStudentBillingSummary(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { cohort: true },
+  });
+  if (!user) return null;
+
+  let cohort = user.cohort;
+  if (!cohort) {
+    cohort = await prisma.cohort.findFirst({
+      where: { track: user.track, isActive: true },
+      orderBy: { startDate: 'desc' },
+    });
+    if (cohort) {
+      await prisma.user.update({ where: { id: user.id }, data: { cohortId: cohort.id } });
+    }
+  }
+
+  const baseTuitionNgn = cohort?.tuitionAmountNgn || env.TUITION_AMOUNT_NGN;
+
+  const paidTransactions = await prisma.transaction.findMany({
+    where: { userId, status: TransactionStatus.PAID },
+    orderBy: { verifiedAt: 'asc' },
+  });
+
+  const totalPaidNgn = paidTransactions.reduce((sum, tx) => sum + tx.amountPaid, 0);
+  const totalDiscountNgn = paidTransactions.reduce((sum, tx) => sum + tx.discountAmountNgn, 0);
+  const netTuitionNgn = Math.max(0, baseTuitionNgn - totalDiscountNgn);
+  const remainingBalanceNgn = Math.max(0, netTuitionNgn - totalPaidNgn);
+  const paidInstallmentsCount = paidTransactions.length;
+
+  const specialRequests = await prisma.specialPaymentRequest.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'desc' },
+    include: {
+      generatedTransaction: {
+        select: { id: true, paymentReference: true, expectedAmountNgn: true, status: true },
+      },
+    },
+  });
+
+  return {
+    user,
+    cohort,
+    baseTuitionNgn,
+    totalDiscountNgn,
+    netTuitionNgn,
+    totalPaidNgn,
+    remainingBalanceNgn,
+    paidInstallmentsCount,
+    maxInstallments: MAX_INSTALLMENTS,
+    minFirstPaymentNgn: MIN_FIRST_PAYMENT_NGN,
+    isFullyPaid: remainingBalanceNgn === 0 && (totalPaidNgn > 0 || totalDiscountNgn >= baseTuitionNgn),
+    specialRequests,
+  };
+}
 
 async function resolveValidCoupon(
   rawCode: string,
@@ -78,6 +151,112 @@ async function resolveValidCoupon(
 }
 
 /**
+ * Student billing summary: balance, installments paid (up to 2), and special payment requests.
+ */
+router.get('/summary', requireAuth, async (req: Request, res: Response) => {
+  const summary = await getStudentBillingSummary(req.user!.id);
+  if (!summary) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+
+  res.json({
+    emailVerified: Boolean(summary.user.emailVerifiedAt),
+    enrollmentStatus: summary.user.enrollmentStatus,
+    accessBlockedReason: summary.user.accessBlockedReason,
+    baseTuitionNgn: summary.baseTuitionNgn,
+    totalDiscountNgn: summary.totalDiscountNgn,
+    netTuitionNgn: summary.netTuitionNgn,
+    totalPaidNgn: summary.totalPaidNgn,
+    remainingBalanceNgn: summary.remainingBalanceNgn,
+    paidInstallmentsCount: summary.paidInstallmentsCount,
+    maxInstallments: summary.maxInstallments,
+    minFirstPaymentNgn: summary.minFirstPaymentNgn,
+    isFullyPaid: summary.isFullyPaid,
+    specialRequests: summary.specialRequests,
+  });
+});
+
+/**
+ * Submit a Special Payment Request for amounts below NGN 50,000.
+ * Emails both the Student and Admin(s) immediately.
+ */
+router.post('/special-request', requireAuth, async (req: Request, res: Response) => {
+  if (!req.user!.emailVerifiedAt && req.user!.role !== UserRole.ADMIN) {
+    res.status(403).json({ error: 'Please verify your email address before submitting a payment request.' });
+    return;
+  }
+
+  const parsed = specialRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const fieldErrors = parsed.error.flatten().fieldErrors;
+    const first = Object.values(fieldErrors).flat().find(Boolean) || 'Invalid request details.';
+    res.status(400).json({ error: first });
+    return;
+  }
+
+  const summary = await getStudentBillingSummary(req.user!.id);
+  if (!summary || !summary.cohort) {
+    res.status(400).json({ error: 'No active cohort assigned to your account.' });
+    return;
+  }
+
+  if (summary.paidInstallmentsCount > 0) {
+    res.status(409).json({
+      error: 'Special initial payment requests are only available before your first installment.',
+    });
+    return;
+  }
+
+  const existingPending = await prisma.specialPaymentRequest.findFirst({
+    where: { userId: req.user!.id, status: SpecialRequestStatus.PENDING },
+  });
+  if (existingPending) {
+    res.status(409).json({
+      error: 'You already have a pending special payment request awaiting administrator review.',
+    });
+    return;
+  }
+
+  const cleanReason = sanitizePlainText(parsed.data.reason);
+  const requestRecord = await prisma.specialPaymentRequest.create({
+    data: {
+      userId: req.user!.id,
+      cohortId: summary.cohort.id,
+      requestedAmountNgn: parsed.data.requestedAmountNgn,
+      reason: cleanReason,
+      status: SpecialRequestStatus.PENDING,
+    },
+  });
+
+  // Notify student
+  sendSpecialRequestStudentAckEmail({
+    to: summary.user.email,
+    fullName: summary.user.fullName,
+    requestedAmountNgn: parsed.data.requestedAmountNgn,
+    cohortName: summary.cohort.name,
+  }).catch((e) => console.error('[Special Request Student Email Error]', e));
+
+  // Notify all admins
+  const admins = await prisma.user.findMany({
+    where: { role: UserRole.ADMIN },
+    select: { email: true },
+  });
+  for (const admin of admins) {
+    sendSpecialRequestAdminAlertEmail({
+      to: admin.email,
+      studentName: summary.user.fullName,
+      studentEmail: summary.user.email,
+      cohortName: summary.cohort.name,
+      requestedAmountNgn: parsed.data.requestedAmountNgn,
+      reason: cleanReason,
+    }).catch((e) => console.error('[Special Request Admin Email Error]', e));
+  }
+
+  res.status(201).json({ request: requestRecord });
+});
+
+/**
  * Validate a coupon or scholarship code before initializing payment.
  */
 router.post('/validate-coupon', requireAuth, async (req: Request, res: Response) => {
@@ -87,18 +266,17 @@ router.post('/validate-coupon', requireAuth, async (req: Request, res: Response)
     return;
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: req.user!.id },
-    include: { cohort: true },
-  });
-
-  if (!user) {
+  const summary = await getStudentBillingSummary(req.user!.id);
+  if (!summary) {
     res.status(404).json({ error: 'User not found.' });
     return;
   }
 
-  const baseTuitionNgn = user.cohort?.tuitionAmountNgn || env.TUITION_AMOUNT_NGN;
-  const resolved = await resolveValidCoupon(parsed.data.couponCode, baseTuitionNgn, user.track);
+  const resolved = await resolveValidCoupon(
+    parsed.data.couponCode,
+    summary.remainingBalanceNgn,
+    summary.user.track
+  );
 
   if (!resolved.ok) {
     res.status(400).json({ error: resolved.error });
@@ -109,80 +287,120 @@ router.post('/validate-coupon', requireAuth, async (req: Request, res: Response)
     valid: true,
     code: resolved.code,
     description: resolved.description,
-    baseTuitionNgn,
+    baseTuitionNgn: summary.remainingBalanceNgn,
     discountNgn: resolved.discountNgn,
     finalPayableNgn: resolved.finalPayableNgn,
   });
 });
 
 /**
- * Initializes a Monnify tuition checkout session (NGN 150,000 minus any valid coupon),
- * OR immediately activates enrollment if a 100% scholarship coupon brings payable amount to 0.
+ * Initializes Monnify tuition checkout:
+ * - Requires verified email.
+ * - Supports 1 or 2 installments (first payment >= NGN 50,000, or Admin-approved special request amount).
+ * - Second installment settles exact remaining balance.
+ * - 100% scholarship coupon activates immediately.
  */
 router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
   try {
+    if (!req.user!.emailVerifiedAt && req.user!.role !== UserRole.ADMIN) {
+      res.status(403).json({
+        error: 'Please verify your email address before proceeding to tuition payment.',
+      });
+      return;
+    }
+
     const parsed = initPaymentSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid payment initialization payload.' });
       return;
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: req.user!.id },
-      include: { cohort: true },
-    });
-
-    if (!user) {
-      res.status(404).json({ error: 'User not found.' });
+    const summary = await getStudentBillingSummary(req.user!.id);
+    if (!summary || !summary.cohort) {
+      res.status(400).json({ error: 'No active cohort is currently open for your selected track.' });
       return;
     }
 
-    if (
-      user.enrollmentStatus === EnrollmentStatus.ACTIVE ||
-      user.enrollmentStatus === EnrollmentStatus.GRADUATED
-    ) {
-      res.status(409).json({ error: 'Your tuition is already verified and enrollment is active.' });
+    if (summary.isFullyPaid) {
+      res.status(409).json({ error: 'Your tuition is already settled in full.' });
       return;
     }
 
-    let cohort = user.cohort;
-    if (!cohort) {
-      cohort = await prisma.cohort.findFirst({
-        where: { track: user.track, isActive: true },
-        orderBy: { startDate: 'desc' },
+    const { user, cohort } = summary;
+
+    // Case A: Paying an Admin-Approved Special Payment Request (auto-generated transaction)
+    if (parsed.data.specialRequestId) {
+      const specialReq = await prisma.specialPaymentRequest.findUnique({
+        where: { id: parsed.data.specialRequestId },
+        include: { generatedTransaction: true },
       });
-      if (!cohort) {
-        res.status(400).json({ error: 'No active cohort is currently open for your selected track.' });
+
+      if (!specialReq || specialReq.userId !== user.id) {
+        res.status(404).json({ error: 'Special payment request not found.' });
         return;
       }
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { cohortId: cohort.id },
+      if (specialReq.status !== SpecialRequestStatus.APPROVED || !specialReq.generatedTransaction) {
+        res.status(400).json({ error: 'This special payment request is not ready for payment.' });
+        return;
+      }
+
+      const tx = specialReq.generatedTransaction;
+      const monnifyResult = await initializeMonnifyTransaction({
+        amount: tx.expectedAmountNgn,
+        customerName: user.fullName,
+        customerEmail: user.email,
+        paymentReference: tx.paymentReference,
+        paymentDescription: `ExtremeSolutions Academy Approved Special Payment — ${cohort.name}`,
+        redirectUrl: `${env.APP_URL}/checkout?paymentReference=${encodeURIComponent(tx.paymentReference)}`,
+        metadata: {
+          userId: user.id,
+          cohortId: cohort.id,
+          specialRequestId: specialReq.id,
+        },
       });
+
+      await prisma.transaction.update({
+        where: { id: tx.id },
+        data: { monnifyTransactionRef: monnifyResult.transactionReference },
+      });
+
+      res.status(200).json({
+        transactionId: tx.id,
+        paymentReference: tx.paymentReference,
+        monnifyTransactionRef: monnifyResult.transactionReference,
+        checkoutUrl: monnifyResult.checkoutUrl,
+        amountNgn: tx.expectedAmountNgn,
+        discountNgn: 0,
+      });
+      return;
     }
 
-    const baseTuitionNgn = cohort.tuitionAmountNgn || env.TUITION_AMOUNT_NGN;
+    // Case B: Standard Tuition / Installment Payment (with optional Coupon)
     let discountNgn = 0;
-    let finalPayableNgn = baseTuitionNgn;
+    let maxPayableNgn = summary.remainingBalanceNgn;
     let couponId: string | null = null;
     let appliedCode: string | null = null;
 
     if (parsed.data.couponCode && parsed.data.couponCode.trim()) {
-      const resolved = await resolveValidCoupon(parsed.data.couponCode, baseTuitionNgn, user.track);
+      const resolved = await resolveValidCoupon(
+        parsed.data.couponCode,
+        summary.remainingBalanceNgn,
+        user.track
+      );
       if (!resolved.ok) {
         res.status(400).json({ error: resolved.error });
         return;
       }
       discountNgn = resolved.discountNgn;
-      finalPayableNgn = resolved.finalPayableNgn;
+      maxPayableNgn = resolved.finalPayableNgn;
       couponId = resolved.couponId;
       appliedCode = resolved.code;
     }
 
     const paymentReference = generatePaymentReference();
 
-    // 100% Scholarship Coupon: activate enrollment immediately without gateway redirect
-    if (finalPayableNgn === 0 && couponId) {
+    // 100% Scholarship Coupon -> Instant Activation
+    if (maxPayableNgn === 0 && couponId) {
       const [transaction] = await prisma.$transaction([
         prisma.transaction.create({
           data: {
@@ -205,7 +423,7 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
         }),
         prisma.user.update({
           where: { id: user.id },
-          data: { enrollmentStatus: EnrollmentStatus.ACTIVE },
+          data: { enrollmentStatus: EnrollmentStatus.ACTIVE, accessBlockedReason: null },
         }),
       ]);
 
@@ -227,8 +445,34 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
       return;
     }
 
+    // Determine exact installment amount
+    let chargeAmountNgn = parsed.data.customAmountNgn ?? maxPayableNgn;
+
+    if (summary.paidInstallmentsCount === 0) {
+      // First installment: minimum NGN 50,000 (or full balance if discounted below 50k)
+      const effectiveMin = Math.min(MIN_FIRST_PAYMENT_NGN, maxPayableNgn);
+      if (chargeAmountNgn < effectiveMin) {
+        res.status(400).json({
+          error: `Minimum initial payment is NGN ${new Intl.NumberFormat('en-NG').format(effectiveMin)}. Use "Request Special Initial Payment" if you need to start with a smaller amount.`,
+        });
+        return;
+      }
+      if (chargeAmountNgn > maxPayableNgn) {
+        chargeAmountNgn = maxPayableNgn;
+      }
+    } else if (summary.paidInstallmentsCount === 1) {
+      // Second and final installment must settle the full remaining balance
+      if (chargeAmountNgn < maxPayableNgn) {
+        res.status(400).json({
+          error: `Tuition can be paid in at most 2 installments. Your second payment must cover the remaining balance of NGN ${new Intl.NumberFormat('en-NG').format(maxPayableNgn)}.`,
+        });
+        return;
+      }
+      chargeAmountNgn = maxPayableNgn;
+    }
+
     const monnifyResult = await initializeMonnifyTransaction({
-      amount: finalPayableNgn,
+      amount: chargeAmountNgn,
       customerName: user.fullName,
       customerEmail: user.email,
       paymentReference,
@@ -238,6 +482,7 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
         userId: user.id,
         cohortId: cohort.id,
         cohortCode: cohort.code,
+        installmentNumber: String(summary.paidInstallmentsCount + 1),
         ...(appliedCode ? { couponCode: appliedCode } : {}),
       },
     });
@@ -248,7 +493,7 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
         cohortId: cohort.id,
         paymentReference,
         monnifyTransactionRef: monnifyResult.transactionReference,
-        expectedAmountNgn: finalPayableNgn,
+        expectedAmountNgn: chargeAmountNgn,
         discountAmountNgn: discountNgn,
         couponId,
         amountPaid: 0,
@@ -261,7 +506,7 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
       paymentReference: transaction.paymentReference,
       monnifyTransactionRef: monnifyResult.transactionReference,
       checkoutUrl: monnifyResult.checkoutUrl,
-      amountNgn: finalPayableNgn,
+      amountNgn: chargeAmountNgn,
       discountNgn,
       enabledPaymentMethods: monnifyResult.enabledPaymentMethod,
     });
@@ -311,7 +556,7 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
     const paymentReference = String(req.params.reference);
     const tx = await prisma.transaction.findUnique({
       where: { paymentReference },
-      include: { user: true, cohort: true },
+      include: { user: true, cohort: true, specialRequest: true },
     });
 
     if (!tx) {
@@ -319,13 +564,11 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
       return;
     }
 
-    // IDOR check
     if (req.user!.role !== UserRole.ADMIN && tx.userId !== req.user!.id) {
       res.status(403).json({ error: 'Forbidden: cannot verify another student transaction.' });
       return;
     }
 
-    // Idempotent return
     if (tx.status === TransactionStatus.PAID) {
       res.json({ status: 'PAID', verified: true, transactionId: tx.id });
       return;
@@ -352,13 +595,21 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
         }),
         prisma.user.update({
           where: { id: tx.userId },
-          data: { enrollmentStatus: EnrollmentStatus.ACTIVE },
+          data: { enrollmentStatus: EnrollmentStatus.ACTIVE, accessBlockedReason: null },
         }),
         ...(tx.couponId
           ? [
               prisma.coupon.update({
                 where: { id: tx.couponId },
                 data: { usedCount: { increment: 1 } },
+              }),
+            ]
+          : []),
+        ...(tx.specialRequest
+          ? [
+              prisma.specialPaymentRequest.update({
+                where: { id: tx.specialRequest.id },
+                data: { status: SpecialRequestStatus.PAID },
               }),
             ]
           : []),
