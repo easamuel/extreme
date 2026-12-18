@@ -5,14 +5,17 @@ import {
   Award,
   Blocks,
   BookOpen,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   Clock,
   Code2,
   Cpu,
   Database,
+  FileCheck2,
+  GraduationCap,
   Layers,
-  PlayCircle,
+  Play,
   Search,
   ShieldCheck,
   Tag,
@@ -21,19 +24,19 @@ import {
 } from 'lucide-react';
 import { Track } from '../context/AuthContext';
 
-type CategoryFilter = 'ALL' | 'ENGINEERING' | 'AI' | 'PRODUCT' | 'NO_CODE';
+type CategoryFilter = 'ALL' | 'AI' | 'PRODUCT' | 'NO_CODE' | 'FRONTEND' | 'BACKEND';
 
 interface CourseCard {
   id: Track;
   category: Exclude<CategoryFilter, 'ALL'>;
   categoryLabel: string;
   title: string;
+  instructor: string;
   summary: string;
   duration: string;
-  format: string;
-  level: string;
+  lessons: string;
   tuition: string;
-  highlights: string[];
+  accentBg: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
@@ -41,15 +44,15 @@ const COURSES: CourseCard[] = [
   {
     id: 'AI_SOFTWARE_DEVELOPMENT',
     category: 'AI',
-    categoryLabel: 'AI & Automation',
+    categoryLabel: 'AI Engineering',
     title: 'AI Software Development',
+    instructor: 'ExtremeSolutions AI Faculty',
     summary:
-      'Build real AI-powered applications with LLM APIs, structured outputs, RAG retrieval pipelines, tool calling, and evaluation harnesses.',
+      'Build real production AI apps with LLM APIs, structured JSON outputs, document RAG pipelines, tool calling, and automated evals.',
     duration: '10 Weeks',
-    format: 'Live Zoom + Replays',
-    level: 'Intermediate',
+    lessons: '20 Live Clinics',
     tuition: '₦150,000',
-    highlights: ['LLM APIs & JSON Schemas', 'Document RAG & Vector Search', 'Live Deployed AI Capstone'],
+    accentBg: 'from-[#0a192f] to-[#1e3a5f]',
     icon: Cpu,
   },
   {
@@ -57,87 +60,88 @@ const COURSES: CourseCard[] = [
     category: 'PRODUCT',
     categoryLabel: 'Product Strategy',
     title: 'Product Management',
+    instructor: 'ExtremeSolutions Product Team',
     summary:
-      'Master customer discovery, precision PRD writing, wireframing, engineering collaboration, KPIs, and commercial product launches.',
+      'Master customer discovery, precision PRD writing, wireframing, sprint trade-offs, KPIs, and commercial product launches.',
     duration: '10 Weeks',
-    format: 'Live Zoom + Replays',
-    level: 'Beginner Friendly',
+    lessons: '20 Live Clinics',
     tuition: '₦150,000',
-    highlights: ['User Discovery & PRDs', 'Agile & Engineering Trade-offs', 'Commercial Launch Dossier'],
+    accentBg: 'from-[#0f2444] to-[#1e3a5f]',
     icon: Layers,
   },
   {
     id: 'NO_CODE_WEB_DEVELOPMENT',
     category: 'NO_CODE',
-    categoryLabel: 'Visual Development',
+    categoryLabel: 'No-Code Systems',
     title: 'No-Code Web Development',
+    instructor: 'ExtremeSolutions Web Studio',
     summary:
-      'Design and ship responsive commercial websites, authenticated portals, relational databases, and automated payment workflows fast.',
+      'Design and ship commercial web apps, relational databases, member portals, and automated payment workflows at speed.',
     duration: '10 Weeks',
-    format: 'Live Zoom + Replays',
-    level: 'Beginner Friendly',
+    lessons: '20 Live Clinics',
     tuition: '₦150,000',
-    highlights: ['Responsive UI & Technical SEO', 'Databases & Member Portals', 'Payments & Webhooks'],
+    accentBg: 'from-[#0a192f] to-[#163254]',
     icon: Blocks,
   },
   {
     id: 'FRONTEND_WEB_DEVELOPMENT',
-    category: 'ENGINEERING',
-    categoryLabel: 'Engineering',
+    category: 'FRONTEND',
+    categoryLabel: 'Frontend Engineering',
     title: 'Frontend Web Development',
+    instructor: 'ExtremeSolutions Engineering',
     summary:
-      'Architect fast, accessible, type-safe web interfaces using modern React, TypeScript, Tailwind CSS, and REST API integration.',
+      'Architect fast, accessible, type-safe web interfaces using modern React, TypeScript, Tailwind CSS, and REST APIs.',
     duration: '10 Weeks',
-    format: 'Live Zoom + Replays',
-    level: 'Beginner to Pro',
+    lessons: '20 Live Clinics',
     tuition: '₦150,000',
-    highlights: ['TypeScript & React Systems', 'API State & Form Validation', 'Mobile-First Performance'],
+    accentBg: 'from-[#102a4c] to-[#1e3a5f]',
     icon: Code2,
   },
   {
     id: 'BACKEND_WEB_DEVELOPMENT',
-    category: 'ENGINEERING',
-    categoryLabel: 'Engineering',
+    category: 'BACKEND',
+    categoryLabel: 'Backend Engineering',
     title: 'Backend Web Development',
+    instructor: 'ExtremeSolutions Systems Team',
     summary:
-      'Engineer secure Node.js APIs, normalized PostgreSQL schemas, Argon2 authentication, payment webhooks, and Linux VPS deployments.',
+      'Engineer secure Node.js APIs, PostgreSQL relational schemas, Argon2id auth, payment webhooks, and Linux VPS ops.',
     duration: '10 Weeks',
-    format: 'Live Zoom + Replays',
-    level: 'Beginner to Pro',
+    lessons: '20 Live Clinics',
     tuition: '₦150,000',
-    highlights: ['Node.js & PostgreSQL Design', 'OWASP Security & Webhooks', 'Linux VPS & Nginx Ops'],
+    accentBg: 'from-[#0a192f] to-[#1b365d]',
     icon: Database,
   },
 ];
 
-const CATEGORIES: Array<{ key: CategoryFilter; label: string }> = [
-  { key: 'ALL', label: 'All Courses' },
-  { key: 'ENGINEERING', label: 'Engineering' },
-  { key: 'AI', label: 'AI & Automation' },
-  { key: 'PRODUCT', label: 'Product' },
-  { key: 'NO_CODE', label: 'No-Code' },
+const CATEGORY_CARDS: Array<{
+  key: Exclude<CategoryFilter, 'ALL'>;
+  title: string;
+  count: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { key: 'AI', title: 'AI Software Dev', count: 'Live Track', icon: Cpu },
+  { key: 'PRODUCT', title: 'Product Mgmt', count: 'Live Track', icon: Layers },
+  { key: 'NO_CODE', title: 'No-Code Web', count: 'Live Track', icon: Blocks },
+  { key: 'FRONTEND', title: 'Frontend Web', count: 'Live Track', icon: Code2 },
+  { key: 'BACKEND', title: 'Backend Web', count: 'Live Track', icon: Database },
 ];
 
 const FAQS = [
   {
-    q: 'Do I need prior coding experience before enrolling?',
-    a: 'Product Management and No-Code Web Development require no prior coding background. Our Engineering and AI tracks start with structured fundamentals, backed by live clinics and weekly mentor reviews.',
+    q: 'Do I need prior experience before joining a cohort?',
+    a: 'Product Management and No-Code Web Development are completely beginner-friendly. Our Frontend, Backend, and AI tracks guide you step by step from structured fundamentals to live production deployment.',
   },
   {
-    q: 'What does the ₦150,000 tuition cover?',
-    a: 'Your tuition covers 10 weeks of live instructor-led classes, permanent access to the Class Replay Vault, weekly individual code or PRD reviews, proctored assessments, and your QR-verified Certificate of Proficiency.',
+    q: 'What is included in the ₦150,000 tuition?',
+    a: 'Full access to 10 weeks of live Zoom classes, HD recordings in your Replay Vault, weekly mentor reviews on your repositories or PRDs, proctored checkpoints, and a QR-verified Certificate of Proficiency.',
   },
   {
-    q: 'Can I apply a scholarship or discount coupon?',
-    a: 'Yes. If you received an ExtremeSolutions scholarship or early-bird coupon code, create your student account and enter the code on the Checkout page for instant tuition adjustment or 100% scholarship activation.',
+    q: 'How do scholarship or discount coupon codes work?',
+    a: 'Create your student account and enter your official ExtremeSolutions coupon code on the Checkout page. Partial discounts update your payable balance instantly, while 100% scholarship codes unlock your portal immediately.',
   },
   {
-    q: 'What happens if I miss a live Zoom class?',
-    a: 'Every live lecture is recorded in high definition and uploaded to your Student Portal Replay Vault within 12 hours along with slides and project instructions.',
-  },
-  {
-    q: 'How can employers verify my certificate?',
-    a: 'Every graduate receives a unique Certificate Serial Number and scannable QR code linked directly to our public verification portal so recruiters can confirm your credential and live capstone project immediately.',
+    q: 'How do employers verify my certificate?',
+    a: 'Every graduate receives a unique Certificate Serial ID and scannable QR code linked directly to our public verification portal so recruiters can confirm your authenticity and capstone link in seconds.',
   },
 ];
 
@@ -163,8 +167,7 @@ export const LandingPage: React.FC = () => {
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    const el = document.getElementById('courses');
-    el?.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('courses')?.scrollIntoView({ behavior: 'smooth' });
   };
 
   const handleVerify = (e: React.FormEvent) => {
@@ -179,464 +182,472 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="bg-white text-[#0a192f]">
-      {/* 1. HERO SECTION — TS Academy + Rocket LMS Split Architecture in ExtremeSolutions Palette */}
-      <section className="relative overflow-hidden bg-[#0a192f] text-white pt-14 pb-20 md:pt-20 md:pb-24">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid lg:grid-cols-[1.15fr_0.85fr] gap-12 lg:gap-14 items-center">
-            {/* Left: Headline, Search Bar & CTAs */}
+      {/* 1. ROCKET LMS STYLE WHITE HERO WITH FLOATING ANIMATED LMS COMPOSITION */}
+      <section className="relative overflow-hidden bg-white pt-12 pb-20 md:pt-20 md:pb-28">
+        {/* Subtle airy architectural background */}
+        <div className="hero-dot-grid absolute inset-0 opacity-60 pointer-events-none" aria-hidden="true" />
+        <div
+          className="absolute -top-24 right-0 w-[520px] h-[520px] rounded-full bg-[#00ff88]/8 blur-3xl pointer-events-none"
+          aria-hidden="true"
+        />
+        <div
+          className="absolute bottom-0 -left-24 w-[420px] h-[420px] rounded-full bg-[#1e3a5f]/5 blur-3xl pointer-events-none"
+          aria-hidden="true"
+        />
+
+        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="grid lg:grid-cols-[1.08fr_0.92fr] gap-12 lg:gap-16 items-center">
+            {/* Left Column */}
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#00ff88]/30 bg-[#00ff88]/10 px-3.5 py-1.5 text-xs font-semibold text-[#00ff88]">
-                <Award className="w-3.5 h-3.5" />
-                Live Practitioner-Led Tech Cohorts
+              <div className="animate-fade-up inline-flex items-center gap-2 rounded-full bg-[#00994d]/10 border border-[#00994d]/20 px-4 py-1.5 text-xs font-semibold text-[#00994d]">
+                <GraduationCap className="w-4 h-4" />
+                Live Online Tech Academy &amp; LMS
               </div>
 
-              <h1 className="mt-6 text-4xl sm:text-5xl lg:text-[54px] font-bold tracking-tight leading-[1.09] text-white">
-                Redefining Practical Tech Learning for Builders Who Ship.
+              <h1 className="animate-fade-up-delay-1 mt-6 text-4xl sm:text-5xl lg:text-[56px] font-extrabold tracking-tight leading-[1.09] text-[#0a192f]">
+                Joy of learning &amp;{' '}
+                <span className="relative inline-block text-[#1e3a5f]">
+                  shipping real software.
+                  <span
+                    className="absolute left-0 -bottom-1 w-full h-2.5 bg-[#00ff88]/45 -z-10 rounded-full"
+                    aria-hidden="true"
+                  />
+                </span>
               </h1>
 
-              <p className="mt-5 max-w-xl text-base sm:text-[17px] leading-relaxed text-white/75">
-                Launch or accelerate your career in AI Software Development, Product Management, No-Code, Frontend, and Backend Engineering—guided live by practitioners building real production software.
+              <p className="animate-fade-up-delay-2 mt-6 max-w-xl text-base sm:text-[17px] leading-relaxed text-slate-600">
+                Master AI Software Development, Product Management, No-Code, Frontend, and Backend Engineering inside a modern live cohort platform built by active practitioners.
               </p>
 
-              {/* Rocket LMS-Inspired Instant Course Search */}
+              {/* Rocket LMS Signature Elevated Pill Search Bar */}
               <form
                 onSubmit={handleHeroSearch}
-                className="mt-8 flex flex-col sm:flex-row gap-2.5 max-w-xl bg-white/10 p-1.5 rounded-2xl border border-white/15"
+                className="animate-fade-up-delay-3 mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 max-w-xl rounded-2xl sm:rounded-full bg-white p-2 border border-slate-200 shadow-[0_14px_40px_rgba(10,25,47,0.08)]"
               >
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-white/55 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search courses (e.g. AI, Product, Backend, No-Code)..."
-                    className="w-full bg-transparent pl-10 pr-4 py-3 text-sm text-white placeholder:text-white/50 focus:outline-none"
+                    placeholder="Search courses, tracks, or skills..."
+                    className="w-full bg-transparent pl-11 pr-4 py-3 text-sm text-[#0a192f] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#00ff88] px-6 py-3 text-xs sm:text-sm font-bold text-[#0a192f] hover:bg-[#00cc6a] transition-colors cursor-pointer whitespace-nowrap"
+                  className="rounded-xl sm:rounded-full bg-[#00994d] px-7 py-3 text-sm font-semibold text-white shadow-md shadow-[#00994d]/25 hover:bg-[#007d3f] transition-all cursor-pointer whitespace-nowrap"
                 >
-                  Find Course
+                  Search
                 </button>
               </form>
 
-              <div className="mt-7 flex flex-wrap items-center gap-4">
-                <Link
-                  to="/register"
-                  className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-xs sm:text-sm font-bold text-[#0a192f] hover:bg-slate-100 transition-colors"
-                >
-                  Enrol in Cohort
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <a
-                  href="#courses"
-                  className="inline-flex items-center gap-2 rounded-full border border-white/25 px-6 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition-colors"
-                >
-                  Explore All Courses
-                </a>
-              </div>
-
-              <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-white/70">
+              <div className="animate-fade-up-delay-3 mt-7 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs font-medium text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#00ff88]" />
-                  Live Zoom Classes + Replays
+                  <CheckCircle2 className="w-4 h-4 text-[#00994d]" />
+                  Live Zoom Classes
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#00ff88]" />
-                  Weekly Mentor Feedback
+                  <CheckCircle2 className="w-4 h-4 text-[#00994d]" />
+                  Weekly Code &amp; PRD Reviews
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#00ff88]" />
-                  QR-Verified Certificate
+                  <CheckCircle2 className="w-4 h-4 text-[#00994d]" />
+                  QR-Verified Certificates
                 </span>
               </div>
             </div>
 
-            {/* Right: Creative Interactive LMS Console Preview (Zero Fake Photos) */}
-            <div className="rounded-2xl border border-white/15 bg-[#0f2444] p-5 sm:p-6 shadow-2xl">
-              <div className="flex items-center justify-between pb-4 border-b border-white/10">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#00ff88]">
-                    Student Learning Console
+            {/* Right Column: Rocket LMS Signature Animated Floating Cards Composition on White */}
+            <div className="relative py-6 sm:py-10">
+              {/* Main Elevated LMS Classroom Preview Card */}
+              <div className="relative mx-auto max-w-md rounded-3xl border border-slate-100 bg-white p-5 shadow-[0_24px_65px_rgba(10,25,47,0.10)]">
+                {/* Simulated Video Lesson Stage */}
+                <div className="rounded-2xl bg-gradient-to-br from-[#0a192f] via-[#132c4e] to-[#1e3a5f] p-6 text-white relative overflow-hidden">
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-full bg-[#00ff88]/20 border border-[#00ff88]/30 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#00ff88]">
+                      Live Cohort Classroom
+                    </span>
+                    <span className="text-[11px] font-medium text-white/75">Week 04 / 10</span>
                   </div>
-                  <div className="text-sm font-bold text-white mt-0.5">
-                    ExtremeSolutions LMS Workspace
-                  </div>
-                </div>
-                <span className="rounded-full bg-[#00ff88]/15 border border-[#00ff88]/30 px-3 py-1 text-[11px] font-bold text-[#00ff88]">
-                  10 Weeks Live
-                </span>
-              </div>
 
-              {/* Live Session Widget */}
-              <div className="mt-4 rounded-xl bg-[#0a192f] border border-white/10 p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-[#1e3a5f] text-[#00ff88] flex items-center justify-center flex-shrink-0">
-                    <Video className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-white">Live Architecture Clinic</div>
-                    <div className="text-[11px] text-white/60">Zoom Live + HD Replay Vault</div>
-                  </div>
-                </div>
-                <span className="text-[11px] font-semibold text-[#00ff88]">Included</span>
-              </div>
-
-              {/* Mini Course Progress & Deliverables */}
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-[#0a192f] border border-white/10 p-4">
-                  <div className="text-[11px] text-white/60">Weekly Deliverables</div>
-                  <div className="mt-1 text-lg font-bold text-white">Mentor Graded</div>
-                  <div className="mt-2 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                    <div className="h-full w-4/5 bg-[#00ff88]" />
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#0a192f] border border-white/10 p-4">
-                  <div className="text-[11px] text-white/60">Assessments</div>
-                  <div className="mt-1 text-lg font-bold text-white">Proctored Exams</div>
-                  <div className="mt-1.5 text-[11px] text-[#00ff88] font-medium">
-                    Timed &amp; Auto-Graded
-                  </div>
-                </div>
-              </div>
-
-              {/* Verified Credential Preview Strip */}
-              <div className="mt-4 rounded-xl bg-[#1e3a5f]/50 border border-white/10 p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <ShieldCheck className="w-5 h-5 text-[#00ff88] flex-shrink-0" />
-                  <div>
-                    <div className="text-xs font-bold text-white">Certificate of Proficiency</div>
-                    <div className="text-[11px] text-white/65">
-                      Unique Serial ID &amp; Public Employer QR Lookup
+                  <div className="my-7 flex items-center justify-center">
+                    <div className="w-16 h-16 rounded-full bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center shadow-lg transition-transform hover:scale-105">
+                      <div className="w-12 h-12 rounded-full bg-[#00ff88] text-[#0a192f] flex items-center justify-center">
+                        <Play className="w-5 h-5 fill-current ml-0.5" />
+                      </div>
                     </div>
                   </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-bold text-white">Systems &amp; API Architecture</div>
+                      <div className="text-[11px] text-white/65">HD Replay + Downloadable Slides</div>
+                    </div>
+                    <span className="font-mono text-[11px] text-[#00ff88]">01:45:00</span>
+                  </div>
                 </div>
-                <Link
-                  to="/verify"
-                  className="text-xs font-bold text-[#00ff88] hover:underline whitespace-nowrap"
-                >
-                  Verify
-                </Link>
+
+                {/* Progress Bar & Action Row */}
+                <div className="mt-5 px-1">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#0a192f]">
+                    <span>Cohort Progress</span>
+                    <span className="text-[#00994d]">84% Completed</span>
+                  </div>
+                  <div className="mt-2 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-full w-[84%] rounded-full bg-[#00994d]" />
+                  </div>
+                  <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between">
+                    <div className="text-xs text-slate-500">
+                      Next: <strong className="text-[#0a192f]">Capstone Architecture Review</strong>
+                    </div>
+                    <Link
+                      to="/register"
+                      className="text-xs font-bold text-[#00994d] hover:underline"
+                    >
+                      Join Cohort
+                    </Link>
+                  </div>
+                </div>
+              </div>
+
+              {/* Floating Animated Card 1 (Top Left) */}
+              <div className="animate-float-slow hidden sm:flex items-center gap-3 absolute -top-2 -left-4 rounded-2xl bg-white border border-slate-100 px-4 py-3 shadow-[0_14px_35px_rgba(10,25,47,0.10)]">
+                <div className="w-10 h-10 rounded-xl bg-[#00994d]/10 text-[#00994d] flex items-center justify-center">
+                  <Video className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-[#0a192f]">Live Zoom Sessions</div>
+                  <div className="text-[11px] text-slate-500">Interactive + Replay Vault</div>
+                </div>
+              </div>
+
+              {/* Floating Animated Card 2 (Bottom Left) */}
+              <div className="animate-float-medium hidden sm:flex items-center gap-3 absolute bottom-2 -left-6 rounded-2xl bg-white border border-slate-100 px-4 py-3 shadow-[0_14px_35px_rgba(10,25,47,0.10)]">
+                <div className="w-10 h-10 rounded-xl bg-[#0a192f] text-[#00ff88] flex items-center justify-center">
+                  <FileCheck2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-[#0a192f]">Assignment Approved</div>
+                  <div className="text-[11px] text-[#00994d] font-semibold">Mentor Score: 96/100</div>
+                </div>
+              </div>
+
+              {/* Floating Animated Card 3 (Top Right) */}
+              <div className="animate-float-reverse hidden sm:flex items-center gap-3 absolute top-14 -right-4 rounded-2xl bg-white border border-slate-100 px-4 py-3 shadow-[0_14px_35px_rgba(10,25,47,0.10)]">
+                <div className="w-10 h-10 rounded-xl bg-[#1e3a5f]/10 text-[#1e3a5f] flex items-center justify-center">
+                  <Award className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-[#0a192f]">QR Certificate</div>
+                  <div className="text-[11px] text-slate-500">Publicly Verifiable</div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 2. TRUST & PLATFORM HIGHLIGHTS BAR (Rocket LMS Style) */}
-      <section className="bg-white border-b border-slate-200">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#0a192f]/5 text-[#0a192f] flex items-center justify-center flex-shrink-0">
-                <BookOpen className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-base font-bold text-[#0a192f]">5 Career Tracks</div>
-                <div className="text-xs text-slate-500">AI, Product, No-Code &amp; Web</div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#0a192f]/5 text-[#0a192f] flex items-center justify-center flex-shrink-0">
-                <PlayCircle className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-base font-bold text-[#0a192f]">Live + Replay Vault</div>
-                <div className="text-xs text-slate-500">Never miss a single lecture</div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#0a192f]/5 text-[#0a192f] flex items-center justify-center flex-shrink-0">
-                <Users className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-base font-bold text-[#0a192f]">1-on-1 Reviews</div>
-                <div className="text-xs text-slate-500">Direct mentor code &amp; PRD audits</div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#0a192f]/5 text-[#0a192f] flex items-center justify-center flex-shrink-0">
-                <Award className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-base font-bold text-[#0a192f]">Verified Credentials</div>
-                <div className="text-xs text-slate-500">Public QR &amp; serial validation</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. FEATURED COURSES DIRECTORY (TS Academy + Rocket LMS Course Cards Grid) */}
-      <section id="courses" className="bg-[#f8fafc] py-20">
+      {/* 2. ROCKET LMS FLOATING 4-STATISTICS CARDS BAR */}
+      <section className="bg-white pb-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
+            {[
+              {
+                icon: Users,
+                value: 'Practitioners',
+                label: 'Active Engineers & PM Mentors',
+                tint: 'bg-[#00994d]/10 text-[#00994d]',
+              },
+              {
+                icon: BookOpen,
+                value: '5 Tracks',
+                label: 'AI, Product, No-Code & Web',
+                tint: 'bg-[#1e3a5f]/10 text-[#1e3a5f]',
+              },
+              {
+                icon: Video,
+                value: '10 Weeks',
+                label: 'Live Zoom + HD Replay Vault',
+                tint: 'bg-[#0a192f]/10 text-[#0a192f]',
+              },
+              {
+                icon: ShieldCheck,
+                value: 'Verified',
+                label: 'Proctored Exams & QR Credentials',
+                tint: 'bg-[#00994d]/10 text-[#00994d]',
+              },
+            ].map((stat) => {
+              const Icon = stat.icon;
+              return (
+                <div
+                  key={stat.label}
+                  className="rounded-2xl border border-slate-100 bg-white p-6 shadow-[0_10px_30px_rgba(10,25,47,0.05)] hover:-translate-y-1.5 hover:shadow-[0_16px_40px_rgba(10,25,47,0.09)] transition-all duration-300 text-center"
+                >
+                  <div
+                    className={`w-12 h-12 mx-auto rounded-2xl flex items-center justify-center ${stat.tint}`}
+                  >
+                    <Icon className="w-6 h-6" />
+                  </div>
+                  <div className="mt-4 text-xl font-extrabold text-[#0a192f]">{stat.value}</div>
+                  <div className="mt-1 text-xs text-slate-500">{stat.label}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 3. ROCKET LMS TRENDING CATEGORIES GRID */}
+      <section id="categories" className="bg-[#f8fafc] py-16 border-y border-slate-100">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[#00994d]">
-                Our Programmes
+                Trending Categories
               </span>
-              <h2 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-[#0a192f]">
-                Explore Career-Ready Courses
+              <h2 className="mt-1.5 text-2xl sm:text-3xl font-extrabold text-[#0a192f]">
+                Browse Specializations
               </h2>
-              <p className="mt-2 max-w-2xl text-sm sm:text-base text-slate-600">
-                Practical, instructor-led cohorts designed to take you from fundamentals to real deployed work.
-              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('ALL')}
+              className="text-xs font-bold text-[#1e3a5f] hover:text-[#00994d] cursor-pointer self-start sm:self-auto"
+            >
+              Show All Courses
+            </button>
+          </div>
 
-            {/* Category Filter Pills */}
-            <div className="flex flex-wrap gap-2">
-              {CATEGORIES.map((cat) => (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {CATEGORY_CARDS.map((cat) => {
+              const Icon = cat.icon;
+              const active = selectedCategory === cat.key;
+              return (
                 <button
                   key={cat.key}
                   type="button"
-                  onClick={() => setSelectedCategory(cat.key)}
-                  className={`rounded-full px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                    selectedCategory === cat.key
-                      ? 'bg-[#0a192f] text-white'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:border-[#0a192f]'
+                  onClick={() => {
+                    setSelectedCategory(active ? 'ALL' : cat.key);
+                    document.getElementById('courses')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className={`group rounded-2xl p-5 text-center border transition-all duration-300 cursor-pointer hover:-translate-y-1.5 ${
+                    active
+                      ? 'bg-[#0a192f] text-white border-[#0a192f] shadow-xl'
+                      : 'bg-white text-[#0a192f] border-slate-100 shadow-sm hover:shadow-lg hover:border-[#00994d]/40'
                   }`}
                 >
-                  {cat.label}
+                  <div
+                    className={`w-12 h-12 mx-auto rounded-2xl flex items-center justify-center transition-transform duration-300 group-hover:scale-110 ${
+                      active
+                        ? 'bg-[#00ff88] text-[#0a192f]'
+                        : 'bg-[#00994d]/10 text-[#00994d]'
+                    }`}
+                  >
+                    <Icon className="w-6 h-6" />
+                  </div>
+                  <div className="mt-4 text-sm font-bold">{cat.title}</div>
+                  <div
+                    className={`mt-1 text-[11px] ${
+                      active ? 'text-[#00ff88]' : 'text-slate-500'
+                    }`}
+                  >
+                    {cat.count}
+                  </div>
                 </button>
-              ))}
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 4. ROCKET LMS FEATURED COURSES GRID (WHITE ELEVATED CARDS WITH SMOOTH HOVER LIFT) */}
+      <section id="courses" className="bg-white py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-[#00994d]">
+                Featured Programmes
+              </span>
+              <h2 className="mt-1.5 text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0a192f]">
+                Cohort Courses Open for Enrollment
+              </h2>
+              <p className="mt-2 text-sm sm:text-base text-slate-600">
+                Select a programme to enrol. Every track includes live classes, replays, mentor reviews, and certification.
+              </p>
             </div>
+
+            {selectedCategory !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('ALL')}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer self-start md:self-auto"
+              >
+                Clear Filter ({selectedCategory})
+              </button>
+            )}
           </div>
 
-          {/* Course Cards Grid */}
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-7">
             {filteredCourses.map((course) => {
               const Icon = course.icon;
               return (
                 <article
                   key={course.id}
-                  className="group rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col justify-between transition-all hover:border-[#1e3a5f] hover:shadow-lg"
+                  className="group rounded-3xl border border-slate-100 bg-white shadow-[0_10px_35px_rgba(10,25,47,0.06)] hover:shadow-[0_22px_55px_rgba(10,25,47,0.12)] hover:-translate-y-2 transition-all duration-300 overflow-hidden flex flex-col justify-between"
                 >
                   <div>
-                    {/* Visual Card Header Banner (Rocket LMS Thumbnail Style using Brand Palette) */}
-                    <div className="bg-[#0a192f] p-6 relative overflow-hidden">
+                    {/* Elevated Card Artwork Header */}
+                    <div
+                      className={`bg-gradient-to-br ${course.accentBg} p-6 relative overflow-hidden`}
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-full bg-white/10 border border-white/15 px-3 py-1 text-[11px] font-semibold text-[#00ff88]">
+                        <span className="rounded-full bg-white/15 backdrop-blur-sm px-3 py-1 text-[11px] font-semibold text-white">
                           {course.categoryLabel}
                         </span>
-                        <span className="rounded-full bg-[#00ff88] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#0a192f]">
-                          Live Cohort
+                        <span className="rounded-full bg-[#00ff88] px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#0a192f]">
+                          Live Class
                         </span>
                       </div>
 
-                      <div className="mt-6 flex items-center gap-3.5">
-                        <div className="w-12 h-12 rounded-xl bg-[#1e3a5f] text-[#00ff88] flex items-center justify-center flex-shrink-0 border border-white/10">
-                          <Icon className="w-6 h-6" />
+                      <div className="mt-7 flex items-center justify-between">
+                        <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 text-[#00ff88] flex items-center justify-center transition-transform duration-300 group-hover:scale-110">
+                          <Icon className="w-7 h-7" />
                         </div>
-                        <div>
-                          <h3 className="text-lg font-bold text-white leading-snug">
-                            {course.title}
-                          </h3>
-                          <div className="text-xs text-white/65 mt-0.5">{course.level}</div>
+                        <div className="text-right">
+                          <div className="text-[11px] text-white/65">Cohort Tuition</div>
+                          <div className="text-xl font-extrabold text-white">{course.tuition}</div>
                         </div>
                       </div>
                     </div>
 
-                    {/* Card Body */}
+                    {/* Clean White Card Body */}
                     <div className="p-6">
-                      <p className="text-sm text-slate-600 leading-relaxed">{course.summary}</p>
+                      <div className="text-xs font-semibold text-[#00994d]">
+                        {course.instructor}
+                      </div>
+                      <h3 className="mt-1.5 text-lg font-extrabold text-[#0a192f] group-hover:text-[#1e3a5f] transition-colors">
+                        {course.title}
+                      </h3>
+                      <p className="mt-2.5 text-sm text-slate-600 leading-relaxed">
+                        {course.summary}
+                      </p>
 
-                      {/* Course Meta Row */}
-                      <div className="mt-5 flex items-center gap-4 text-xs text-slate-500 pb-5 border-b border-slate-100">
+                      {/* Rocket LMS Meta Row */}
+                      <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                         <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
                           <Clock className="w-3.5 h-3.5 text-[#00994d]" />
                           {course.duration}
                         </span>
                         <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                          <Video className="w-3.5 h-3.5 text-[#00994d]" />
-                          {course.format}
+                          <Calendar className="w-3.5 h-3.5 text-[#00994d]" />
+                          {course.lessons}
                         </span>
                       </div>
-
-                      {/* Key Deliverables */}
-                      <ul className="mt-4 space-y-2">
-                        {course.highlights.map((h) => (
-                          <li key={h} className="flex items-center gap-2 text-xs text-slate-700">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[#00994d] flex-shrink-0" />
-                            <span>{h}</span>
-                          </li>
-                        ))}
-                      </ul>
                     </div>
                   </div>
 
-                  {/* Card Footer: Price + Enrol Action */}
-                  <div className="px-6 py-4 bg-[#f8fafc] border-t border-slate-100 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                        Tuition
-                      </div>
-                      <div className="text-lg font-bold text-[#0a192f]">{course.tuition}</div>
-                    </div>
+                  {/* Card Action Footer */}
+                  <div className="px-6 pb-6">
                     <Link
                       to={`/register?track=${course.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#0a192f] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#1e3a5f] transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0a192f] px-5 py-3 text-xs font-bold text-white hover:bg-[#00994d] transition-colors"
                     >
-                      Enrol Now
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      Enrol in Programme
+                      <ArrowRight className="w-4 h-4" />
                     </Link>
                   </div>
                 </article>
               );
             })}
           </div>
-
-          {filteredCourses.length === 0 && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-600">
-              No courses matched "{searchQuery}". Clear your search or select "All Courses".
-            </div>
-          )}
         </div>
       </section>
 
-      {/* 4. WHY CHOOSE EXTREMESOLUTIONS ACADEMY (TS Academy Benefits Grid) */}
-      <section id="why-us" className="bg-white py-20 border-t border-slate-200">
+      {/* 5. HOW IT WORKS + SCHOLARSHIP COUPON BANNER (CLEAN WHITE & SOFT SLATE) */}
+      <section id="how-it-works" className="bg-[#f8fafc] py-20 border-t border-slate-100">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl mx-auto text-center mb-14">
+          <div className="text-center max-w-2xl mx-auto mb-14">
             <span className="text-xs font-bold uppercase tracking-wider text-[#00994d]">
-              Why Choose Us
+              How It Works
             </span>
-            <h2 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-[#0a192f]">
-              Built for Real Career Outcomes
-            </h2>
-            <p className="mt-3 text-sm sm:text-base text-slate-600">
-              Every detail of our LMS and curriculum is engineered to turn consistent effort into verifiable, job-ready proof.
-            </p>
-          </div>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[
-              {
-                icon: Video,
-                title: 'Practitioner-Led Live Classes',
-                body: 'Learn directly from engineers and product operators building live production platforms—not recycled video playlists.',
-              },
-              {
-                icon: BookOpen,
-                title: 'Weekly Reviewed Projects',
-                body: 'Submit GitHub repos, live deployments, or PRDs every week and receive direct written feedback and revision coaching.',
-              },
-              {
-                icon: ShieldCheck,
-                title: 'Proctored Skill Checkpoints',
-                body: 'Timed assessments inside our dedicated exam workspace verify genuine individual mastery before graduation.',
-              },
-              {
-                icon: Award,
-                title: 'QR-Verified Certification',
-                body: 'Graduate with an official serial-authenticated Certificate of Proficiency that employers can verify online in seconds.',
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.title}
-                  className="rounded-2xl border border-slate-200 bg-[#f8fafc] p-6"
-                >
-                  <div className="w-11 h-11 rounded-xl bg-[#0a192f] text-[#00ff88] flex items-center justify-center mb-5">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-base font-bold text-[#0a192f]">{item.title}</h3>
-                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">{item.body}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. HOW IT WORKS (4-Step Learning Roadmap) */}
-      <section id="how-it-works" className="bg-[#0a192f] text-white py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl mb-12">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#00ff88]">
-              Your Learning Journey
-            </span>
-            <h2 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight">
-              From Registration to Verified Graduate in 4 Clear Steps
+            <h2 className="mt-2 text-3xl sm:text-4xl font-extrabold text-[#0a192f]">
+              Your Path From Enrolment to Verification
             </h2>
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {[
               {
-                num: '01',
-                title: 'Choose Track & Enrol',
-                desc: 'Create your student account, apply any scholarship coupon, and settle tuition securely via Card, Bank Transfer, or USSD.',
+                step: '01',
+                title: 'Create Account & Enrol',
+                desc: 'Pick your track, apply any scholarship coupon, and complete tuition checkout via Card, Transfer, or USSD.',
               },
               {
-                num: '02',
-                title: 'Join Live Classes & Replays',
-                desc: 'Attend live evening Zoom classes and access HD recordings, slides, and reference notes anytime inside your portal.',
+                step: '02',
+                title: 'Join Live Zoom & Replays',
+                desc: 'Attend live evening sessions and access HD lecture recordings and slide decks inside your student portal.',
               },
               {
-                num: '03',
-                title: 'Ship Weekly Deliverables',
-                desc: 'Complete graded weekly builds and pass proctored checkpoints with direct written guidance from your mentor.',
+                step: '03',
+                title: 'Complete Weekly Builds',
+                desc: 'Submit real code repositories or product specs every week and receive direct mentor reviews and scores.',
               },
               {
-                num: '04',
-                title: 'Graduate & Verify',
-                desc: 'Defend your live capstone project and unlock your print-ready, QR-authenticated Certificate of Proficiency.',
+                step: '04',
+                title: 'Pass & Get Certified',
+                desc: 'Complete proctored checkpoints and your capstone to unlock your QR-verified Certificate of Proficiency.',
               },
-            ].map((step) => (
+            ].map((item) => (
               <div
-                key={step.num}
-                className="rounded-2xl border border-white/10 bg-[#0f2444] p-6"
+                key={item.step}
+                className="rounded-2xl border border-slate-100 bg-white p-6 shadow-[0_8px_28px_rgba(10,25,47,0.04)] hover:-translate-y-1.5 transition-all duration-300"
               >
-                <div className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#00ff88] text-[#0a192f] font-bold text-xs mb-4">
-                  {step.num}
+                <div className="w-10 h-10 rounded-xl bg-[#00994d]/10 text-[#00994d] font-extrabold text-sm flex items-center justify-center mb-4">
+                  {item.step}
                 </div>
-                <h3 className="text-base font-bold text-white">{step.title}</h3>
-                <p className="mt-2 text-sm text-white/70 leading-relaxed">{step.desc}</p>
+                <h3 className="text-base font-bold text-[#0a192f]">{item.title}</h3>
+                <p className="mt-2 text-sm text-slate-600 leading-relaxed">{item.desc}</p>
               </div>
             ))}
           </div>
 
-          {/* Scholarship & Coupon Callout Banner (TS Academy Style) */}
-          <div className="mt-12 rounded-2xl border border-[#00ff88]/25 bg-[#1e3a5f]/40 p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          {/* Rocket LMS-style Promotional Scholarship / Coupon Banner */}
+          <div className="mt-14 rounded-3xl bg-gradient-to-r from-[#0a192f] to-[#1e3a5f] p-8 sm:p-10 text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex items-start gap-4">
-              <div className="w-11 h-11 rounded-xl bg-[#00ff88]/15 text-[#00ff88] flex items-center justify-center flex-shrink-0">
-                <Tag className="w-5 h-5" />
+              <div className="w-12 h-12 rounded-2xl bg-[#00ff88]/15 text-[#00ff88] flex items-center justify-center flex-shrink-0">
+                <Tag className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-white">
-                  Have a Scholarship or Discount Coupon Code?
+                <h3 className="text-xl font-bold text-white">
+                  Redeem a Scholarship or Discount Coupon
                 </h3>
-                <p className="mt-1 text-sm text-white/75 max-w-xl">
-                  Apply your official ExtremeSolutions coupon code directly on the checkout page for instant tuition discounts or 100% scholarship activation.
+                <p className="mt-1.5 text-sm text-white/75 max-w-xl">
+                  Enter your ExtremeSolutions coupon code directly on the checkout screen for instant tuition reduction or 100% full scholarship activation.
                 </p>
               </div>
             </div>
             <Link
               to="/register"
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#00ff88] px-6 py-3 text-xs sm:text-sm font-bold text-[#0a192f] hover:bg-[#00cc6a] transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#00ff88] px-6 py-3.5 text-sm font-bold text-[#0a192f] hover:bg-[#00cc6a] transition-colors whitespace-nowrap"
             >
-              Redeem at Enrollment
+              Start Enrolment
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
         </div>
       </section>
 
-      {/* 6. FAQ + PUBLIC CREDENTIAL VERIFICATION */}
-      <section id="faq" className="bg-white py-20 border-t border-slate-200">
+      {/* 6. FAQ + INSTANT CERTIFICATE VERIFICATION ON WHITE */}
+      <section id="faq" className="bg-white py-20 border-t border-slate-100">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid lg:grid-cols-[1.2fr_0.8fr] gap-12 items-start">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[#00994d]">
-                Frequently Asked Questions
+                Common Questions
               </span>
-              <h2 className="mt-2 text-3xl font-bold tracking-tight text-[#0a192f]">
-                Answers Before You Enrol
+              <h2 className="mt-1.5 text-3xl font-extrabold text-[#0a192f]">
+                Frequently Asked Questions
               </h2>
 
               <div className="mt-8 space-y-3">
@@ -645,24 +656,24 @@ export const LandingPage: React.FC = () => {
                   return (
                     <div
                       key={idx}
-                      className="rounded-xl border border-slate-200 bg-[#f8fafc] overflow-hidden"
+                      className="rounded-2xl border border-slate-100 bg-white shadow-[0_4px_18px_rgba(10,25,47,0.04)] overflow-hidden"
                     >
                       <button
                         type="button"
                         onClick={() => setOpenFaq(isOpen ? null : idx)}
-                        className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 cursor-pointer"
+                        className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 cursor-pointer"
                       >
                         <span className="text-sm sm:text-base font-bold text-[#0a192f]">
                           {item.q}
                         </span>
                         <ChevronDown
-                          className={`w-4 h-4 text-slate-500 flex-shrink-0 transition-transform ${
-                            isOpen ? 'rotate-180' : ''
+                          className={`w-4 h-4 text-slate-400 flex-shrink-0 transition-transform duration-200 ${
+                            isOpen ? 'rotate-180 text-[#00994d]' : ''
                           }`}
                         />
                       </button>
                       {isOpen && (
-                        <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed border-t border-slate-200/70 pt-3">
+                        <div className="px-6 pb-5 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
                           {item.a}
                         </div>
                       )}
@@ -672,14 +683,16 @@ export const LandingPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Instant Employer Credential Verification Card */}
-            <div className="rounded-2xl border border-slate-200 bg-[#0a192f] text-white p-7 sm:p-8">
-              <div className="w-11 h-11 rounded-xl bg-[#00ff88]/15 text-[#00ff88] flex items-center justify-center mb-5">
-                <ShieldCheck className="w-5 h-5" />
+            {/* Clean White Credential Verification Card */}
+            <div className="rounded-3xl border border-slate-100 bg-[#f8fafc] p-7 sm:p-8 shadow-[0_12px_35px_rgba(10,25,47,0.05)]">
+              <div className="w-12 h-12 rounded-2xl bg-[#00994d]/10 text-[#00994d] flex items-center justify-center mb-5">
+                <ShieldCheck className="w-6 h-6" />
               </div>
-              <h3 className="text-xl font-bold text-white">Verify a Graduate Certificate</h3>
-              <p className="mt-2 text-sm text-white/70 leading-relaxed">
-                Employers and recruiters can verify any ExtremeSolutions Academy certificate instantly using its unique Serial ID.
+              <h3 className="text-xl font-extrabold text-[#0a192f]">
+                Verify a Graduate Certificate
+              </h3>
+              <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                Confirm any ExtremeSolutions Academy graduate credential and inspect their capstone project using their Serial ID.
               </p>
 
               <form onSubmit={handleVerify} className="mt-6 space-y-3">
@@ -688,13 +701,13 @@ export const LandingPage: React.FC = () => {
                   value={verifySerial}
                   onChange={(e) => setVerifySerial(e.target.value)}
                   placeholder="Enter Serial ID (e.g. ES-WD-2027-001)"
-                  className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-mono uppercase text-white placeholder:text-white/45 focus:border-[#00ff88] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-mono uppercase text-[#0a192f] placeholder:text-slate-400 focus:border-[#00994d] focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-[#00ff88] px-5 py-3 text-xs font-bold text-[#0a192f] hover:bg-[#00cc6a] transition-colors cursor-pointer"
+                  className="w-full rounded-xl bg-[#00994d] px-5 py-3 text-xs font-bold text-white shadow-md shadow-[#00994d]/20 hover:bg-[#007d3f] transition-colors cursor-pointer"
                 >
-                  Verify Credential
+                  Verify Record
                 </button>
               </form>
             </div>
