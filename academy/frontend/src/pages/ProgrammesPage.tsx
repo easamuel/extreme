@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { PROGRAMMES_DATA } from '../data/programmes';
 import { RevealSection } from '../components/RevealSection';
+import { SeoHead } from '../components/SeoHead';
 
 export const ProgrammesPage: React.FC = () => {
   const handleCardMouseMove = (e: React.MouseEvent<HTMLElement>) => {
@@ -13,6 +14,22 @@ export const ProgrammesPage: React.FC = () => {
 
   return (
     <div className="bg-white text-[#0a192f]">
+      <SeoHead
+        title="Programmes | ExtremeSolutions Academy"
+        description="Explore ExtremeSolutions Academy programmes in AI Software Development, AI Automation, Product Management, No-Code Web Development, Frontend, and Backend Engineering."
+        path="/programmes"
+        jsonLd={{
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: 'ExtremeSolutions Academy Programmes',
+          itemListElement: PROGRAMMES_DATA.map((p, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            url: `https://academy.extremesolutions.com.ng/programmes/${p.slug}`,
+            name: p.title,
+          })),
+        }}
+      />
       <section className="relative overflow-hidden bg-white pt-14 pb-16 border-b border-slate-100">
         <div className="framer-grid-bg absolute inset-0 pointer-events-none" aria-hidden="true" />
         <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 text-center">

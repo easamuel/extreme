@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { TRACK_LABELS, Track, useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { SeoHead } from '../components/SeoHead';
 
 const VALID_TRACKS: Track[] = [
   'AI_SOFTWARE_DEVELOPMENT',
@@ -69,6 +70,12 @@ export const RegisterPage: React.FC = () => {
 
   return (
     <div className="min-h-[80vh] bg-[#f8fafc] py-12 px-4 sm:px-6 lg:px-8">
+      <SeoHead
+        title="Enrol | ExtremeSolutions Academy"
+        description="Create your ExtremeSolutions Academy student account."
+        path="/register"
+        noindex
+      />
       <div className="mx-auto max-w-2xl">
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
           <div className="bg-[#0a192f] px-6 sm:px-8 py-6 border-b border-white/10">

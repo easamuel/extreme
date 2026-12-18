@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { getProgrammeBySlug } from '../data/programmes';
 import { RevealSection } from '../components/RevealSection';
+import { SeoHead } from '../components/SeoHead';
 
 export const CourseDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -25,6 +26,41 @@ export const CourseDetailPage: React.FC = () => {
 
   return (
     <div className="bg-white text-[#0a192f]">
+      <SeoHead
+        title={`${programme.title} | ExtremeSolutions Academy`}
+        description={`${programme.overview} Level: ${programme.level}. ${programme.duration} with daily tutor check-ins.`}
+        path={`/programmes/${programme.slug}`}
+        jsonLd={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Course',
+            name: programme.title,
+            description: programme.overview,
+            educationalLevel: programme.level,
+            provider: {
+              '@type': 'Organization',
+              name: 'ExtremeSolutions Academy',
+              sameAs: 'https://academy.extremesolutions.com.ng',
+            },
+            offers: {
+              '@type': 'Offer',
+              price: '150000',
+              priceCurrency: 'NGN',
+              availability: 'https://schema.org/InStock',
+              url: `https://academy.extremesolutions.com.ng/register?track=${programme.id}`,
+            },
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://academy.extremesolutions.com.ng/' },
+              { '@type': 'ListItem', position: 2, name: 'Programmes', item: 'https://academy.extremesolutions.com.ng/programmes' },
+              { '@type': 'ListItem', position: 3, name: programme.title, item: `https://academy.extremesolutions.com.ng/programmes/${programme.slug}` },
+            ],
+          },
+        ]}
+      />
       {/* Hero Header */}
       <section className="relative overflow-hidden bg-white pt-12 pb-16 border-b border-slate-100">
         <div className="framer-grid-bg absolute inset-0 pointer-events-none" aria-hidden="true" />

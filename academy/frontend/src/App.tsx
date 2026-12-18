@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
@@ -11,35 +11,43 @@ import { HowItWorksPage } from './pages/HowItWorksPage';
 import { PricingPage } from './pages/PricingPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { LoginPage } from './pages/LoginPage';
-import { CheckoutPage } from './pages/CheckoutPage';
-import { StudentDashboardPage } from './pages/StudentDashboardPage';
-import { ExamRoomPage } from './pages/ExamRoomPage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { AdminLoginPage } from './pages/AdminLoginPage';
-import { VerifyCertificatePage } from './pages/VerifyCertificatePage';
+
+// Lazy-load authenticated & heavy portals for 100/100 public Core Web Vitals
+const CheckoutPage = lazy(() =>
+  import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage }))
+);
+const StudentDashboardPage = lazy(() =>
+  import('./pages/StudentDashboardPage').then((m) => ({ default: m.StudentDashboardPage }))
+);
+const ExamRoomPage = lazy(() =>
+  import('./pages/ExamRoomPage').then((m) => ({ default: m.ExamRoomPage }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const AdminLoginPage = lazy(() =>
+  import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+const VerifyCertificatePage = lazy(() =>
+  import('./pages/VerifyCertificatePage').then((m) => ({ default: m.VerifyCertificatePage }))
+);
+
+const RouteLoader: React.FC = () => (
+  <div className="min-h-[60vh] flex items-center justify-center text-xs text-slate-500">
+    Loading...
+  </div>
+);
 
 const RequireAuthRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
-  if (loading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center text-xs text-slate-500">
-        Verifying session...
-      </div>
-    );
-  }
+  if (loading) return <RouteLoader />;
   if (!user) return <Navigate to="/login" replace />;
   return <>{children}</>;
 };
 
 const RequireActiveStudentRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
-  if (loading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center text-xs text-slate-500">
-        Verifying enrollment status...
-      </div>
-    );
-  }
+  if (loading) return <RouteLoader />;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role === 'ADMIN') return <>{children}</>;
   if (user.enrollmentStatus !== 'ACTIVE' && user.enrollmentStatus !== 'GRADUATED') {
@@ -50,13 +58,7 @@ const RequireActiveStudentRoute: React.FC<{ children: React.ReactNode }> = ({ ch
 
 const RequireAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
-  if (loading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center text-xs text-slate-500">
-        Verifying administrator access...
-      </div>
-    );
-  }
+  if (loading) return <RouteLoader />;
   if (!user) return <Navigate to="/jj/web/admin" replace />;
   if (user.role !== 'ADMIN') return <Navigate to="/" replace />;
   return <>{children}</>;
@@ -76,54 +78,56 @@ const AppShell: React.FC = () => {
       <ScrollToTop />
       <Navbar />
       <main className="flex-1">
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/academy" element={<LandingPage />} />
-          <Route path="/programmes" element={<ProgrammesPage />} />
-          <Route path="/programmes/:slug" element={<CourseDetailPage />} />
-          <Route path="/platform" element={<PlatformPage />} />
-          <Route path="/how-it-works" element={<HowItWorksPage />} />
-          <Route path="/pricing" element={<PricingPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/jj/web/admin" element={<AdminLoginPage />} />
-          <Route path="/verify" element={<VerifyCertificatePage />} />
-          <Route path="/verify/:serialNumber" element={<VerifyCertificatePage />} />
+        <Suspense fallback={<RouteLoader />}>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/academy" element={<LandingPage />} />
+            <Route path="/programmes" element={<ProgrammesPage />} />
+            <Route path="/programmes/:slug" element={<CourseDetailPage />} />
+            <Route path="/platform" element={<PlatformPage />} />
+            <Route path="/how-it-works" element={<HowItWorksPage />} />
+            <Route path="/pricing" element={<PricingPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/jj/web/admin" element={<AdminLoginPage />} />
+            <Route path="/verify" element={<VerifyCertificatePage />} />
+            <Route path="/verify/:serialNumber" element={<VerifyCertificatePage />} />
 
-          <Route
-            path="/checkout"
-            element={
-              <RequireAuthRoute>
-                <CheckoutPage />
-              </RequireAuthRoute>
-            }
-          />
-          <Route
-            path="/dashboard"
-            element={
-              <RequireActiveStudentRoute>
-                <StudentDashboardPage />
-              </RequireActiveStudentRoute>
-            }
-          />
-          <Route
-            path="/exams/:id"
-            element={
-              <RequireActiveStudentRoute>
-                <ExamRoomPage />
-              </RequireActiveStudentRoute>
-            }
-          />
-          <Route
-            path="/admin"
-            element={
-              <RequireAdminRoute>
-                <AdminDashboardPage />
-              </RequireAdminRoute>
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+            <Route
+              path="/checkout"
+              element={
+                <RequireAuthRoute>
+                  <CheckoutPage />
+                </RequireAuthRoute>
+              }
+            />
+            <Route
+              path="/dashboard"
+              element={
+                <RequireActiveStudentRoute>
+                  <StudentDashboardPage />
+                </RequireActiveStudentRoute>
+              }
+            />
+            <Route
+              path="/exams/:id"
+              element={
+                <RequireActiveStudentRoute>
+                  <ExamRoomPage />
+                </RequireActiveStudentRoute>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <RequireAdminRoute>
+                  <AdminDashboardPage />
+                </RequireAdminRoute>
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </main>
       <Footer />
     </div>

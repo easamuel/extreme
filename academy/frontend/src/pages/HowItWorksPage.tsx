@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { RevealSection } from '../components/RevealSection';
+import { SeoHead } from '../components/SeoHead';
 
 const STEPS = [
   {
@@ -29,6 +30,11 @@ const STEPS = [
 export const HowItWorksPage: React.FC = () => {
   return (
     <div className="bg-white text-[#0a192f]">
+      <SeoHead
+        title="How It Works | ExtremeSolutions Academy"
+        description="Discover how ExtremeSolutions Academy cohorts run from enrolment and daily tutor check-ins to weekly graded builds and graduation."
+        path="/how-it-works"
+      />
       <section className="relative overflow-hidden bg-white pt-14 pb-16 border-b border-slate-100">
         <div className="framer-grid-bg absolute inset-0 pointer-events-none" aria-hidden="true" />
         <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 text-center">

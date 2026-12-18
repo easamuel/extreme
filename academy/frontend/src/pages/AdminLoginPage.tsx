@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { SeoHead } from '../components/SeoHead';
 
 export const AdminLoginPage: React.FC = () => {
   const { login, logout } = useAuth();
@@ -39,6 +40,12 @@ export const AdminLoginPage: React.FC = () => {
 
   return (
     <div className="min-h-[82vh] bg-[#0A0D12] flex items-center justify-center py-12 px-4 sm:px-6">
+      <SeoHead
+        title="Administration | ExtremeSolutions Academy"
+        description="Restricted administration login."
+        path="/jj/web/admin"
+        noindex
+      />
       <div className="w-full max-w-md border border-[#1E293B] bg-[#0F172A] overflow-hidden">
         <div className="px-6 py-6 border-b border-[#1E293B] bg-[#0A0D12]">
           <div className="font-meta text-[10px] font-semibold text-[#00ff88]">

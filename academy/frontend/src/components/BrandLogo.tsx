@@ -20,6 +20,9 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         <img
           src={markSrc}
           alt="ExtremeSolutions ES Mark"
+          width={32}
+          height={32}
+          decoding="async"
           className="h-7 sm:h-8 w-auto object-contain"
         />
       </div>

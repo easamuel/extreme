@@ -2,10 +2,16 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Tag } from 'lucide-react';
 import { RevealSection } from '../components/RevealSection';
+import { SeoHead } from '../components/SeoHead';
 
 export const PricingPage: React.FC = () => {
   return (
     <div className="bg-white text-[#0a192f]">
+      <SeoHead
+        title="Pricing & Tuition | ExtremeSolutions Academy"
+        description="Transparent NGN 150,000 all-inclusive cohort tuition across all ExtremeSolutions Academy programmes, with instant scholarship and discount coupon support."
+        path="/pricing"
+      />
       <section className="relative overflow-hidden bg-white pt-14 pb-16 border-b border-slate-100">
         <div className="framer-grid-bg absolute inset-0 pointer-events-none" aria-hidden="true" />
         <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 text-center">

@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { RevealSection } from '../components/RevealSection';
+import { SeoHead } from '../components/SeoHead';
 
 const CAPABILITIES = [
   {
@@ -53,6 +54,11 @@ export const PlatformPage: React.FC = () => {
 
   return (
     <div className="bg-white text-[#0a192f]">
+      <SeoHead
+        title="The Platform | ExtremeSolutions Academy"
+        description="Built around how real technical teams work: structured weekly deliverables, daily tutor check-ins, direct written reviews, and focused assessments in one fast workspace."
+        path="/platform"
+      />
       <section className="relative overflow-hidden bg-white pt-14 pb-16 border-b border-slate-100">
         <div className="framer-grid-bg absolute inset-0 pointer-events-none" aria-hidden="true" />
         <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 text-center">

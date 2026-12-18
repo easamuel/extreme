@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { PROGRAMMES_DATA } from '../data/programmes';
 import { RevealSection } from '../components/RevealSection';
+import { SeoHead } from '../components/SeoHead';
 
 const MARQUEE_ITEMS = [
   'Practitioner-Led Mentorship',
@@ -92,6 +93,35 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="bg-white text-[#0a192f]">
+      <SeoHead
+        title="ExtremeSolutions Academy | Practical Software Engineering, AI & Product Training"
+        description="Learn AI Software Development, AI Automation, Product Management, No-Code, Frontend, and Backend Engineering with daily tutor check-ins and practitioner reviews."
+        path="/"
+        jsonLd={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'EducationalOrganization',
+            name: 'ExtremeSolutions Academy',
+            url: 'https://academy.extremesolutions.com.ng',
+            logo: 'https://academy.extremesolutions.com.ng/images/es-mark.png',
+            email: 'academy@extremesolutions.com.ng',
+            telephone: '+2349052585622',
+            sameAs: ['https://extremesolutions.com.ng', 'https://github.com/easamuel'],
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'FAQPage',
+            mainEntity: FAQS.map((item) => ({
+              '@type': 'Question',
+              name: item.q,
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: item.a,
+              },
+            })),
+          },
+        ]}
+      />
       {/* 1. HERO WITH ON-SCREEN MOUSE MOVEMENT ANIMATION */}
       <section
         onMouseMove={handleHeroMouseMove}

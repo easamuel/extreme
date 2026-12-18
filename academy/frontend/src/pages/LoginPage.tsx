@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { SeoHead } from '../components/SeoHead';
 
 export const LoginPage: React.FC = () => {
   const { login, logout } = useAuth();
@@ -42,6 +43,12 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-[78vh] bg-[#f8fafc] flex items-center justify-center py-12 px-4 sm:px-6">
+      <SeoHead
+        title="Student Login | ExtremeSolutions Academy"
+        description="Sign in to your ExtremeSolutions Academy student console."
+        path="/login"
+        noindex
+      />
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
         <div className="bg-[#0a192f] px-6 py-6 border-b border-white/10">
           <h1 className="text-xl font-bold text-white">
