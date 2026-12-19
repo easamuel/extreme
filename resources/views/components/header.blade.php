@@ -14,7 +14,6 @@
                 <div class="nav-dropdown relative py-6 group">
                     <button type="button" class="text-[13px] text-white/85 hover:text-white transition-colors flex items-center gap-1.5 focus:outline-none cursor-pointer">
                         <span class="font-medium">Platforms &amp; Systems</span>
-                        <span class="inline-block w-1.5 h-1.5 rounded-full bg-[#00ff88]" title="Live Systems Active"></span>
                         <svg class="w-3.5 h-3.5 text-white/60 transition-transform duration-200 group-hover:rotate-180 group-hover:text-[#00ff88]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                         </svg>
@@ -91,7 +90,7 @@
                                 </a>
 
                                 <!-- Academy -->
-                                <a href="{{ route('academy') }}" data-nav-preview="academy" class="nav-preview-trigger group/item flex items-start gap-3.5 p-2.5 rounded-2xl hover:bg-white/5 border border-transparent hover:border-white/10 transition-all cursor-pointer">
+                                <a href="https://academy.extremesolutions.com.ng" target="_blank" rel="noopener noreferrer" data-nav-preview="academy" class="nav-preview-trigger group/item flex items-start gap-3.5 p-2.5 rounded-2xl hover:bg-white/5 border border-transparent hover:border-white/10 transition-all cursor-pointer">
                                     <div class="w-9 h-9 rounded-xl bg-[#1e3a5f] text-[#00ff88] flex items-center justify-center flex-shrink-0 border border-white/10 group-hover/item:border-[#00ff88]/40 group-hover/item:bg-[#00ff88]/10 transition-colors">
                                         <svg class="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -99,10 +98,10 @@
                                     </div>
                                     <div class="flex-1">
                                         <div class="flex items-center gap-2">
-                                            <span class="text-xs sm:text-sm font-bold text-white group-hover/item:text-[#00ff88] transition-colors">Academy Mentorship</span>
-                                            <span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-white/10 text-white/70">Waitlist</span>
+                                            <span class="text-xs sm:text-sm font-bold text-white group-hover/item:text-[#00ff88] transition-colors">ExtremeSolutions Academy</span>
+                                            <span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-[#00ff88]/20 text-[#00ff88] border border-[#00ff88]/30">Live</span>
                                         </div>
-                                        <p class="text-[11px] text-white/60 leading-relaxed mt-0.5">Cohort learning guided by senior engineers on live code.</p>
+                                        <p class="text-[11px] text-white/60 leading-relaxed mt-0.5">Structured, mentor-led cohorts on academy.extremesolutions.com.ng.</p>
                                     </div>
                                 </a>
                             </div>
@@ -113,7 +112,6 @@
                                 <div class="relative z-10">
                                     <div class="flex items-center justify-between mb-2.5">
                                         <span id="nav-preview-badge" class="text-[10px] font-bold uppercase tracking-wider text-[#00ff88] flex items-center gap-1.5">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-[#00ff88] animate-pulse"></span>
                                             <span id="nav-preview-badge-text">Live Cloud System</span>
                                         </span>
                                         <span id="nav-preview-domain" class="text-[10px] text-white/60 font-mono">sms.extremesolutions.com.ng</span>
@@ -207,9 +205,9 @@
             <a href="{{ route('about') }}" class="mobile-nav-link block px-3 py-2 rounded-lg text-sm font-medium text-white/85 hover:text-white hover:bg-white/5 transition-colors {{ request()->routeIs('about') ? 'text-[#00ff88]' : '' }}">
                 About Us
             </a>
-            <a href="{{ route('academy') }}" class="mobile-nav-link flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-white/85 hover:text-white hover:bg-white/5 transition-colors {{ request()->routeIs('academy') ? 'text-[#00ff88]' : '' }}">
-                <span>Academy (Mentorship)</span>
-                <span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-white/10 text-white/70">Waitlist</span>
+            <a href="https://academy.extremesolutions.com.ng" target="_blank" rel="noopener noreferrer" class="mobile-nav-link flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-white/85 hover:text-white hover:bg-white/5 transition-colors">
+                <span>ExtremeSolutions Academy</span>
+                <span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-[#00ff88]/20 text-[#00ff88]">Live</span>
             </a>
             <a href="{{ route('contact') }}" class="mobile-nav-link block px-3 py-2 rounded-lg text-sm font-medium text-white/85 hover:text-white hover:bg-white/5 transition-colors {{ request()->routeIs('contact') ? 'text-[#00ff88]' : '' }}">
                 Contact Us
@@ -269,15 +267,15 @@
                 target: '_self'
             },
             academy: {
-                badge: 'Mentorship Program',
+                badge: 'Live Academy Platform',
                 domain: 'academy.extremesolutions.com.ng',
                 img: '{{ asset('images/academy-preview.jpg') }}',
-                alt: 'ExtremeSolutions Engineering Academy Preview',
-                title: 'Engineering Academy Portal',
-                sub: 'Practical mentorship on live code',
-                link: '{{ route('academy') }}',
-                cta: 'Join Academy Waitlist',
-                target: '_self'
+                alt: 'ExtremeSolutions Academy Platform Preview',
+                title: 'ExtremeSolutions Academy',
+                sub: 'Structured cohorts & live mentorship',
+                link: 'https://academy.extremesolutions.com.ng',
+                cta: 'Open Academy Platform',
+                target: '_blank'
             }
         };
 
