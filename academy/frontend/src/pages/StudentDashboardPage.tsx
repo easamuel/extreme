@@ -215,14 +215,6 @@ function getInitials(name?: string): string {
     .join('');
 }
 
-function sameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
 export const StudentDashboardPage: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -231,7 +223,6 @@ export const StudentDashboardPage: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
   const [syllabusCollapsed, setSyllabusCollapsed] = useState(false);
-  const [selectedDayOffset, setSelectedDayOffset] = useState(0);
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
@@ -548,73 +539,6 @@ export const StudentDashboardPage: React.FC = () => {
     return { open, passed, failed };
   }, [assessments]);
 
-  // 7-day calendar strip centered around today
-  const weekDays = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const dayOfWeek = today.getDay(); // 0 = Sun
-    const startOfWeek = new Date(today);
-    startOfWeek.setDate(today.getDate() - dayOfWeek);
-    return Array.from({ length: 7 }, (_, idx) => {
-      const d = new Date(startOfWeek);
-      d.setDate(startOfWeek.getDate() + idx);
-      return d;
-    });
-  }, []);
-
-  const today = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
-
-  const selectedDate = useMemo(() => {
-    const d = new Date(today);
-    d.setDate(today.getDate() + selectedDayOffset);
-    return d;
-  }, [today, selectedDayOffset]);
-
-  const eventsOnSelectedDay = useMemo(() => {
-    const items: Array<{
-      id: string;
-      type: 'Live Class' | 'Deadline';
-      title: string;
-      time: string;
-      actionUrl?: string | null;
-    }> = [];
-    for (const mod of overview?.modules || []) {
-      if (mod.scheduledAt && sameDay(new Date(mod.scheduledAt), selectedDate)) {
-        items.push({
-          id: `mod-${mod.id}`,
-          type: 'Live Class',
-          title: `Week ${mod.weekNumber}: ${mod.title}`,
-          time: new Date(mod.scheduledAt).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-          actionUrl: mod.zoomJoinUrl,
-        });
-      }
-    }
-    for (const asg of assignments) {
-      if (asg.deadline && sameDay(new Date(asg.deadline), selectedDate)) {
-        items.push({
-          id: `asg-${asg.id}`,
-          type: 'Deadline',
-          title: asg.title,
-          time: 'Due',
-        });
-      }
-    }
-    return items;
-  }, [overview, assignments, selectedDate]);
-
-  const waitingCount =
-    (overview?.nextLiveClass ? 1 : 0) +
-    assignmentStats.notSubmitted +
-    assignmentStats.revision +
-    examStats.open.length;
-
   const firstName = user?.fullName?.split(' ')[0] || 'Student';
   const todayFormatted = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -727,25 +651,14 @@ export const StudentDashboardPage: React.FC = () => {
               className="h-9 w-auto object-contain"
             />
           </Link>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setDesktopSidebarCollapsed(true)}
-              className="hidden lg:inline-flex p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-[#0a192f] hover:bg-slate-100 cursor-pointer"
-              title="Collapse menu"
-              aria-label="Collapse menu"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(false)}
-              className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
-              aria-label="Close menu"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+            aria-label="Close menu"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
@@ -945,9 +858,8 @@ export const StudentDashboardPage: React.FC = () => {
                 )}
               </div>
 
-              {/* ROW 1: Continue Learning (2 cols) + Waiting for you (1 col) */}
-              <div className="grid lg:grid-cols-3 gap-5">
-                <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col justify-between">
+              {/* ROW 1: Continue Learning (Full Width, Clean) */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-500">
@@ -1027,88 +939,6 @@ export const StudentDashboardPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Waiting for you */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-[#0a192f]">Waiting for you</span>
-                      <span className="w-7 h-7 rounded-full bg-[#0a192f] text-[#00ff88] text-xs font-bold flex items-center justify-center">
-                        {waitingCount}
-                      </span>
-                    </div>
-
-                    <div className="mt-4 space-y-2.5">
-                      <button
-                        type="button"
-                        onClick={() => selectView('schedule')}
-                        className="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 py-3 text-left hover:border-[#0a192f] transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="w-7 h-7 rounded-lg bg-[#00994d]/10 text-[#00994d] flex items-center justify-center text-xs font-bold">
-                            {overview.nextLiveClass ? 1 : 0}
-                          </span>
-                          <div>
-                            <div className="text-xs font-bold text-[#0a192f]">
-                              {overview.nextLiveClass ? 'Live class scheduled' : 'No live class right now'}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {overview.nextLiveClass
-                                ? `Week ${overview.nextLiveClass.weekNumber}`
-                                : 'Check events calendar'}
-                            </div>
-                          </div>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => selectView('assignments')}
-                        className="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 py-3 text-left hover:border-[#0a192f] transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="w-7 h-7 rounded-lg bg-[#0a192f]/10 text-[#0a192f] flex items-center justify-center text-xs font-bold">
-                            {assignmentStats.notSubmitted + assignmentStats.revision}
-                          </span>
-                          <div>
-                            <div className="text-xs font-bold text-[#0a192f]">
-                              Assignments to submit
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {assignmentStats.revision > 0
-                                ? `${assignmentStats.revision} needs revision`
-                                : `${assignmentStats.approved} approved so far`}
-                            </div>
-                          </div>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => selectView('exams')}
-                        className="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 py-3 text-left hover:border-[#0a192f] transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="w-7 h-7 rounded-lg bg-[#0a192f]/10 text-[#0a192f] flex items-center justify-center text-xs font-bold">
-                            {examStats.open.length}
-                          </span>
-                          <div>
-                            <div className="text-xs font-bold text-[#0a192f]">
-                              Assessments to take
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {examStats.passed.length} passed
-                            </div>
-                          </div>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
               {/* ROW 2: 5-Column KPI Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -1145,10 +975,8 @@ export const StudentDashboardPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* ROW 3: Learning Activity + Schedule Strip */}
-              <div className="grid lg:grid-cols-2 gap-5">
-                {/* Learning Activity Card */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col justify-between">
+              {/* ROW 3: Learning Activity (Full Width, Clean) */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between">
                       <div>
@@ -1228,113 +1056,7 @@ export const StudentDashboardPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Schedule Card */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-sm font-bold text-[#0a192f]">Schedule</h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          {selectedDate.toLocaleDateString('en-US', {
-                            weekday: 'long',
-                            month: 'short',
-                            day: 'numeric',
-                          })}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => selectView('schedule')}
-                        className="text-xs font-semibold text-[#00994d] hover:underline cursor-pointer"
-                      >
-                        Full calendar
-                      </button>
-                    </div>
-
-                    {/* 7-Day Selector Strip */}
-                    <div className="mt-4 grid grid-cols-7 gap-1.5">
-                      {weekDays.map((day) => {
-                        const isSelected = sameDay(day, selectedDate);
-                        const isToday = sameDay(day, today);
-                        const offset = Math.round(
-                          (day.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-                        );
-                        return (
-                          <button
-                            key={day.toISOString()}
-                            type="button"
-                            onClick={() => setSelectedDayOffset(offset)}
-                            className={`rounded-xl py-2 text-center border transition-colors cursor-pointer ${
-                              isSelected
-                                ? 'bg-[#0a192f] text-white border-[#0a192f]'
-                                : isToday
-                                  ? 'bg-[#00994d]/10 text-[#0a192f] border-[#00994d]/30'
-                                  : 'bg-[#f8fafc] text-slate-600 border-slate-200 hover:border-slate-300'
-                            }`}
-                          >
-                            <div className="text-[10px] uppercase">
-                              {day.toLocaleDateString('en-US', { weekday: 'short' })}
-                            </div>
-                            <div className="text-xs font-bold mt-0.5">{day.getDate()}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Events for Selected Day */}
-                    <div className="mt-4 space-y-2 min-h-[84px]">
-                      {eventsOnSelectedDay.length > 0 ? (
-                        eventsOnSelectedDay.map((ev) => (
-                          <div
-                            key={ev.id}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 py-2.5 text-xs"
-                          >
-                            <div>
-                              <span className="text-[10px] font-bold uppercase text-[#00994d]">
-                                {ev.type} · {ev.time}
-                              </span>
-                              <div className="font-semibold text-[#0a192f] mt-0.5">{ev.title}</div>
-                            </div>
-                            {ev.actionUrl && (
-                              <a
-                                href={ev.actionUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="rounded-lg bg-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#00994d]"
-                              >
-                                Join
-                              </a>
-                            )}
-                          </div>
-                        ))
-                      ) : (
-                        <div className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400">
-                          Nothing scheduled for this day.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-center text-xs">
-                    <div>
-                      <div className="text-slate-400 text-[10px] uppercase">Live classes</div>
-                      <div className="font-bold text-[#0a192f]">
-                        {overview.modules.filter((m) => m.scheduledAt).length}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-400 text-[10px] uppercase">Deadlines</div>
-                      <div className="font-bold text-[#0a192f]">{assignments.length}</div>
-                    </div>
-                    <div>
-                      <div className="text-slate-400 text-[10px] uppercase">Open exams</div>
-                      <div className="font-bold text-[#0a192f]">{examStats.open.length}</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* ROW 4: Assignments + To Do / Assessments */}
+              {/* ROW 4: Assignments + Assessments & Quizzes */}
               <div className="grid lg:grid-cols-2 gap-5">
                 {/* Assignments Card */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col justify-between">
@@ -1493,127 +1215,6 @@ export const StudentDashboardPage: React.FC = () => {
                       View all
                     </button>
                   </div>
-                </div>
-              </div>
-
-              {/* ROW 5: 3-Column Bottom Row (Certificates + Tuition + Noticeboard) */}
-              <div className="grid lg:grid-cols-3 gap-5">
-                {/* Certificates */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#0a192f]">Certificates</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Graduation credential &amp; verification
-                    </p>
-                    {certificate && !certificate.isRevoked ? (
-                      <div className="mt-4 rounded-xl bg-[#0a192f] text-white p-4">
-                        <div className="text-[10px] uppercase tracking-wider text-[#00ff88]">
-                          Certificate of Proficiency
-                        </div>
-                        <div className="mt-1 text-sm font-bold">{certificate.user.fullName}</div>
-                        <div className="mt-2 font-mono text-[11px] text-white/70">
-                          ID: {certificate.serialNumber}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="mt-4 space-y-2 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-600">Required assignments</span>
-                          <span className="font-bold text-[#0a192f]">
-                            {overview.graduationChecklist.requiredApprovedCount}/
-                            {overview.graduationChecklist.requiredTotalCount}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-600">Proctored assessment</span>
-                          <span className="font-bold text-[#0a192f]">
-                            {overview.graduationChecklist.finalAssessmentPassed
-                              ? 'Passed'
-                              : 'Pending'}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-600">Tuition settled</span>
-                          <span className="font-bold text-[#0a192f]">
-                            {overview.billing?.isFullyPaid ? 'Complete' : 'Balance due'}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectView('certificate')}
-                    className="mt-4 w-full rounded-xl border border-slate-200 py-2 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] transition-colors cursor-pointer"
-                  >
-                    {certificate && !certificate.isRevoked ? 'View Certificate' : 'Check Eligibility'}
-                  </button>
-                </div>
-
-                {/* Tuition & Payments */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#0a192f]">Tuition &amp; payments</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Balance and payment history</p>
-                    <div className="mt-4">
-                      <div className="text-[11px] text-slate-500">Remaining balance</div>
-                      <div className="text-2xl font-bold text-[#0a192f]">
-                        {formatNgn(overview.billing?.remainingBalanceNgn ?? 0)}
-                      </div>
-                      <div className="mt-3 space-y-1.5 text-xs">
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Total tuition</span>
-                          <span className="font-semibold text-[#0a192f]">
-                            {formatNgn(overview.billing?.netTuitionNgn ?? 150000)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Total paid</span>
-                          <span className="font-semibold text-[#00994d]">
-                            {formatNgn(overview.billing?.totalPaidNgn ?? 0)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <Link
-                    to="/checkout"
-                    className="mt-4 block w-full text-center rounded-xl bg-[#0a192f] py-2 text-xs font-bold text-white hover:bg-[#00994d] transition-colors"
-                  >
-                    {overview.billing?.isFullyPaid ? 'View Receipts' : 'Pay Remaining Balance'}
-                  </Link>
-                </div>
-
-                {/* Noticeboard */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#0a192f]">Noticeboard</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Cohort announcements</p>
-                    <div className="mt-3 space-y-2.5">
-                      {overview.announcements.slice(0, 3).map((ann) => (
-                        <div key={ann.id} className="border-b border-slate-100 pb-2 last:border-0">
-                          <div className="text-xs font-bold text-[#0a192f] truncate">
-                            {ann.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {ann.author.fullName} · {new Date(ann.createdAt).toLocaleDateString()}
-                          </div>
-                        </div>
-                      ))}
-                      {overview.announcements.length === 0 && (
-                        <p className="text-xs text-slate-400 py-4 text-center">
-                          No announcements yet.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectView('notices')}
-                    className="mt-4 w-full rounded-xl border border-slate-200 py-2 text-xs font-bold text-[#0a192f] hover:border-[#0a192f] transition-colors cursor-pointer"
-                  >
-                    Open Noticeboard
-                  </button>
                 </div>
               </div>
             </div>
