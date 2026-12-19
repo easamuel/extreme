@@ -26,25 +26,26 @@ Route::get('/about', [HomeController::class, 'about'])->name('about');
 Route::get('/academy', [HomeController::class, 'academy'])->name('academy');
 Route::get('/contact', [HomeController::class, 'contact'])->name('contact');
 
-// 1. INSTITUTIONAL SUPPORT & ACTIVE BACKER FUNNEL
+// Support & Partner routes temporarily disabled from live production
+// (Uncomment when ready to re-enable /support and /partner)
+/*
 Route::prefix('support')->name('support.')->group(function () {
-    Route::get('/', [SupportController::class, 'index'])->name('index'); // ExtremeSolutions Mission & Support
-    Route::get('/campaign', [SupportController::class, 'campaign'])->name('campaign'); // Active Support Campaign Letter (Public / Recipient)
-    Route::get('/invest', [SupportController::class, 'invest'])->name('invest'); // Option B: Commercial Partner Advance Memo
-    Route::get('/dispatch', [SupportController::class, 'dispatchMemo'])->name('dispatch'); // Secret Admin Dispatch Generator
+    Route::get('/', [SupportController::class, 'index'])->name('index');
+    Route::get('/campaign', [SupportController::class, 'campaign'])->name('campaign');
+    Route::get('/invest', [SupportController::class, 'invest'])->name('invest');
+    Route::get('/dispatch', [SupportController::class, 'dispatchMemo'])->name('dispatch');
     Route::get('/export-pdf', [SupportController::class, 'exportPdf'])->name('pdf');
 });
 
-// Top-level direct alias for Option B
 Route::get('/invest', [SupportController::class, 'invest'])->name('invest');
 
-// 2. STRATEGIC PARTNERSHIP & SCHOOL PROPOSAL
 Route::prefix('partner')->name('partner.')->group(function () {
-    Route::get('/', [PartnerController::class, 'index'])->name('index'); // ExtremeSolutions Partner Ecosystem
-    Route::get('/school', [PartnerController::class, 'schoolProposal'])->name('school'); // Commercial School Proposal Letter (Public / Recipient)
-    Route::get('/dispatch', [PartnerController::class, 'dispatchProposal'])->name('dispatch'); // Secret Admin Dispatch Generator
+    Route::get('/', [PartnerController::class, 'index'])->name('index');
+    Route::get('/school', [PartnerController::class, 'schoolProposal'])->name('school');
+    Route::get('/dispatch', [PartnerController::class, 'dispatchProposal'])->name('dispatch');
     Route::get('/export-pdf', [PartnerController::class, 'exportPdf'])->name('pdf');
 });
+*/
 
 // 3. DISCOVERIES & R&D PIPELINE (Unlisted & Gated Stealth)
 Route::prefix('discoveries')->name('discoveries.')->group(function () {
