@@ -1,0 +1,17 @@
+# ExtremeSolutions Academy
+
+> Structured, mentor led technical cohorts with weekly deliverables, daily tutor accountability, proctored assessments, and verified credentials.
+
+## Core Pages
+
+- [Home](https://academy.extremesolutions.com.ng/): Overview of ExtremeSolutions Academy and cohort structure.
+- [Programmes](https://academy.extremesolutions.com.ng/programmes): Full list of active cohort disciplines and curriculum details.
+- [Platform](https://academy.extremesolutions.com.ng/platform): Student dashboard, weekly topics, branded study decks, and proctored assessments.
+- [How It Works](https://academy.extremesolutions.com.ng/how-it-works): Step by step enrolment, weekly learning cadence, and tutor feedback flow.
+- [Pricing](https://academy.extremesolutions.com.ng/pricing): Tuition details, two installment plan, scholarship coupons, and special payment requests.
+
+## Contact & Admissions
+
+- Email: academy@extremesolutions.com.ng
+- Organization: ExtremeSolutions Limited (https://extremesolutions.com.ng)
+- Location: Lagos, Nigeria (Live Remote Cohorts)

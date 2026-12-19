@@ -6,6 +6,7 @@ const DEFAULT_OG_IMAGE = `${SITE_URL}/images/share-banner-v3.jpg`;
 export interface SeoHeadProps {
   title: string;
   description: string;
+  ogDescription?: string;
   path: string;
   noindex?: boolean;
   ogImage?: string;
@@ -35,12 +36,14 @@ function upsertCanonical(href: string): void {
 export const SeoHead: React.FC<SeoHeadProps> = ({
   title,
   description,
+  ogDescription,
   path,
   noindex = false,
   ogImage = DEFAULT_OG_IMAGE,
   jsonLd,
 }) => {
   const canonicalUrl = `${SITE_URL}${path === '/' ? '/' : path.replace(/\/+$/, '')}`;
+  const socialDescription = ogDescription || (description.length > 124 ? `${description.slice(0, 121).trimEnd()}...` : description);
   const jsonLdString = jsonLd ? JSON.stringify(jsonLd) : '';
 
   useEffect(() => {
@@ -58,7 +61,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
 
     // Schema.org / WhatsApp itemprop
     upsertMeta('itemprop', 'name', title);
-    upsertMeta('itemprop', 'description', description);
+    upsertMeta('itemprop', 'description', socialDescription);
     upsertMeta('itemprop', 'image', ogImage);
 
     // Open Graph
@@ -67,7 +70,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
     upsertMeta('property', 'og:site_name', 'ExtremeSolutions Academy');
     upsertMeta('property', 'og:url', canonicalUrl);
     upsertMeta('property', 'og:title', title);
-    upsertMeta('property', 'og:description', description);
+    upsertMeta('property', 'og:description', socialDescription);
     upsertMeta('property', 'og:image', ogImage);
     upsertMeta('property', 'og:image:secure_url', ogImage);
     upsertMeta('property', 'og:image:type', ogImage.includes('.png') ? 'image/png' : 'image/jpeg');
@@ -79,7 +82,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
     upsertMeta('name', 'twitter:card', 'summary_large_image');
     upsertMeta('name', 'twitter:url', canonicalUrl);
     upsertMeta('name', 'twitter:title', title);
-    upsertMeta('name', 'twitter:description', description);
+    upsertMeta('name', 'twitter:description', socialDescription);
     upsertMeta('name', 'twitter:image', ogImage);
     upsertMeta('name', 'twitter:image:alt', title);
 
@@ -96,7 +99,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
       script.textContent = jsonLdString;
       document.head.appendChild(script);
     }
-  }, [title, description, canonicalUrl, noindex, ogImage, jsonLdString]);
+  }, [title, description, socialDescription, canonicalUrl, noindex, ogImage, jsonLdString]);
 
   return null;
 };

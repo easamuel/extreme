@@ -10,9 +10,9 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   subtitle = 'Systems & Software',
 }) => {
   const isDark = theme === 'dark';
-  const markSrc = isDark ? '/images/es-mark-white.png' : '/images/es-mark.png';
+  const markSrc = isDark ? '/images/es-mark-white-sm.png' : '/images/es-mark-sm.png';
   const textPrimary = isDark ? 'text-white' : 'text-[#1e3a5f]';
-  const textAccent = isDark ? 'text-[#00ff88]' : 'text-[#00994d]';
+  const textAccent = isDark ? 'text-[#00ff88]' : 'text-[#007a3d]';
 
   return (
     <div className="flex items-center gap-2.5 sm:gap-3">
@@ -20,7 +20,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         <img
           src={markSrc}
           alt="ExtremeSolutions ES Mark"
-          width={32}
+          width={64}
           height={32}
           decoding="async"
           className="h-7 sm:h-8 w-auto object-contain"

@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { EnrollmentStatus, Track, UserRole } from '@prisma/client';
 import { prisma } from '../config/prisma';
@@ -11,6 +12,7 @@ import {
 } from '../utils/crypto';
 import { formatNigerianWhatsAppNumber, sanitizePlainText } from '../utils/sanitize';
 import {
+  ACCESS_COOKIE_NAME,
   clearAuthCookies,
   REFRESH_COOKIE_NAME,
   requireAuth,
@@ -408,6 +410,65 @@ router.post('/resend-verification', requireAuth, authRateLimiter, async (req: Re
   });
 
   res.json({ sent: true });
+});
+
+/**
+ * Silent session check for SPA hydration: always returns 200 OK so logged-out visitors
+ * never trigger 401 console errors on public landing pages.
+ */
+router.get('/session', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const token = req.cookies?.[ACCESS_COOKIE_NAME];
+    if (!token) {
+      res.json({ authenticated: false, user: null });
+      return;
+    }
+    const decoded = jwt.verify(token, env.JWT_SECRET, {
+      issuer: 'academy.extremesolutions.com.ng',
+      audience: 'academy.extremesolutions.com.ng',
+    }) as { sub?: string; type?: string };
+
+    if (decoded.type !== 'access' || !decoded.sub) {
+      res.json({ authenticated: false, user: null });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.sub },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phoneNumber: true,
+        whatsappNumber: true,
+        role: true,
+        track: true,
+        enrollmentStatus: true,
+        cohortId: true,
+        emailVerifiedAt: true,
+        accessBlockedReason: true,
+        lastLoginAt: true,
+        createdAt: true,
+        cohort: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            track: true,
+            tuitionAmountNgn: true,
+            startDate: true,
+            endDate: true,
+            slackOrDiscordUrl: true,
+          },
+        },
+      },
+    });
+
+    res.json({ authenticated: Boolean(user), user: user ?? null });
+  } catch {
+    res.json({ authenticated: false, user: null });
+  }
 });
 
 router.get('/me', requireAuth, async (req: Request, res: Response) => {

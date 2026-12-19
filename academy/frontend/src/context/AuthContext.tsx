@@ -68,9 +68,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await apiRequest<{ user: AuthUser }>('/auth/me');
-      setUser(res.user);
-      return res.user;
+      const res = await apiRequest<{ authenticated: boolean; user: AuthUser | null }>(
+        '/auth/session',
+        { skipAuthRefresh: true }
+      );
+      setUser(res.user ?? null);
+      return res.user ?? null;
     } catch {
       setUser(null);
       return null;

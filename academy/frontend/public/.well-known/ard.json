@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "name": "ExtremeSolutions Academy",
+  "description": "Structured, mentor led technical cohorts with weekly projects, daily accountability, and verified credentials.",
+  "url": "https://academy.extremesolutions.com.ng",
+  "contact": {
+    "email": "academy@extremesolutions.com.ng"
+  },
+  "resources": [
+    {
+      "name": "Programmes",
+      "url": "https://academy.extremesolutions.com.ng/programmes",
+      "type": "text/html"
+    },
+    {
+      "name": "Platform Overview",
+      "url": "https://academy.extremesolutions.com.ng/platform",
+      "type": "text/html"
+    },
+    {
+      "name": "Pricing & Tuition",
+      "url": "https://academy.extremesolutions.com.ng/pricing",
+      "type": "text/html"
+    },
+    {
+      "name": "LLMs Summary",
+      "url": "https://academy.extremesolutions.com.ng/llms.txt",
+      "type": "text/markdown"
+    },
+    {
+      "name": "Sitemap",
+      "url": "https://academy.extremesolutions.com.ng/sitemap.xml",
+      "type": "application/xml"
+    }
+  ]
+}

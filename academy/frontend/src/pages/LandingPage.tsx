@@ -94,8 +94,9 @@ export const LandingPage: React.FC = () => {
   return (
     <div className="bg-white text-[#0a192f]">
       <SeoHead
-        title="ExtremeSolutions Academy — Stop Watching. Start Building."
-        description="A year from now, you will either hold real skills people gladly pay for—or another folder of unfinished tutorials. Show up with structure, real mentors, and daily accountability."
+        title="ExtremeSolutions Academy | Build Real Skills"
+        description="Build skills people gladly pay for. Join structured, mentor led cohorts with weekly projects, daily accountability, and verified credentials."
+        ogDescription="Stop watching from the sidelines. Build real skills through mentor led cohorts, weekly work, and daily accountability."
         path="/"
         jsonLd={[
           {
@@ -249,7 +250,7 @@ export const LandingPage: React.FC = () => {
                         Deliverable Feedback
                       </div>
                       <div className="mt-2 text-3xl font-extrabold text-[#0a192f]">94 / 100</div>
-                      <div className="mt-3 text-xs font-semibold text-[#00994d]">
+                      <div className="mt-3 text-xs font-semibold text-[#007a3d]">
                         Reviewed directly by active practitioners
                       </div>
                       <div className="mt-1 text-xs text-slate-500">
@@ -388,14 +389,16 @@ export const LandingPage: React.FC = () => {
                     <div className="mt-8 flex items-center justify-between gap-3 pt-5 border-t border-slate-200/70">
                       <Link
                         to={`/programmes/${prog.slug}`}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0a192f] group-hover:text-[#00994d] transition-colors"
+                        aria-label={`View ${prog.title} details and reviews`}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0a192f] group-hover:text-[#007a3d] transition-colors"
                       >
                         Course Details &amp; Reviews
                         <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
                       </Link>
                       <Link
                         to={`/register?track=${prog.id}`}
-                        className="text-xs font-semibold text-slate-500 hover:text-[#0a192f]"
+                        aria-label={`Apply for ${prog.title}`}
+                        className="text-xs font-semibold text-slate-600 hover:text-[#0a192f]"
                       >
                         Apply
                       </Link>

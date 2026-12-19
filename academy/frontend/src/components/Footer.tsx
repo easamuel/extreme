@@ -31,7 +31,7 @@ export const Footer: React.FC = () => {
           </div>
 
           <div className="text-xs">
-            <h4 className="font-bold uppercase tracking-wider text-[#00ff88]">Navigation</h4>
+            <p className="font-bold uppercase tracking-wider text-[#00ff88]">Navigation</p>
             <ul className="mt-4 space-y-2.5 text-white/70">
               <li>
                 <Link to="/programmes" className="hover:text-white transition-colors">
@@ -57,7 +57,7 @@ export const Footer: React.FC = () => {
           </div>
 
           <div className="text-xs">
-            <h4 className="font-bold uppercase tracking-wider text-[#00ff88]">Student Portal</h4>
+            <p className="font-bold uppercase tracking-wider text-[#00ff88]">Student Portal</p>
             <ul className="mt-4 space-y-2.5 text-white/70">
               <li>
                 <Link to="/register" className="hover:text-white transition-colors">
