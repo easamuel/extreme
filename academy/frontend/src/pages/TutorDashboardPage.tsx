@@ -78,6 +78,7 @@ interface TutorSubmission {
   repoUrl: string | null;
   liveUrl: string | null;
   documentUrl: string | null;
+  screenshotUrl?: string | null;
   studentNotes: string | null;
   status: 'SUBMITTED' | 'REVISION_REQUIRED' | 'APPROVED';
   score: number | null;
@@ -1643,7 +1644,32 @@ export const TutorDashboardPage: React.FC = () => {
                           Document <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
+                      {sub.screenshotUrl && (
+                        <a
+                          href={sub.screenshotUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-[#0a192f] hover:underline"
+                        >
+                          View Screenshot <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
                     </div>
+
+                    {sub.screenshotUrl && (
+                      <a
+                        href={sub.screenshotUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block w-fit rounded-xl border border-slate-200 overflow-hidden bg-[#f8fafc] hover:border-[#0a192f]"
+                      >
+                        <img
+                          src={sub.screenshotUrl}
+                          alt="Student submission screenshot"
+                          className="max-h-48 w-auto object-contain"
+                        />
+                      </a>
+                    )}
 
                     <div className="grid sm:grid-cols-[120px_1fr_auto] gap-3 items-end pt-2 border-t border-slate-100">
                       <div>

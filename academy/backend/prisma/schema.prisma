@@ -308,6 +308,7 @@ model Submission {
   repoUrl       String?          @db.VarChar(1024)
   liveUrl       String?          @db.VarChar(1024)
   documentUrl   String?          @db.VarChar(1024)
+  screenshotUrl String?          @db.VarChar(1024)
   studentNotes  String?          @db.Text
   status        SubmissionStatus @default(SUBMITTED)
   score         Int?

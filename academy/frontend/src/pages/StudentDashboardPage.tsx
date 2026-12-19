@@ -15,7 +15,9 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Image as ImageIcon,
   LayoutDashboard,
+  Lock,
   LogOut,
   Maximize2,
   Megaphone,
@@ -24,12 +26,13 @@ import {
   PlayCircle,
   Printer,
   ShieldCheck,
+  Upload,
   User,
   Video,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ApiError, apiRequest, formatNgn } from '../lib/api';
+import { ApiError, apiRequest, formatNgn, uploadSlideImageFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 
 interface TopicSlideImage {
@@ -140,6 +143,7 @@ interface AssignmentRow {
     repoUrl: string | null;
     liveUrl: string | null;
     documentUrl: string | null;
+    screenshotUrl?: string | null;
     studentNotes: string | null;
     status: 'SUBMITTED' | 'REVISION_REQUIRED' | 'APPROVED';
     score: number | null;
@@ -254,9 +258,20 @@ export const StudentDashboardPage: React.FC = () => {
 
   // Assignment submission state
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [uploadingScreenshotId, setUploadingScreenshotId] = useState<string | null>(null);
   const [formState, setFormState] = useState<
-    Record<string, { repoUrl: string; liveUrl: string; documentUrl: string; studentNotes: string }>
+    Record<
+      string,
+      {
+        repoUrl: string;
+        liveUrl: string;
+        documentUrl: string;
+        screenshotUrl: string;
+        studentNotes: string;
+      }
+    >
   >({});
+  const [lockNotice, setLockNotice] = useState('');
   const [feedbackBanner, setFeedbackBanner] = useState('');
 
   const loadAll = useCallback(async (opts?: { silent?: boolean }) => {
@@ -322,13 +337,20 @@ export const StudentDashboardPage: React.FC = () => {
 
       const initialForms: Record<
         string,
-        { repoUrl: string; liveUrl: string; documentUrl: string; studentNotes: string }
+        {
+          repoUrl: string;
+          liveUrl: string;
+          documentUrl: string;
+          screenshotUrl: string;
+          studentNotes: string;
+        }
       > = {};
       for (const a of asg.assignments) {
         initialForms[a.id] = {
           repoUrl: a.submission?.repoUrl || '',
           liveUrl: a.submission?.liveUrl || '',
           documentUrl: a.submission?.documentUrl || '',
+          screenshotUrl: a.submission?.screenshotUrl || '',
           studentNotes: a.submission?.studentNotes || '',
         };
       }
@@ -364,6 +386,33 @@ export const StudentDashboardPage: React.FC = () => {
       setError(err instanceof ApiError ? err.message : 'Unable to submit assignment.');
     } finally {
       setSubmittingId(null);
+    }
+  };
+
+  const handleUploadAssignmentScreenshot = async (assignmentId: string, file?: File | null) => {
+    if (!file) return;
+    setUploadingScreenshotId(assignmentId);
+    setError('');
+    try {
+      const uploaded = await uploadSlideImageFile('/student/uploads/assignment-screenshot', file);
+      setFormState((prev) => {
+        const cur = prev[assignmentId] || {
+          repoUrl: '',
+          liveUrl: '',
+          documentUrl: '',
+          screenshotUrl: '',
+          studentNotes: '',
+        };
+        return {
+          ...prev,
+          [assignmentId]: { ...cur, screenshotUrl: uploaded.url },
+        };
+      });
+      setFeedbackBanner(`Screenshot "${uploaded.originalName}" attached. Click Submit Assignment to send it to your tutor.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to upload screenshot.');
+    } finally {
+      setUploadingScreenshotId(null);
     }
   };
 
@@ -1676,6 +1725,37 @@ export const StudentDashboardPage: React.FC = () => {
 
             const allTopics = overview.modules.flatMap((m) => m.topics || []);
             const hasTopics = allTopics.length > 0;
+
+            // Sequential Lock Helpers: a Topic is finished when marked complete AND all attached quizzes/tests (if any) are passed
+            const isTopicFinished = (t: ModuleTopicItem): boolean => {
+              if (!completedTopicIds.includes(t.id)) return false;
+              const linked = assessments.filter((ex) => ex.topicId === t.id);
+              return linked.every((ex) => Boolean(ex.attempt?.passed));
+            };
+
+            const isWeekFinished = (m: ModuleItem): boolean => {
+              if (m.topics && m.topics.length > 0) {
+                if (!m.topics.every((t) => isTopicFinished(t))) return false;
+              } else if (!completedModuleIds.includes(m.id)) {
+                return false;
+              }
+              const weekOnlyAssessments = assessments.filter(
+                (ex) => !ex.topicId && ex.moduleId === m.id
+              );
+              return weekOnlyAssessments.every((ex) => Boolean(ex.attempt?.passed));
+            };
+
+            const isWeekUnlocked = (weekIdx: number): boolean => {
+              if (weekIdx <= 0) return true;
+              return overview.modules.slice(0, weekIdx).every((prev) => isWeekFinished(prev));
+            };
+
+            const isTopicUnlocked = (topicId: string): boolean => {
+              const flatIdx = allTopics.findIndex((t) => t.id === topicId);
+              if (flatIdx <= 0) return true;
+              return isTopicFinished(allTopics[flatIdx - 1]);
+            };
+
             const activeTopic =
               selectedTopic && selectedReplay?.topics?.some((t) => t.id === selectedTopic.id)
                 ? selectedTopic
@@ -1801,8 +1881,15 @@ export const StudentDashboardPage: React.FC = () => {
                   )}
 
                   <div className="divide-y divide-slate-100 max-h-[72vh] overflow-y-auto">
-                    {overview.modules.map((mod) => {
-                      const isExpanded = Boolean(expandedWeeks[mod.id]);
+                    {lockNotice && (
+                      <div className="m-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900 flex items-start gap-2">
+                        <Lock className="w-3.5 h-3.5 text-amber-700 mt-0.5 flex-shrink-0" />
+                        <span>{lockNotice}</span>
+                      </div>
+                    )}
+                    {overview.modules.map((mod, modIdx) => {
+                      const weekUnlocked = isWeekUnlocked(modIdx);
+                      const isExpanded = weekUnlocked && Boolean(expandedWeeks[mod.id]);
                       const modAssignments = assignments.filter(
                         (a) => a.weekNumber === mod.weekNumber
                       );
@@ -1816,26 +1903,41 @@ export const StudentDashboardPage: React.FC = () => {
                       );
                       const isModSelected =
                         courseStageMode !== 'outline' && selectedReplay?.id === mod.id;
-                      const isModDone = completedModuleIds.includes(mod.id);
+                      const isModDone = isWeekFinished(mod);
 
                       return (
                         <div key={mod.id}>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              if (!weekUnlocked) {
+                                setLockNotice(
+                                  `Complete Week ${overview.modules[modIdx - 1]?.weekNumber ?? mod.weekNumber - 1} (all topics and any attached quizzes/tests) to unlock Week ${mod.weekNumber}.`
+                                );
+                                return;
+                              }
+                              setLockNotice('');
                               setExpandedWeeks((prev) => ({
                                 ...prev,
                                 [mod.id]: !prev[mod.id],
-                              }))
-                            }
-                            className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-50 cursor-pointer"
+                              }));
+                            }}
+                            className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors ${
+                              weekUnlocked
+                                ? 'hover:bg-slate-50 cursor-pointer'
+                                : 'bg-slate-50/70 opacity-65 cursor-not-allowed'
+                            }`}
                           >
                             <div className="flex items-start gap-2 min-w-0">
-                              <CheckCircle2
-                                className={`w-4 h-4 mt-0.5 flex-shrink-0 ${
-                                  isModDone ? 'text-[#00994d]' : 'text-slate-300'
-                                }`}
-                              />
+                              {!weekUnlocked ? (
+                                <Lock className="w-4 h-4 mt-0.5 flex-shrink-0 text-slate-400" />
+                              ) : (
+                                <CheckCircle2
+                                  className={`w-4 h-4 mt-0.5 flex-shrink-0 ${
+                                    isModDone ? 'text-[#00994d]' : 'text-slate-300'
+                                  }`}
+                                />
+                              )}
                               <div className="min-w-0">
                                 <div className="text-xs font-bold text-[#0a192f]">
                                   Week {mod.weekNumber}
@@ -1845,11 +1947,17 @@ export const StudentDashboardPage: React.FC = () => {
                                 </div>
                               </div>
                             </div>
-                            <ChevronDown
-                              className={`w-4 h-4 text-slate-400 transition-transform flex-shrink-0 ${
-                                isExpanded ? 'rotate-180' : ''
-                              }`}
-                            />
+                            {weekUnlocked ? (
+                              <ChevronDown
+                                className={`w-4 h-4 text-slate-400 transition-transform flex-shrink-0 ${
+                                  isExpanded ? 'rotate-180' : ''
+                                }`}
+                              />
+                            ) : (
+                              <span className="text-[10px] font-bold uppercase text-slate-400">
+                                Locked
+                              </span>
+                            )}
                           </button>
 
                           {isExpanded && (
@@ -1858,9 +1966,10 @@ export const StudentDashboardPage: React.FC = () => {
                               {mod.topics && mod.topics.length > 0 && (
                                 <div className="space-y-1 pb-1">
                                   {mod.topics.map((topic) => {
+                                    const topicUnlocked = isTopicUnlocked(topic.id);
                                     const isTopicSelected =
                                       courseStageMode !== 'outline' && activeTopic?.id === topic.id;
-                                    const isTopicDone = completedTopicIds.includes(topic.id);
+                                    const isTopicDone = isTopicFinished(topic);
                                     const topicAssessments = assessments.filter(
                                       (ex) => ex.topicId === topic.id
                                     );
@@ -1869,6 +1978,13 @@ export const StudentDashboardPage: React.FC = () => {
                                         <button
                                           type="button"
                                           onClick={() => {
+                                            if (!topicUnlocked) {
+                                              setLockNotice(
+                                                `Finish the previous topic (and pass its quiz/test if attached) to unlock Topic ${topic.orderIndex}: ${topic.title}.`
+                                              );
+                                              return;
+                                            }
+                                            setLockNotice('');
                                             setSelectedReplay(mod);
                                             setSelectedTopic(topic);
                                             setCompletionStatusMsg(null);
@@ -1882,30 +1998,36 @@ export const StudentDashboardPage: React.FC = () => {
                                                   : 'video'
                                             );
                                           }}
-                                          className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                                            isTopicSelected
-                                              ? 'bg-[#0a192f] text-white font-semibold'
-                                              : 'text-slate-700 hover:bg-slate-200/60'
+                                          className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors ${
+                                            !topicUnlocked
+                                              ? 'text-slate-400 bg-slate-100/70 cursor-not-allowed'
+                                              : isTopicSelected
+                                                ? 'bg-[#0a192f] text-white font-semibold cursor-pointer'
+                                                : 'text-slate-700 hover:bg-slate-200/60 cursor-pointer'
                                           }`}
                                         >
                                           <span className="flex items-center gap-2 min-w-0">
-                                            <CheckCircle2
-                                              className={`w-3.5 h-3.5 flex-shrink-0 ${
-                                                isTopicDone
-                                                  ? isTopicSelected
-                                                    ? 'text-[#00ff88]'
-                                                    : 'text-[#00994d]'
-                                                  : isTopicSelected
-                                                    ? 'text-white/40'
-                                                    : 'text-slate-300'
-                                              }`}
-                                            />
+                                            {!topicUnlocked ? (
+                                              <Lock className="w-3.5 h-3.5 flex-shrink-0 text-slate-400" />
+                                            ) : (
+                                              <CheckCircle2
+                                                className={`w-3.5 h-3.5 flex-shrink-0 ${
+                                                  isTopicDone
+                                                    ? isTopicSelected
+                                                      ? 'text-[#00ff88]'
+                                                      : 'text-[#00994d]'
+                                                    : isTopicSelected
+                                                      ? 'text-white/40'
+                                                      : 'text-slate-300'
+                                                }`}
+                                              />
+                                            )}
                                             <span className="truncate">
                                               Topic {topic.orderIndex}: {topic.title}
                                             </span>
                                           </span>
                                         </button>
-                                        {topicAssessments.length > 0 && (
+                                        {topicUnlocked && topicAssessments.length > 0 && (
                                           <div className="pl-5 space-y-1">
                                             {topicAssessments.map((ex) => (
                                               <Link
@@ -2418,32 +2540,47 @@ export const StudentDashboardPage: React.FC = () => {
                                 Previous Topic
                               </button>
                             )}
-                            {nextTopic && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const parentMod = overview.modules.find(
-                                    (m) => m.id === nextTopic.moduleId
-                                  );
-                                  if (parentMod) {
-                                    setSelectedReplay(parentMod);
-                                    setExpandedWeeks((p) => ({ ...p, [parentMod.id]: true }));
+                            {nextTopic && (() => {
+                              const canAdvance = isTopicFinished(activeTopic);
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={!canAdvance}
+                                  onClick={() => {
+                                    if (!canAdvance) return;
+                                    const parentMod = overview.modules.find(
+                                      (m) => m.id === nextTopic.moduleId
+                                    );
+                                    if (parentMod) {
+                                      setSelectedReplay(parentMod);
+                                      setExpandedWeeks((p) => ({ ...p, [parentMod.id]: true }));
+                                    }
+                                    setSelectedTopic(nextTopic);
+                                    setCompletionStatusMsg(null);
+                                    setCourseStageMode(
+                                      nextTopic.slideResourceUrl
+                                        ? 'pdf'
+                                        : nextTopic.content || nextTopic.slideImages?.length
+                                          ? 'notes'
+                                          : 'video'
+                                    );
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
+                                    canAdvance
+                                      ? 'bg-[#0a192f] text-white hover:bg-[#00994d] cursor-pointer'
+                                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    canAdvance
+                                      ? 'Proceed to next topic'
+                                      : 'Complete this topic (and pass any attached quiz/test) to unlock the next topic'
                                   }
-                                  setSelectedTopic(nextTopic);
-                                  setCompletionStatusMsg(null);
-                                  setCourseStageMode(
-                                    nextTopic.slideResourceUrl
-                                      ? 'pdf'
-                                      : nextTopic.content || nextTopic.slideImages?.length
-                                        ? 'notes'
-                                        : 'video'
-                                  );
-                                }}
-                                className="rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
-                              >
-                                Next Topic
-                              </button>
-                            )}
+                                >
+                                  {!canAdvance && <Lock className="w-3.5 h-3.5" />}
+                                  Next Topic
+                                </button>
+                              );
+                            })()}
                           </>
                         ) : (
                           <>
@@ -2461,20 +2598,30 @@ export const StudentDashboardPage: React.FC = () => {
                                 Previous
                               </button>
                             )}
-                            {nextMod && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedReplay(nextMod);
-                                  setSelectedTopic(nextMod.topics?.[0] ?? null);
-                                  setExpandedWeeks((p) => ({ ...p, [nextMod.id]: true }));
-                                  setCourseStageMode(nextMod.slideResourceUrl ? 'pdf' : 'video');
-                                }}
-                                className="rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
-                              >
-                                Continue
-                              </button>
-                            )}
+                            {nextMod && (() => {
+                              const canAdvanceMod = isWeekFinished(selectedReplay);
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={!canAdvanceMod}
+                                  onClick={() => {
+                                    if (!canAdvanceMod) return;
+                                    setSelectedReplay(nextMod);
+                                    setSelectedTopic(nextMod.topics?.[0] ?? null);
+                                    setExpandedWeeks((p) => ({ ...p, [nextMod.id]: true }));
+                                    setCourseStageMode(nextMod.slideResourceUrl ? 'pdf' : 'video');
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
+                                    canAdvanceMod
+                                      ? 'bg-[#0a192f] text-white hover:bg-[#00994d] cursor-pointer'
+                                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                                  }`}
+                                >
+                                  {!canAdvanceMod && <Lock className="w-3.5 h-3.5" />}
+                                  Continue
+                                </button>
+                              );
+                            })()}
                           </>
                         )}
                       </div>
@@ -2534,6 +2681,7 @@ export const StudentDashboardPage: React.FC = () => {
                   repoUrl: '',
                   liveUrl: '',
                   documentUrl: '',
+                  screenshotUrl: '',
                   studentNotes: '',
                 };
                 const locked = asg.submission?.status === 'APPROVED';
@@ -2660,6 +2808,83 @@ export const StudentDashboardPage: React.FC = () => {
                           placeholder="https://docs.google.com/..."
                           className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 disabled:bg-slate-100"
                         />
+                      </div>
+
+                      {/* Assignment Screenshot Upload */}
+                      <div className="sm:col-span-3 rounded-xl border border-slate-200 bg-[#f8fafc] p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-[#0a192f] flex items-center gap-1.5">
+                              <ImageIcon className="w-3.5 h-3.5 text-[#00994d]" />
+                              Upload Screenshot Proof (PNG, JPG, WebP)
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              Attach a screenshot of your completed work — sent directly to your tutor &amp; admin.
+                            </p>
+                          </div>
+                          {!locked && (
+                            <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-2 text-[11px] font-bold text-white hover:bg-[#00994d] cursor-pointer">
+                              <Upload className="w-3.5 h-3.5 text-[#00ff88]" />
+                              {uploadingScreenshotId === asg.id
+                                ? 'Uploading...'
+                                : vals.screenshotUrl
+                                  ? 'Replace Screenshot'
+                                  : 'Upload Screenshot'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,image/gif"
+                                className="sr-only"
+                                disabled={uploadingScreenshotId === asg.id}
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0] ?? null;
+                                  e.target.value = '';
+                                  if (f) void handleUploadAssignmentScreenshot(asg.id, f);
+                                }}
+                              />
+                            </label>
+                          )}
+                        </div>
+                        {vals.screenshotUrl && (
+                          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-white p-2.5">
+                            <a
+                              href={vals.screenshotUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block rounded border border-slate-200 overflow-hidden"
+                            >
+                              <img
+                                src={vals.screenshotUrl}
+                                alt="Assignment submission screenshot"
+                                className="h-20 w-auto object-contain"
+                              />
+                            </a>
+                            <div className="flex-1 min-w-0 text-[11px]">
+                              <div className="font-bold text-emerald-800">Screenshot attached</div>
+                              <a
+                                href={vals.screenshotUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#00994d] hover:underline"
+                              >
+                                View full image
+                              </a>
+                            </div>
+                            {!locked && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFormState((prev) => ({
+                                    ...prev,
+                                    [asg.id]: { ...vals, screenshotUrl: '' },
+                                  }))
+                                }
+                                className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="sm:col-span-3">

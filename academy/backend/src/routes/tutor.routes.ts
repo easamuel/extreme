@@ -689,7 +689,7 @@ router.post('/assessments', async (req: Request, res: Response) => {
 });
 
 const tutorQuestionSchema = z.object({
-  questionText: z.string().min(5).max(4000),
+  questionText: z.string().min(2).max(4000),
   codeSnippet: z.string().max(4000).optional().or(z.literal('')),
   options: z.array(z.string().min(1).max(1000)).min(2).max(6),
   correctOptionIndex: z.number().int().min(0).max(5),

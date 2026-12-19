@@ -61,6 +61,7 @@ interface SubmissionRow {
   repoUrl: string | null;
   liveUrl: string | null;
   documentUrl: string | null;
+  screenshotUrl?: string | null;
   studentNotes: string | null;
   status: 'SUBMITTED' | 'REVISION_REQUIRED' | 'APPROVED';
   score: number | null;
@@ -320,6 +321,7 @@ export const AdminDashboardPage: React.FC = () => {
   const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const outlineFileInputRef = useRef<HTMLInputElement | null>(null);
   const quizExcelInputRef = useRef<HTMLInputElement | null>(null);
+  const manageQuizExcelInputRef = useRef<HTMLInputElement | null>(null);
 
   // Post-Class Quiz / Topic Test creation & Question Builder state
   const [quizForm, setQuizForm] = useState({
@@ -805,7 +807,7 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const handleExcelFileSelected = async (file?: File | null) => {
+  const handleExcelFileSelected = async (file?: File | null, autoImportToActive = false) => {
     if (!file) return;
     setError('');
     setBanner('');
@@ -816,11 +818,32 @@ export const AdminDashboardPage: React.FC = () => {
         setStagedExcelQuestions([]);
         return;
       }
+      if (autoImportToActive && activeQuizId) {
+        setImportingExcel(true);
+        try {
+          const res = await apiRequest<{ importedCount: number }>(
+            `/admin/assessments/${activeQuizId}/questions/bulk`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ questions: parsed.questions }),
+            }
+          );
+          setStagedExcelQuestions([]);
+          setBanner(
+            `Uploaded & saved ${res.importedCount} question(s) from "${file.name}" directly into this quiz!`
+          );
+          await loadQuizQuestions(activeQuizId);
+          await loadCore();
+        } finally {
+          setImportingExcel(false);
+        }
+        return;
+      }
       setStagedExcelQuestions(parsed.questions);
       setBanner(
-        `Parsed ${parsed.questions.length} question(s) from "${file.name}"${
+        `Loaded ${parsed.questions.length} question(s) from "${file.name}"${
           parsed.skippedRows > 0 ? ` (${parsed.skippedRows} empty/incomplete row(s) skipped)` : ''
-        }. Review and click Import below.`
+        }. Click "Create & Publish Quiz" to save them.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to parse spreadsheet.');
@@ -3004,13 +3027,25 @@ export const AdminDashboardPage: React.FC = () => {
                                   <Download className="w-3.5 h-3.5" />
                                   Excel Template (.xlsx)
                                 </button>
+                                <input
+                                  ref={manageQuizExcelInputRef}
+                                  type="file"
+                                  accept=".xlsx,.xls,.csv"
+                                  className="sr-only"
+                                  onChange={(e) => {
+                                    const picked = e.target.files?.[0] ?? null;
+                                    e.target.value = '';
+                                    if (picked) void handleExcelFileSelected(picked, true);
+                                  }}
+                                />
                                 <button
                                   type="button"
-                                  onClick={() => quizExcelInputRef.current?.click()}
+                                  disabled={importingExcel}
+                                  onClick={() => manageQuizExcelInputRef.current?.click()}
                                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
                                 >
                                   <Upload className="w-3.5 h-3.5" />
-                                  Upload Excel / CSV
+                                  {importingExcel ? 'Importing...' : 'Upload Excel / CSV'}
                                 </button>
                               </div>
                             </div>
@@ -3723,7 +3758,32 @@ export const AdminDashboardPage: React.FC = () => {
                         Document / PRD <ExternalLink className="w-3 h-3" />
                       </a>
                     )}
+                    {sub.screenshotUrl && (
+                      <a
+                        href={sub.screenshotUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#00994d] hover:underline"
+                      >
+                        View Screenshot <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
+
+                  {sub.screenshotUrl && (
+                    <a
+                      href={sub.screenshotUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 block w-fit rounded-xl border border-slate-200 overflow-hidden bg-[#f8fafc] hover:border-[#0a192f]"
+                    >
+                      <img
+                        src={sub.screenshotUrl}
+                        alt="Student submission screenshot"
+                        className="max-h-48 w-auto object-contain"
+                      />
+                    </a>
+                  )}
 
                   {sub.studentNotes && (
                     <p className="mt-2 text-xs text-slate-600 bg-[#f8fafc] rounded p-3">

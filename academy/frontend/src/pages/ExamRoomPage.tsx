@@ -635,7 +635,7 @@ export const ExamRoomPage: React.FC = () => {
               </button>
             </div>
           </div>
-        ) : currentQ && (
+        ) : currentQ ? (
           <div className="rounded-2xl border border-white/10 bg-[#0f2444] p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between text-xs text-white/60">
               <span>
@@ -710,6 +710,19 @@ export const ExamRoomPage: React.FC = () => {
                 </button>
               )}
             </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-white/15 bg-[#0f2444] p-8 text-center space-y-4">
+            <h2 className="text-lg font-bold text-white">No Questions Loaded</h2>
+            <p className="text-xs text-white/70 max-w-md mx-auto">
+              This quiz currently has no published questions. Please notify your tutor or administrator.
+            </p>
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center rounded-xl bg-[#00ff88] px-5 py-2.5 text-xs font-bold text-[#0a192f]"
+            >
+              Return to Student Dashboard
+            </Link>
           </div>
         )}
       </div>

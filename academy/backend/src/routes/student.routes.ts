@@ -6,6 +6,7 @@ import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import { requireActiveEnrollment, requireAuth } from '../middleware/auth';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
+import { imageUploadMiddleware } from '../utils/uploads';
 import { getStudentBillingSummary } from './payments.routes';
 
 const router = Router();
@@ -14,6 +15,7 @@ const submissionSchema = z.object({
   repoUrl: z.string().max(1024).optional().or(z.literal('')),
   liveUrl: z.string().max(1024).optional().or(z.literal('')),
   documentUrl: z.string().max(1024).optional().or(z.literal('')),
+  screenshotUrl: z.string().max(1024).optional().or(z.literal('')),
   studentNotes: z.string().max(4000).optional().or(z.literal('')),
 });
 
@@ -554,7 +556,33 @@ router.get('/student/assignments', requireAuth, requireActiveEnrollment, async (
 });
 
 /**
- * Submit or resubmit an assignment (strict URL validation & XSS sanitization).
+ * Upload an assignment proof screenshot (PNG, JPG, WebP, GIF) for student submission.
+ */
+router.post(
+  '/student/uploads/assignment-screenshot',
+  requireAuth,
+  requireActiveEnrollment,
+  (req: Request, res: Response) => {
+    imageUploadMiddleware.single('file')(req, res, (err) => {
+      if (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Screenshot upload failed.' });
+        return;
+      }
+      if (!req.file) {
+        res.status(400).json({ error: 'Please select a PNG, JPG, or WebP screenshot to upload.' });
+        return;
+      }
+      res.status(201).json({
+        url: `/api/uploads/images/${req.file.filename}`,
+        originalName: req.file.originalname,
+        sizeBytes: req.file.size,
+      });
+    });
+  }
+);
+
+/**
+ * Submit or resubmit an assignment (strict URL validation, optional screenshot proof & XSS sanitization).
  */
 router.post(
   '/student/assignments/:assignmentId/submit',
@@ -581,6 +609,7 @@ router.post(
     const repoUrl = sanitizeHttpUrl(parsed.data.repoUrl);
     const liveUrl = sanitizeHttpUrl(parsed.data.liveUrl);
     const documentUrl = sanitizeHttpUrl(parsed.data.documentUrl);
+    const screenshotUrl = sanitizeHttpUrl(parsed.data.screenshotUrl);
     const studentNotes = sanitizePlainText(parsed.data.studentNotes);
 
     if (parsed.data.repoUrl && !repoUrl) {
@@ -595,9 +624,13 @@ router.post(
       res.status(400).json({ error: 'Document URL must be a valid http(s) URL.' });
       return;
     }
-    if (!repoUrl && !liveUrl && !documentUrl) {
+    if (parsed.data.screenshotUrl && !screenshotUrl) {
+      res.status(400).json({ error: 'Invalid screenshot URL.' });
+      return;
+    }
+    if (!repoUrl && !liveUrl && !documentUrl && !screenshotUrl) {
       res.status(400).json({
-        error: 'Provide at least one link (GitHub Repository URL, Live Deployed URL, or Document/PRD URL).',
+        error: 'Provide a screenshot or at least one link (GitHub Repository, Live URL, or Document URL).',
       });
       return;
     }
@@ -619,6 +652,7 @@ router.post(
         repoUrl,
         liveUrl,
         documentUrl,
+        screenshotUrl,
         studentNotes,
         status: SubmissionStatus.SUBMITTED,
       },
@@ -626,6 +660,7 @@ router.post(
         repoUrl,
         liveUrl,
         documentUrl,
+        screenshotUrl,
         studentNotes,
         status: SubmissionStatus.SUBMITTED,
       },

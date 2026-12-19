@@ -180,6 +180,13 @@ router.post(
       return;
     }
 
+    if (assessment.questions.length === 0) {
+      res.status(400).json({
+        error: 'This quiz has no questions uploaded yet. Ask your instructor to add questions before starting.',
+      });
+      return;
+    }
+
     if (req.user!.role !== UserRole.ADMIN && assessment.cohortId !== req.user!.cohortId) {
       res.status(403).json({ error: 'Forbidden: assessment does not belong to your cohort.' });
       return;

@@ -151,7 +151,7 @@ export async function uploadClassVideoFile(
 }
 
 export async function uploadSlideImageFile(
-  endpoint: '/admin/uploads/image' | '/tutor/uploads/image',
+  endpoint: '/admin/uploads/image' | '/tutor/uploads/image' | '/student/uploads/assignment-screenshot',
   file: File
 ): Promise<{
   url: string;
