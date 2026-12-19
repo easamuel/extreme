@@ -94,8 +94,8 @@ export const LandingPage: React.FC = () => {
   return (
     <div className="bg-white text-[#0a192f]">
       <SeoHead
-        title="ExtremeSolutions Academy | Practical Software Engineering, AI & Product Training"
-        description="Learn AI Software Development, AI Automation, Product Management, No-Code, Frontend, and Backend Engineering with daily tutor check-ins and practitioner reviews."
+        title="ExtremeSolutions Academy — Stop Watching. Start Building."
+        description="A year from now, you will either hold real skills people gladly pay for—or another folder of unfinished tutorials. Show up with structure, real mentors, and daily accountability."
         path="/"
         jsonLd={[
           {

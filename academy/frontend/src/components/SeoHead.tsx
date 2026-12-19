@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 
 const SITE_URL = 'https://academy.extremesolutions.com.ng';
-const DEFAULT_OG_IMAGE = `${SITE_URL}/images/og-banner.jpg?v=2`;
+const DEFAULT_OG_IMAGE = `${SITE_URL}/images/share-banner-v3.jpg`;
 
 export interface SeoHeadProps {
   title: string;
@@ -12,7 +12,7 @@ export interface SeoHeadProps {
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
 }
 
-function upsertMeta(attr: 'name' | 'property', key: string, content: string): void {
+function upsertMeta(attr: 'name' | 'property' | 'itemprop', key: string, content: string): void {
   let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
   if (!el) {
     el = document.createElement('meta');
@@ -55,6 +55,11 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
         : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
     );
     upsertCanonical(canonicalUrl);
+
+    // Schema.org / WhatsApp itemprop
+    upsertMeta('itemprop', 'name', title);
+    upsertMeta('itemprop', 'description', description);
+    upsertMeta('itemprop', 'image', ogImage);
 
     // Open Graph
     upsertMeta('property', 'og:type', 'website');
