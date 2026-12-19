@@ -22,6 +22,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           alt="ExtremeSolutions ES Mark"
           width={64}
           height={32}
+          loading={isDark ? 'lazy' : 'eager'}
           decoding="async"
           className="h-7 sm:h-8 w-auto object-contain"
         />
