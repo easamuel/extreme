@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 
 const SITE_URL = 'https://academy.extremesolutions.com.ng';
-const DEFAULT_OG_IMAGE = `${SITE_URL}/images/share-banner-v4.jpg`;
+const DEFAULT_OG_IMAGE = `${SITE_URL}/images/share-banner-v5.jpg`;
 
 export interface SeoHeadProps {
   title: string;
