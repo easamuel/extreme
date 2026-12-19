@@ -66,6 +66,156 @@ router.get('/verify/:serialNumber', async (req: Request, res: Response) => {
 });
 
 /**
+ * Unified Outline-Connected Progress Calculator.
+ * Reads the cohort's full Course Outline (`plannedWeeks`, e.g. 12 weeks),
+ * every published Week, every Topic inside each Week, every Topic Quiz & Test,
+ * and every Assignment so student progress is 100% honest and synchronized everywhere.
+ */
+async function computeStudentOutlineProgress(userId: string, cohortId: string) {
+  const [cohortRow, modules, assessments, submissions, attempts, modCompletions, topCompletions] =
+    await Promise.all([
+      prisma.cohort.findUnique({
+        where: { id: cohortId },
+        select: { plannedWeeks: true },
+      }),
+      prisma.module.findMany({
+        where: { cohortId, isPublished: true },
+        orderBy: { weekNumber: 'asc' },
+        select: {
+          id: true,
+          weekNumber: true,
+          topics: { where: { isPublished: true }, select: { id: true } },
+          assignments: { select: { id: true, isRequired: true } },
+        },
+      }),
+      prisma.assessment.findMany({
+        where: { cohortId, isPublished: true },
+        select: { id: true, moduleId: true, topicId: true, kind: true },
+      }),
+      prisma.submission.findMany({
+        where: { userId, status: SubmissionStatus.APPROVED },
+        select: { assignmentId: true },
+      }),
+      prisma.examAttempt.findMany({
+        where: { userId },
+        select: { assessmentId: true, passed: true, scorePercent: true },
+      }),
+      prisma.moduleCompletion.findMany({
+        where: { userId, module: { cohortId, isPublished: true } },
+        select: { moduleId: true },
+      }),
+      prisma.topicCompletion.findMany({
+        where: { userId, topic: { module: { cohortId, isPublished: true } } },
+        select: { topicId: true },
+      }),
+    ]);
+
+  const plannedWeeks = Math.max(1, cohortRow?.plannedWeeks ?? 12);
+  const totalOutlineWeeks = Math.max(plannedWeeks, modules.length);
+
+  const completedModuleSet = new Set(modCompletions.map((c) => c.moduleId));
+  const completedTopicSet = new Set(topCompletions.map((c) => c.topicId));
+  const approvedAssignmentSet = new Set(submissions.map((s) => s.assignmentId));
+  const passedAssessmentSet = new Set(
+    attempts.filter((a) => a.passed).map((a) => a.assessmentId)
+  );
+
+  const allTopics = modules.flatMap((m) => m.topics);
+  const allAssignments = modules.flatMap((m) => m.assignments);
+  const requiredAssignments = allAssignments.filter((a) => a.isRequired);
+
+  const completedTopicsCount = allTopics.filter((t) => completedTopicSet.has(t.id)).length;
+  const approvedAssignmentsCount = allAssignments.filter((a) =>
+    approvedAssignmentSet.has(a.id)
+  ).length;
+  const requiredApprovedCount = requiredAssignments.filter((a) =>
+    approvedAssignmentSet.has(a.id)
+  ).length;
+  const passedAssessmentsCount = assessments.filter((a) => passedAssessmentSet.has(a.id)).length;
+
+  // Calculate week-by-week completion ratio across the full course outline (e.g. 12 weeks)
+  let sumWeekRatios = 0;
+  let completedWeeksCount = 0;
+
+  for (const mod of modules) {
+    const topicIdsInWeek = new Set(mod.topics.map((t) => t.id));
+    const weekAssessments = assessments.filter(
+      (a) => a.moduleId === mod.id || (a.topicId && topicIdsInWeek.has(a.topicId))
+    );
+
+    let weekTotalUnits = 0;
+    let weekDoneUnits = 0;
+
+    if (mod.topics.length > 0) {
+      weekTotalUnits += mod.topics.length;
+      weekDoneUnits += mod.topics.filter((t) => completedTopicSet.has(t.id)).length;
+    } else {
+      weekTotalUnits += 1;
+      weekDoneUnits += completedModuleSet.has(mod.id) ? 1 : 0;
+    }
+
+    if (weekAssessments.length > 0) {
+      weekTotalUnits += weekAssessments.length;
+      weekDoneUnits += weekAssessments.filter((a) => passedAssessmentSet.has(a.id)).length;
+    }
+
+    if (mod.assignments.length > 0) {
+      weekTotalUnits += mod.assignments.length;
+      weekDoneUnits += mod.assignments.filter((a) => approvedAssignmentSet.has(a.id)).length;
+    }
+
+    const ratio = weekTotalUnits > 0 ? weekDoneUnits / weekTotalUnits : 0;
+    sumWeekRatios += ratio;
+    if (weekTotalUnits > 0 && weekDoneUnits === weekTotalUnits) {
+      completedWeeksCount += 1;
+    }
+  }
+
+  // Overall progress relative to the full course outline (e.g. 12 weeks)
+  const overallProgressPercent = Math.min(
+    100,
+    Math.round((sumWeekRatios / totalOutlineWeeks) * 100)
+  );
+
+  // Published syllabus progress (topics + topic/week quizzes & tests)
+  const publishedTotalItems =
+    (allTopics.length > 0 ? allTopics.length : modules.length) + assessments.length;
+  const publishedDoneItems =
+    (allTopics.length > 0 ? completedTopicsCount : completedModuleSet.size) +
+    passedAssessmentsCount;
+  const publishedProgressPercent =
+    publishedTotalItems > 0 ? Math.round((publishedDoneItems / publishedTotalItems) * 100) : 0;
+
+  const scoredAttempts = attempts.filter((a) => a.scorePercent !== null);
+  const averageAssessmentScore =
+    scoredAttempts.length > 0
+      ? Math.round(
+          scoredAttempts.reduce((acc, a) => acc + (a.scorePercent ?? 0), 0) / scoredAttempts.length
+        )
+      : null;
+
+  return {
+    plannedWeeks: totalOutlineWeeks,
+    overallProgressPercent,
+    publishedProgressPercent,
+    modulesTotal: totalOutlineWeeks,
+    modulesPublished: modules.length,
+    modulesCompleted: completedWeeksCount,
+    topicsTotal: allTopics.length,
+    topicsCompleted: completedTopicsCount,
+    assessmentsTotal: assessments.length,
+    passedAssessmentsCount,
+    assignmentsTotal: allAssignments.length,
+    assignmentsApproved: approvedAssignmentsCount,
+    requiredApprovedCount,
+    requiredTotalCount: requiredAssignments.length,
+    averageAssessmentScore,
+    completedModuleIds: Array.from(completedModuleSet),
+    completedTopicIds: Array.from(completedTopicSet),
+  };
+}
+
+/**
  * Student Portal Overview: Progress, Next Live Class, Replay Vault, Notice Board, Graduation Checklist.
  */
 router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req: Request, res: Response) => {
@@ -78,7 +228,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
     return;
   }
 
-  const [cohort, modules, announcements, submissions, attempts, certificate, billing, completions, topicCompletions] = await Promise.all([
+  const [cohort, modules, announcements, attempts, certificate, billing, outlineProgress] = await Promise.all([
     prisma.cohort.findUnique({
       where: { id: cohortId },
       select: {
@@ -86,6 +236,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         name: true,
         code: true,
         track: true,
+        plannedWeeks: true,
         startDate: true,
         endDate: true,
         courseOutlineUrl: true,
@@ -118,17 +269,6 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         author: { select: { fullName: true } },
       },
     }),
-    prisma.submission.findMany({
-      where: { userId },
-      select: {
-        id: true,
-        assignmentId: true,
-        status: true,
-        score: true,
-        adminFeedback: true,
-        reviewedAt: true,
-      },
-    }),
     prisma.examAttempt.findMany({
       where: { userId },
       select: {
@@ -138,7 +278,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         scorePercent: true,
         passed: true,
         submittedAt: true,
-        assessment: { select: { title: true, passingScorePercent: true } },
+        assessment: { select: { title: true, passingScorePercent: true, kind: true, topicId: true } },
       },
     }),
     prisma.certificate.findFirst({
@@ -153,14 +293,7 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       },
     }),
     getStudentBillingSummary(userId),
-    prisma.moduleCompletion.findMany({
-      where: { userId },
-      select: { moduleId: true },
-    }),
-    prisma.topicCompletion.findMany({
-      where: { userId },
-      select: { topicId: true },
-    }),
+    computeStudentOutlineProgress(userId, cohortId),
   ]);
 
   const now = new Date();
@@ -169,66 +302,33 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
     modules.find((m) => Boolean(m.zoomJoinUrl)) ??
     null;
 
-  const allAssignments = modules.flatMap((m) => m.assignments);
-  const requiredAssignments = allAssignments.filter((a) => a.isRequired);
-  const approvedSubmissionIds = new Set(
-    submissions.filter((s) => s.status === SubmissionStatus.APPROVED).map((s) => s.assignmentId)
-  );
-  const approvedAssignmentsCount = allAssignments.filter((a) =>
-    approvedSubmissionIds.has(a.id)
-  ).length;
-  const requiredApprovedCount = requiredAssignments.filter((a) =>
-    approvedSubmissionIds.has(a.id)
-  ).length;
-
-  const completedModuleSet = new Set(completions.map((c) => c.moduleId));
-  const completedTopicSet = new Set(topicCompletions.map((c) => c.topicId));
-  const allTopics = modules.flatMap((m) => m.topics);
-  const completedTopicsCount = allTopics.filter((t) => completedTopicSet.has(t.id)).length;
-  const completedModulesCount = modules.filter((m) => {
-    if (m.topics.length > 0) {
-      return m.topics.every((t) => completedTopicSet.has(t.id)) || completedModuleSet.has(m.id);
-    }
-    return completedModuleSet.has(m.id);
-  }).length;
-
-  const passedAssessmentsCount = attempts.filter((a) => a.passed).length;
-  const averageScore =
-    attempts.filter((a) => a.scorePercent !== null).length > 0
-      ? Math.round(
-          attempts
-            .filter((a) => a.scorePercent !== null)
-            .reduce((acc, a) => acc + (a.scorePercent ?? 0), 0) /
-            attempts.filter((a) => a.scorePercent !== null).length
-        )
-      : null;
-
-  const totalMilestones = Math.max(1, modules.length + allAssignments.length + (attempts.length > 0 ? 1 : 0));
-  const completedMilestones =
-    completedModulesCount + approvedAssignmentsCount + (passedAssessmentsCount > 0 ? 1 : 0);
-  const overallProgressPercent = Math.min(
-    100,
-    Math.round((completedMilestones / totalMilestones) * 100)
-  );
-
   res.json({
     cohort,
     progress: {
-      overallProgressPercent,
-      modulesTotal: modules.length,
-      modulesCompleted: completedModulesCount,
-      assignmentsTotal: allAssignments.length,
-      assignmentsApproved: approvedAssignmentsCount,
-      averageAssessmentScore: averageScore,
-      passedAssessmentsCount,
+      overallProgressPercent: outlineProgress.overallProgressPercent,
+      publishedProgressPercent: outlineProgress.publishedProgressPercent,
+      plannedWeeks: outlineProgress.plannedWeeks,
+      modulesTotal: outlineProgress.modulesTotal,
+      modulesPublished: outlineProgress.modulesPublished,
+      modulesCompleted: outlineProgress.modulesCompleted,
+      topicsTotal: outlineProgress.topicsTotal,
+      topicsCompleted: outlineProgress.topicsCompleted,
+      assessmentsTotal: outlineProgress.assessmentsTotal,
+      passedAssessmentsCount: outlineProgress.passedAssessmentsCount,
+      assignmentsTotal: outlineProgress.assignmentsTotal,
+      assignmentsApproved: outlineProgress.assignmentsApproved,
+      averageAssessmentScore: outlineProgress.averageAssessmentScore,
     },
     graduationChecklist: {
       tuitionFullySettled: Boolean(billing?.isFullyPaid),
       allRequiredAssignmentsApproved:
-        requiredAssignments.length > 0 && requiredApprovedCount === requiredAssignments.length,
-      requiredApprovedCount,
-      requiredTotalCount: requiredAssignments.length,
-      finalAssessmentPassed: passedAssessmentsCount > 0,
+        outlineProgress.requiredTotalCount > 0 &&
+        outlineProgress.requiredApprovedCount === outlineProgress.requiredTotalCount,
+      requiredApprovedCount: outlineProgress.requiredApprovedCount,
+      requiredTotalCount: outlineProgress.requiredTotalCount,
+      finalAssessmentPassed:
+        outlineProgress.assessmentsTotal > 0 &&
+        outlineProgress.passedAssessmentsCount === outlineProgress.assessmentsTotal,
       certificateIssued: Boolean(certificate && !certificate.isRevoked),
     },
     billing: billing
@@ -265,11 +365,11 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
         }),
       };
     }),
-    completedModuleIds: Array.from(completedModuleSet),
-    completedTopicIds: Array.from(completedTopicSet),
+    completedModuleIds: outlineProgress.completedModuleIds,
+    completedTopicIds: outlineProgress.completedTopicIds,
     topicsProgress: {
-      total: allTopics.length,
-      completed: completedTopicsCount,
+      total: outlineProgress.topicsTotal,
+      completed: outlineProgress.topicsCompleted,
     },
     announcements,
     attempts,
@@ -313,56 +413,18 @@ router.post(
         });
       }
 
-      const [modules, completions, submissions, attempts] = await Promise.all([
-        prisma.module.findMany({
-          where: { cohortId: mod.cohortId, isPublished: true },
-          select: {
-            id: true,
-            assignments: { select: { id: true } },
-          },
-        }),
-        prisma.moduleCompletion.findMany({
-          where: { userId, module: { cohortId: mod.cohortId, isPublished: true } },
-          select: { moduleId: true },
-        }),
-        prisma.submission.findMany({
-          where: { userId, status: SubmissionStatus.APPROVED },
-          select: { assignmentId: true },
-        }),
-        prisma.examAttempt.findMany({
-          where: { userId },
-          select: { passed: true },
-        }),
-      ]);
-
-      const completedModuleIds = completions.map((c) => c.moduleId);
-      const totalModules = modules.length;
-      const completedModulesCount = completedModuleIds.length;
-      const lessonProgressPercent =
-        totalModules > 0 ? Math.round((completedModulesCount / totalModules) * 100) : 0;
-
-      const allAssignments = modules.flatMap((m) => m.assignments);
-      const approvedIds = new Set(submissions.map((s) => s.assignmentId));
-      const approvedAssignmentsCount = allAssignments.filter((a) => approvedIds.has(a.id)).length;
-      const passedAssessmentsCount = attempts.filter((a) => a.passed).length;
-      const totalMilestones = Math.max(
-        1,
-        totalModules + allAssignments.length + (attempts.length > 0 ? 1 : 0)
-      );
-      const completedMilestones =
-        completedModulesCount + approvedAssignmentsCount + (passedAssessmentsCount > 0 ? 1 : 0);
-      const overallProgressPercent = Math.min(
-        100,
-        Math.round((completedMilestones / totalMilestones) * 100)
-      );
+      const prog = await computeStudentOutlineProgress(userId, mod.cohortId);
 
       res.json({
         completed: markComplete,
-        completedModuleIds,
-        lessonProgressPercent,
-        modulesCompleted: completedModulesCount,
-        modulesTotal: totalModules,
-        overallProgressPercent,
+        completedModuleIds: prog.completedModuleIds,
+        completedTopicIds: prog.completedTopicIds,
+        lessonProgressPercent: prog.publishedProgressPercent,
+        modulesCompleted: prog.modulesCompleted,
+        modulesTotal: prog.modulesTotal,
+        topicsCompleted: prog.topicsCompleted,
+        topicsTotal: prog.topicsTotal,
+        overallProgressPercent: prog.overallProgressPercent,
       });
     } catch (err) {
       console.error('[student/complete] failed:', err);
@@ -432,68 +494,18 @@ router.post(
         });
       }
 
-      const [modules, modCompletions, topCompletions, submissions, attempts] = await Promise.all([
-        prisma.module.findMany({
-          where: { cohortId: topic.module.cohortId, isPublished: true },
-          select: {
-            id: true,
-            topics: { where: { isPublished: true }, select: { id: true } },
-            assignments: { select: { id: true } },
-          },
-        }),
-        prisma.moduleCompletion.findMany({
-          where: { userId, module: { cohortId: topic.module.cohortId, isPublished: true } },
-          select: { moduleId: true },
-        }),
-        prisma.topicCompletion.findMany({
-          where: { userId, topic: { module: { cohortId: topic.module.cohortId, isPublished: true } } },
-          select: { topicId: true },
-        }),
-        prisma.submission.findMany({
-          where: { userId, status: SubmissionStatus.APPROVED },
-          select: { assignmentId: true },
-        }),
-        prisma.examAttempt.findMany({
-          where: { userId },
-          select: { passed: true },
-        }),
-      ]);
-
-      const completedModuleIds = modCompletions.map((c) => c.moduleId);
-      const completedTopicIds = topCompletions.map((c) => c.topicId);
-      const totalTopics = modules.reduce((sum, m) => sum + m.topics.length, 0);
-      const lessonProgressPercent =
-        totalTopics > 0
-          ? Math.round((completedTopicIds.length / totalTopics) * 100)
-          : modules.length > 0
-            ? Math.round((completedModuleIds.length / modules.length) * 100)
-            : 0;
-
-      const allAssignments = modules.flatMap((m) => m.assignments);
-      const approvedIds = new Set(submissions.map((s) => s.assignmentId));
-      const approvedAssignmentsCount = allAssignments.filter((a) => approvedIds.has(a.id)).length;
-      const passedAssessmentsCount = attempts.filter((a) => a.passed).length;
-      const totalMilestones = Math.max(
-        1,
-        modules.length + allAssignments.length + (attempts.length > 0 ? 1 : 0)
-      );
-      const completedMilestones =
-        completedModuleIds.length + approvedAssignmentsCount + (passedAssessmentsCount > 0 ? 1 : 0);
-      const overallProgressPercent = Math.min(
-        100,
-        Math.round((completedMilestones / totalMilestones) * 100)
-      );
+      const prog = await computeStudentOutlineProgress(userId, topic.module.cohortId);
 
       res.json({
         completed: markComplete,
-        completedTopicIds,
-        completedModuleIds,
-        topicsCompleted: completedTopicIds.length,
-        topicsTotal: totalTopics,
-        modulesCompleted: completedModuleIds.length,
-        modulesTotal: modules.length,
-        lessonProgressPercent,
-        overallProgressPercent,
+        completedTopicIds: prog.completedTopicIds,
+        completedModuleIds: prog.completedModuleIds,
+        topicsCompleted: prog.topicsCompleted,
+        topicsTotal: prog.topicsTotal,
+        modulesCompleted: prog.modulesCompleted,
+        modulesTotal: prog.modulesTotal,
+        lessonProgressPercent: prog.publishedProgressPercent,
+        overallProgressPercent: prog.overallProgressPercent,
       });
     } catch (err) {
       console.error('[student/topic-complete] failed:', err);

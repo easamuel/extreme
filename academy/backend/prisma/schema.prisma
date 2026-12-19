@@ -47,6 +47,11 @@ enum AssignmentType {
   FINAL_PROJECT
 }
 
+enum AssessmentKind {
+  QUIZ
+  TEST
+}
+
 enum ExamAttemptStatus {
   IN_PROGRESS
   SUBMITTED
@@ -160,6 +165,7 @@ model Cohort {
   code             String   @unique @db.VarChar(32)
   track            Track
   tuitionAmountNgn Int      @default(150000)
+  plannedWeeks     Int      @default(12)
   startDate        DateTime
   endDate          DateTime
   isActive         Boolean  @default(true)
@@ -253,6 +259,7 @@ model ModuleTopic {
   updatedAt        DateTime  @updatedAt
 
   module      Module            @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  assessments Assessment[]
   completions TopicCompletion[]
 
   @@index([moduleId, orderIndex])
@@ -319,27 +326,31 @@ model Submission {
 }
 
 model Assessment {
-  id                  String   @id @default(cuid())
+  id                  String         @id @default(cuid())
   cohortId            String
   moduleId            String?
-  title               String   @db.VarChar(200)
-  description         String   @db.Text
+  topicId             String?
+  kind                AssessmentKind @default(QUIZ)
+  title               String         @db.VarChar(200)
+  description         String         @db.Text
   durationMinutes     Int
-  passingScorePercent Int      @default(70)
+  passingScorePercent Int            @default(70)
   startWindow         DateTime
   endWindow           DateTime
-  maxTabViolations    Int      @default(2)
-  isPublished         Boolean  @default(false)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  maxTabViolations    Int            @default(2)
+  isPublished         Boolean        @default(false)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
   cohort    Cohort        @relation(fields: [cohortId], references: [id], onDelete: Cascade)
   module    Module?       @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  topic     ModuleTopic?  @relation(fields: [topicId], references: [id], onDelete: SetNull)
   questions Question[]
   attempts  ExamAttempt[]
 
   @@index([cohortId, isPublished])
   @@index([moduleId])
+  @@index([topicId])
   @@map("assessments")
 }
 

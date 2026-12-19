@@ -94,6 +94,7 @@ interface CohortRow {
   code: string;
   track: string;
   tuitionAmountNgn: number;
+  plannedWeeks?: number;
   courseOutlineUrl?: string | null;
   modules: Array<{
     id: string;
@@ -105,7 +106,17 @@ interface CohortRow {
     replayVideoUrl: string | null;
     slideResourceUrl: string | null;
     isPublished: boolean;
-    topics?: ModuleTopicItem[];
+    topics?: Array<
+      ModuleTopicItem & {
+        assessments?: Array<{
+          id: string;
+          title: string;
+          kind: 'QUIZ' | 'TEST';
+          durationMinutes: number;
+          passingScorePercent: number;
+        }>;
+      }
+    >;
     assignments?: Array<{
       id: string;
       type?: 'ASSIGNMENT' | 'MINI_PROJECT' | 'FINAL_PROJECT';
@@ -310,10 +321,12 @@ export const AdminDashboardPage: React.FC = () => {
   const outlineFileInputRef = useRef<HTMLInputElement | null>(null);
   const quizExcelInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Post-Class Quiz creation & Question Builder state
+  // Post-Class Quiz / Topic Test creation & Question Builder state
   const [quizForm, setQuizForm] = useState({
     cohortId: '',
     moduleId: '',
+    topicId: '',
+    kind: 'QUIZ' as 'QUIZ' | 'TEST',
     title: '',
     description: '',
     durationMinutes: '15',
@@ -917,6 +930,8 @@ export const AdminDashboardPage: React.FC = () => {
           body: JSON.stringify({
             cohortId: targetCohortId,
             moduleId: quizForm.moduleId || undefined,
+            topicId: quizForm.topicId || undefined,
+            kind: quizForm.kind,
             title: quizForm.title,
             description: quizForm.description,
             durationMinutes: Number(quizForm.durationMinutes || 15),
@@ -2739,10 +2754,59 @@ export const AdminDashboardPage: React.FC = () => {
                           For {activeCohort?.name} — create a timed quiz, then add questions below.
                         </p>
                       </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Evaluation Type
+                          </label>
+                          <select
+                            value={quizForm.kind}
+                            onChange={(e) =>
+                              setQuizForm((f) => ({
+                                ...f,
+                                kind: e.target.value as 'QUIZ' | 'TEST',
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-semibold text-[#0a192f]"
+                          >
+                            <option value="QUIZ">Topic Quiz</option>
+                            <option value="TEST">Topic Test</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Linked Topic (Recommended)
+                          </label>
+                          <select
+                            value={quizForm.topicId}
+                            onChange={(e) => {
+                              const pickedTopicId = e.target.value;
+                              const parentMod = activeCohort?.modules.find((m) =>
+                                m.topics?.some((t) => t.id === pickedTopicId)
+                              );
+                              setQuizForm((f) => ({
+                                ...f,
+                                topicId: pickedTopicId,
+                                moduleId: parentMod?.id || f.moduleId,
+                              }));
+                            }}
+                            className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                          >
+                            <option value="">-- Whole Week / General --</option>
+                            {activeCohort?.modules.flatMap((m) =>
+                              (m.topics || []).map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  Week {m.weekNumber} · Topic {t.orderIndex}: {t.title}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+                      </div>
                       <input
                         type="text"
                         required
-                        placeholder="Quiz Title (e.g. Week 1 Post-Class Quiz)"
+                        placeholder="Title (e.g. Week 1 · Topic 1 Quiz or Test)"
                         value={quizForm.title}
                         onChange={(e) => setQuizForm((f) => ({ ...f, title: e.target.value }))}
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
@@ -3214,17 +3278,45 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Course Outline PDF Bar */}
+                    {/* Course Outline PDF & Planned Weeks Bar */}
                     <div className="mt-3 rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <div className="text-xs font-bold text-[#0a192f]">Course Outline (PDF)</div>
+                        <div className="text-xs font-bold text-[#0a192f]">
+                          Course Outline ({activeCohort.plannedWeeks ?? 12} Weeks Total)
+                        </div>
                         <div className="text-[11px] text-slate-500">
                           {activeCohort.courseOutlineUrl
-                            ? 'Uploaded — visible at the top of every student course syllabus.'
-                            : 'No outline uploaded yet for this cohort.'}
+                            ? 'Outline PDF uploaded · Student progress calculates against total outline weeks.'
+                            : 'Student progress calculates against total outline weeks. Upload Outline PDF below.'}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                          <span>Weeks:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={52}
+                            defaultValue={activeCohort.plannedWeeks ?? 12}
+                            key={`${activeCohort.id}-${activeCohort.plannedWeeks ?? 12}`}
+                            onBlur={async (e) => {
+                              const val = Number(e.target.value);
+                              if (!Number.isInteger(val) || val < 1 || val > 52) return;
+                              if (val === (activeCohort.plannedWeeks ?? 12)) return;
+                              try {
+                                await apiRequest(`/admin/cohorts/${activeCohort.id}/outline`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ plannedWeeks: val }),
+                                });
+                                setBanner(`Updated ${activeCohort.code} course outline to ${val} weeks.`);
+                                await loadCore();
+                              } catch {
+                                // ignore
+                              }
+                            }}
+                            className="w-12 rounded border border-slate-300 px-1.5 py-0.5 text-center text-xs font-bold text-[#0a192f]"
+                          />
+                        </label>
                         {activeCohort.courseOutlineUrl && (
                           <a
                             href={activeCohort.courseOutlineUrl}
@@ -3366,7 +3458,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       <span className="font-semibold text-[#0a192f]">
                                         {topic.title}
                                       </span>
-                                      <div className="mt-0.5 flex flex-wrap gap-2 text-[10px] text-slate-500">
+                                      <div className="mt-0.5 flex flex-wrap gap-1.5 text-[10px] text-slate-500">
                                         {topic.slideResourceUrl && (
                                           <span className="text-[#00994d] font-semibold">PDF Slide</span>
                                         )}
@@ -3376,9 +3468,55 @@ export const AdminDashboardPage: React.FC = () => {
                                           </span>
                                         )}
                                         {topic.videoUrl && <span>Video Attached</span>}
+                                        {topic.assessments?.map((ex) => (
+                                          <span
+                                            key={ex.id}
+                                            className={`rounded px-1.5 py-0.5 font-bold ${
+                                              ex.kind === 'TEST'
+                                                ? 'bg-[#0a192f] text-[#00ff88]'
+                                                : 'bg-emerald-100 text-emerald-800'
+                                            }`}
+                                          >
+                                            {ex.kind === 'TEST' ? 'Test' : 'Quiz'}
+                                          </span>
+                                        ))}
                                       </div>
                                     </div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setQuizForm((f) => ({
+                                            ...f,
+                                            cohortId: activeCohort.id,
+                                            moduleId: m.id,
+                                            topicId: topic.id,
+                                            kind: 'QUIZ',
+                                            title: `Week ${m.weekNumber} · Topic ${topic.orderIndex} Quiz — ${topic.title}`,
+                                          }));
+                                          setCompilerTool('quiz');
+                                        }}
+                                        className="rounded bg-emerald-50 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                                      >
+                                        + Quiz
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setQuizForm((f) => ({
+                                            ...f,
+                                            cohortId: activeCohort.id,
+                                            moduleId: m.id,
+                                            topicId: topic.id,
+                                            kind: 'TEST',
+                                            title: `Week ${m.weekNumber} · Topic ${topic.orderIndex} Test — ${topic.title}`,
+                                          }));
+                                          setCompilerTool('quiz');
+                                        }}
+                                        className="rounded bg-[#0a192f] px-2 py-0.5 text-[10px] font-bold text-[#00ff88] hover:bg-[#1e3a5f] cursor-pointer"
+                                      >
+                                        + Test
+                                      </button>
                                       <button
                                         type="button"
                                         onClick={() =>

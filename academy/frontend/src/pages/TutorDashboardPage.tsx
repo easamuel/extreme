@@ -209,9 +209,12 @@ export const TutorDashboardPage: React.FC = () => {
   const outlineFileInputRef = useRef<HTMLInputElement | null>(null);
   const quizExcelInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Tutor Post-Class Quiz + Question form
+  // Tutor Post-Class Quiz / Topic Test + Question form
   const [quizForm, setQuizForm] = useState({
     cohortId: '',
+    moduleId: '',
+    topicId: '',
+    kind: 'QUIZ' as 'QUIZ' | 'TEST',
     title: '',
     description: '',
     durationMinutes: '15',
@@ -511,6 +514,9 @@ export const TutorDashboardPage: React.FC = () => {
           method: 'POST',
           body: JSON.stringify({
             cohortId: quizForm.cohortId,
+            moduleId: quizForm.moduleId || undefined,
+            topicId: quizForm.topicId || undefined,
+            kind: quizForm.kind,
             title: quizForm.title,
             description: quizForm.description,
             durationMinutes: Number(quizForm.durationMinutes || 15),
@@ -1452,7 +1458,41 @@ export const TutorDashboardPage: React.FC = () => {
                                     {topic.videoUrl && <span>Video</span>}
                                   </div>
                                 </div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setQuizForm((prev) => ({
+                                        ...prev,
+                                        cohortId: m.cohortId,
+                                        moduleId: m.id,
+                                        topicId: topic.id,
+                                        kind: 'QUIZ',
+                                        title: `Week ${m.weekNumber} · Topic ${topic.orderIndex} Quiz — ${topic.title}`,
+                                      }));
+                                      selectView('assessments');
+                                    }}
+                                    className="rounded bg-emerald-50 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                                  >
+                                    + Quiz
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setQuizForm((prev) => ({
+                                        ...prev,
+                                        cohortId: m.cohortId,
+                                        moduleId: m.id,
+                                        topicId: topic.id,
+                                        kind: 'TEST',
+                                        title: `Week ${m.weekNumber} · Topic ${topic.orderIndex} Test — ${topic.title}`,
+                                      }));
+                                      selectView('assessments');
+                                    }}
+                                    className="rounded bg-[#0a192f] px-2 py-0.5 text-[10px] font-bold text-[#00ff88] hover:bg-[#1e3a5f] cursor-pointer"
+                                  >
+                                    + Test
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1680,7 +1720,44 @@ export const TutorDashboardPage: React.FC = () => {
                   onSubmit={handleCreateQuiz}
                   className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3.5"
                 >
-                  <h3 className="text-sm font-bold text-[#0a192f]">Create Post-Class Quiz</h3>
+                  <h3 className="text-sm font-bold text-[#0a192f]">Create Topic Quiz or Test</h3>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <select
+                      value={quizForm.kind}
+                      onChange={(e) =>
+                        setQuizForm({ ...quizForm, kind: e.target.value as 'QUIZ' | 'TEST' })
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#0a192f]"
+                    >
+                      <option value="QUIZ">Topic Quiz</option>
+                      <option value="TEST">Topic Test</option>
+                    </select>
+                    <select
+                      value={quizForm.topicId}
+                      onChange={(e) => {
+                        const pickedTopicId = e.target.value;
+                        const parentMod = data.modules.find((m) =>
+                          m.topics?.some((t) => t.id === pickedTopicId)
+                        );
+                        setQuizForm({
+                          ...quizForm,
+                          topicId: pickedTopicId,
+                          moduleId: parentMod?.id || quizForm.moduleId,
+                          cohortId: parentMod?.cohortId || quizForm.cohortId,
+                        });
+                      }}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    >
+                      <option value="">-- Whole Week / General --</option>
+                      {data.modules.flatMap((m) =>
+                        (m.topics || []).map((t) => (
+                          <option key={t.id} value={t.id}>
+                            Week {m.weekNumber} · Topic {t.orderIndex}: {t.title}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
                   <select
                     value={quizForm.cohortId}
                     onChange={(e) => setQuizForm({ ...quizForm, cohortId: e.target.value })}

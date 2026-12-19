@@ -84,8 +84,14 @@ interface OverviewResponse {
   };
   progress: {
     overallProgressPercent: number;
+    publishedProgressPercent?: number;
+    plannedWeeks?: number;
     modulesTotal: number;
+    modulesPublished?: number;
     modulesCompleted: number;
+    topicsTotal?: number;
+    topicsCompleted?: number;
+    assessmentsTotal?: number;
     assignmentsTotal: number;
     assignmentsApproved: number;
     averageAssessmentScore: number | null;
@@ -145,6 +151,8 @@ interface AssignmentRow {
 interface AssessmentRow {
   id: string;
   moduleId?: string | null;
+  topicId?: string | null;
+  kind?: 'QUIZ' | 'TEST';
   title: string;
   description: string;
   durationMinutes: number;
@@ -1112,19 +1120,24 @@ export const StudentDashboardPage: React.FC = () => {
                     <div className="mt-5 space-y-4">
                       {[
                         {
-                          label: 'Curriculum Modules',
+                          label: `Course Outline (${overview.progress.plannedWeeks ?? overview.progress.modulesTotal} Weeks)`,
                           done: overview.progress.modulesCompleted,
                           total: overview.progress.modulesTotal,
+                        },
+                        {
+                          label: 'Topics Completed',
+                          done: overview.progress.topicsCompleted ?? completedTopicIds.length,
+                          total: overview.progress.topicsTotal ?? 0,
+                        },
+                        {
+                          label: 'Topic Quizzes & Tests Passed',
+                          done: examStats.passed.length,
+                          total: assessments.length,
                         },
                         {
                           label: 'Approved Assignments',
                           done: overview.progress.assignmentsApproved,
                           total: overview.progress.assignmentsTotal,
-                        },
-                        {
-                          label: 'Passed Assessments',
-                          done: examStats.passed.length,
-                          total: assessments.length,
                         },
                       ].map((row) => {
                         const pct = row.total > 0 ? Math.round((row.done / row.total) * 100) : 0;
@@ -1717,7 +1730,11 @@ export const StudentDashboardPage: React.FC = () => {
               : `${completedModuleIds.length}/${overview.modules.length}`;
             const progressUnitLabel = hasTopics ? 'topics complete' : 'lessons complete';
 
+            const activeTopicAssessments = activeTopic
+              ? assessments.filter((ex) => ex.topicId === activeTopic.id)
+              : [];
             const nextQuizForModule =
+              activeTopicAssessments[0] ||
               assessments.find((ex) => selectedReplay && ex.moduleId === selectedReplay.id) ||
               assessments.find((ex) => !ex.attempt || ex.attempt.status === 'IN_PROGRESS') ||
               null;
@@ -1791,8 +1808,11 @@ export const StudentDashboardPage: React.FC = () => {
                       );
                       const modQuizzes = assessments.filter(
                         (ex) =>
-                          ex.moduleId === mod.id ||
-                          (!ex.moduleId && mod.weekNumber === overview.modules[overview.modules.length - 1]?.weekNumber)
+                          !ex.topicId &&
+                          (ex.moduleId === mod.id ||
+                            (!ex.moduleId &&
+                              mod.weekNumber ===
+                                overview.modules[overview.modules.length - 1]?.weekNumber))
                       );
                       const isModSelected =
                         courseStageMode !== 'outline' && selectedReplay?.id === mod.id;
@@ -1841,47 +1861,90 @@ export const StudentDashboardPage: React.FC = () => {
                                     const isTopicSelected =
                                       courseStageMode !== 'outline' && activeTopic?.id === topic.id;
                                     const isTopicDone = completedTopicIds.includes(topic.id);
+                                    const topicAssessments = assessments.filter(
+                                      (ex) => ex.topicId === topic.id
+                                    );
                                     return (
-                                      <button
-                                        key={topic.id}
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedReplay(mod);
-                                          setSelectedTopic(topic);
-                                          setCompletionStatusMsg(null);
-                                          setCourseStageMode(
-                                            topic.slideResourceUrl
-                                              ? 'pdf'
-                                              : topic.content ||
-                                                  (topic.slideImages &&
-                                                    topic.slideImages.length > 0)
-                                                ? 'notes'
-                                                : 'video'
-                                          );
-                                        }}
-                                        className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                                          isTopicSelected
-                                            ? 'bg-[#0a192f] text-white font-semibold'
-                                            : 'text-slate-700 hover:bg-slate-200/60'
-                                        }`}
-                                      >
-                                        <span className="flex items-center gap-2 min-w-0">
-                                          <CheckCircle2
-                                            className={`w-3.5 h-3.5 flex-shrink-0 ${
-                                              isTopicDone
-                                                ? isTopicSelected
-                                                  ? 'text-[#00ff88]'
-                                                  : 'text-[#00994d]'
-                                                : isTopicSelected
-                                                  ? 'text-white/40'
-                                                  : 'text-slate-300'
-                                            }`}
-                                          />
-                                          <span className="truncate">
-                                            Topic {topic.orderIndex}: {topic.title}
+                                      <div key={topic.id} className="space-y-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedReplay(mod);
+                                            setSelectedTopic(topic);
+                                            setCompletionStatusMsg(null);
+                                            setCourseStageMode(
+                                              topic.slideResourceUrl
+                                                ? 'pdf'
+                                                : topic.content ||
+                                                    (topic.slideImages &&
+                                                      topic.slideImages.length > 0)
+                                                  ? 'notes'
+                                                  : 'video'
+                                            );
+                                          }}
+                                          className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                                            isTopicSelected
+                                              ? 'bg-[#0a192f] text-white font-semibold'
+                                              : 'text-slate-700 hover:bg-slate-200/60'
+                                          }`}
+                                        >
+                                          <span className="flex items-center gap-2 min-w-0">
+                                            <CheckCircle2
+                                              className={`w-3.5 h-3.5 flex-shrink-0 ${
+                                                isTopicDone
+                                                  ? isTopicSelected
+                                                    ? 'text-[#00ff88]'
+                                                    : 'text-[#00994d]'
+                                                  : isTopicSelected
+                                                    ? 'text-white/40'
+                                                    : 'text-slate-300'
+                                              }`}
+                                            />
+                                            <span className="truncate">
+                                              Topic {topic.orderIndex}: {topic.title}
+                                            </span>
                                           </span>
-                                        </span>
-                                      </button>
+                                        </button>
+                                        {topicAssessments.length > 0 && (
+                                          <div className="pl-5 space-y-1">
+                                            {topicAssessments.map((ex) => (
+                                              <Link
+                                                key={ex.id}
+                                                to={`/exams/${ex.id}`}
+                                                className="w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[11px] text-slate-700 hover:bg-emerald-50 hover:text-[#0a192f]"
+                                              >
+                                                <span className="flex items-center gap-1.5 min-w-0">
+                                                  <ShieldCheck className="w-3 h-3 text-[#00994d] flex-shrink-0" />
+                                                  <span className="truncate font-medium">
+                                                    {ex.title}
+                                                  </span>
+                                                </span>
+                                                {ex.attempt && ex.attempt.status !== 'IN_PROGRESS' ? (
+                                                  <span
+                                                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                                      ex.attempt.passed
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : 'bg-amber-100 text-amber-800'
+                                                    }`}
+                                                  >
+                                                    {ex.attempt.scorePercent ?? 0}%
+                                                  </span>
+                                                ) : (
+                                                  <span
+                                                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                                      ex.kind === 'TEST'
+                                                        ? 'bg-[#0a192f] text-[#00ff88]'
+                                                        : 'bg-emerald-100 text-emerald-800'
+                                                    }`}
+                                                  >
+                                                    {ex.kind === 'TEST' ? 'Test' : 'Quiz'}
+                                                  </span>
+                                                )}
+                                              </Link>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
                                     );
                                   })}
                                 </div>
@@ -2294,17 +2357,37 @@ export const StudentDashboardPage: React.FC = () => {
                                 : `Mark Lesson Complete (${lessonPercent}% Done)`}
                         </button>
 
-                        {isCurrentItemDone && nextQuizForModule && (
-                          <Link
-                            to={`/exams/${nextQuizForModule.id}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-[#00ff88] hover:bg-[#1e3a5f]"
-                          >
-                            <ShieldCheck className="w-4 h-4" />
-                            {nextQuizForModule.attempt &&
-                            nextQuizForModule.attempt.status !== 'IN_PROGRESS'
-                              ? `Review Quiz (${nextQuizForModule.attempt.scorePercent ?? 0}%)`
-                              : 'Take Post-Class Quiz'}
-                          </Link>
+                        {isCurrentItemDone && activeTopicAssessments.length > 0 ? (
+                          activeTopicAssessments.map((ex) => (
+                            <Link
+                              key={ex.id}
+                              to={`/exams/${ex.id}`}
+                              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold ${
+                                ex.kind === 'TEST'
+                                  ? 'bg-[#0a192f] text-[#00ff88] hover:bg-[#1e3a5f]'
+                                  : 'border border-[#0a192f] bg-white text-[#0a192f] hover:bg-[#0a192f] hover:text-white'
+                              }`}
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                              {ex.attempt && ex.attempt.status !== 'IN_PROGRESS'
+                                ? `Review ${ex.kind === 'TEST' ? 'Test' : 'Quiz'} (${ex.attempt.scorePercent ?? 0}%)`
+                                : `Take Topic ${ex.kind === 'TEST' ? 'Test' : 'Quiz'}`}
+                            </Link>
+                          ))
+                        ) : (
+                          isCurrentItemDone &&
+                          nextQuizForModule && (
+                            <Link
+                              to={`/exams/${nextQuizForModule.id}`}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-[#00ff88] hover:bg-[#1e3a5f]"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                              {nextQuizForModule.attempt &&
+                              nextQuizForModule.attempt.status !== 'IN_PROGRESS'
+                                ? `Review Quiz (${nextQuizForModule.attempt.scorePercent ?? 0}%)`
+                                : 'Take Post-Class Quiz'}
+                            </Link>
+                          )
                         )}
 
                         {activeTopic ? (

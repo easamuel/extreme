@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import {
   AnnouncementPriority,
+  AssessmentKind,
   AssignmentType,
   ChatSenderType,
   ChatSessionStatus,
@@ -185,7 +186,14 @@ router.get('/cohorts', async (_req: Request, res: Response) => {
         orderBy: { weekNumber: 'asc' },
         include: {
           assignments: true,
-          topics: { orderBy: { orderIndex: 'asc' } },
+          topics: {
+            orderBy: { orderIndex: 'asc' },
+            include: {
+              assessments: {
+                select: { id: true, title: true, kind: true, durationMinutes: true, passingScorePercent: true },
+              },
+            },
+          },
         },
       },
       _count: { select: { students: true, assessments: true } },
@@ -229,16 +237,32 @@ router.post('/cohorts', async (req: Request, res: Response) => {
 });
 
 router.patch('/cohorts/:id/outline', async (req: Request, res: Response) => {
-  const rawUrl = typeof req.body?.courseOutlineUrl === 'string' ? req.body.courseOutlineUrl : '';
-  const cleanUrl = rawUrl.trim() ? sanitizeHttpUrl(rawUrl) : null;
-  if (rawUrl.trim() && !cleanUrl) {
-    res.status(400).json({ error: 'Invalid course outline URL.' });
-    return;
+  const rawUrl = typeof req.body?.courseOutlineUrl === 'string' ? req.body.courseOutlineUrl : undefined;
+  const rawWeeks = req.body?.plannedWeeks;
+  const data: { courseOutlineUrl?: string | null; plannedWeeks?: number } = {};
+
+  if (rawUrl !== undefined) {
+    const cleanUrl = rawUrl.trim() ? sanitizeHttpUrl(rawUrl) : null;
+    if (rawUrl.trim() && !cleanUrl) {
+      res.status(400).json({ error: 'Invalid course outline URL.' });
+      return;
+    }
+    data.courseOutlineUrl = cleanUrl;
   }
+
+  if (rawWeeks !== undefined) {
+    const weeksNum = Number(rawWeeks);
+    if (!Number.isInteger(weeksNum) || weeksNum < 1 || weeksNum > 52) {
+      res.status(400).json({ error: 'Planned weeks must be a whole number between 1 and 52.' });
+      return;
+    }
+    data.plannedWeeks = weeksNum;
+  }
+
   const updated = await prisma.cohort.update({
     where: { id: String(req.params.id) },
-    data: { courseOutlineUrl: cleanUrl },
-    select: { id: true, name: true, code: true, courseOutlineUrl: true },
+    data,
+    select: { id: true, name: true, code: true, courseOutlineUrl: true, plannedWeeks: true },
   });
   res.json({ cohort: updated });
 });
@@ -695,6 +719,8 @@ router.get('/assessments', async (_req: Request, res: Response) => {
 const assessmentCreateSchema = z.object({
   cohortId: z.string().min(1),
   moduleId: z.string().optional().or(z.literal('')),
+  topicId: z.string().optional().or(z.literal('')),
+  kind: z.nativeEnum(AssessmentKind).default(AssessmentKind.QUIZ),
   title: z.string().min(2).max(200),
   description: z.string().min(3).max(3000),
   durationMinutes: z.number().int().min(2).max(240),
@@ -717,10 +743,22 @@ router.post('/assessments', async (req: Request, res: Response) => {
     ? new Date(parsed.data.endWindow)
     : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
+  let resolvedModuleId = parsed.data.moduleId || null;
+  const resolvedTopicId = parsed.data.topicId || null;
+  if (resolvedTopicId && !resolvedModuleId) {
+    const topicRow = await prisma.moduleTopic.findUnique({
+      where: { id: resolvedTopicId },
+      select: { moduleId: true },
+    });
+    if (topicRow) resolvedModuleId = topicRow.moduleId;
+  }
+
   const assessment = await prisma.assessment.create({
     data: {
       cohortId: parsed.data.cohortId,
-      moduleId: parsed.data.moduleId || null,
+      moduleId: resolvedModuleId,
+      topicId: resolvedTopicId,
+      kind: parsed.data.kind,
       title: sanitizePlainText(parsed.data.title),
       description: sanitizePlainText(parsed.data.description),
       durationMinutes: parsed.data.durationMinutes,

@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { AnnouncementPriority, AssignmentType, SubmissionStatus, UserRole } from '@prisma/client';
+import { AnnouncementPriority, AssessmentKind, AssignmentType, SubmissionStatus, UserRole } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
@@ -75,7 +75,14 @@ router.get('/overview', async (req: Request, res: Response) => {
       orderBy: [{ cohortId: 'asc' }, { weekNumber: 'asc' }],
       include: {
         cohort: { select: { id: true, name: true, code: true } },
-        topics: { orderBy: { orderIndex: 'asc' } },
+        topics: {
+          orderBy: { orderIndex: 'asc' },
+          include: {
+            assessments: {
+              select: { id: true, title: true, kind: true, durationMinutes: true, passingScorePercent: true },
+            },
+          },
+        },
         assignments: {
           orderBy: { deadline: 'asc' },
           select: { id: true, type: true, title: true, deadline: true, maxScore: true, isRequired: true },
@@ -628,6 +635,9 @@ router.delete('/assignments/:id', async (req: Request, res: Response) => {
 
 const tutorAssessmentSchema = z.object({
   cohortId: z.string().min(1),
+  moduleId: z.string().optional().or(z.literal('')),
+  topicId: z.string().optional().or(z.literal('')),
+  kind: z.nativeEnum(AssessmentKind).default(AssessmentKind.QUIZ),
   title: z.string().min(2).max(200),
   description: z.string().min(3).max(3000),
   durationMinutes: z.number().int().min(2).max(240).default(15),
@@ -648,9 +658,22 @@ router.post('/assessments', async (req: Request, res: Response) => {
     return;
   }
 
+  let resolvedModuleId = parsed.data.moduleId || null;
+  const resolvedTopicId = parsed.data.topicId || null;
+  if (resolvedTopicId && !resolvedModuleId) {
+    const topicRow = await prisma.moduleTopic.findUnique({
+      where: { id: resolvedTopicId },
+      select: { moduleId: true },
+    });
+    if (topicRow) resolvedModuleId = topicRow.moduleId;
+  }
+
   const assessment = await prisma.assessment.create({
     data: {
       cohortId: parsed.data.cohortId,
+      moduleId: resolvedModuleId,
+      topicId: resolvedTopicId,
+      kind: parsed.data.kind,
       title: sanitizePlainText(parsed.data.title),
       description: sanitizePlainText(parsed.data.description),
       durationMinutes: parsed.data.durationMinutes,

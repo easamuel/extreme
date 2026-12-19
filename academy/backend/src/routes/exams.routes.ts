@@ -105,6 +105,8 @@ router.get('/', requireAuth, requireActiveEnrollment, async (req: Request, res: 
       startWindow: true,
       endWindow: true,
       moduleId: true,
+      topicId: true,
+      kind: true,
       maxTabViolations: true,
       _count: { select: { questions: true } },
       attempts: {
@@ -129,6 +131,8 @@ router.get('/', requireAuth, requireActiveEnrollment, async (req: Request, res: 
     assessments: assessments.map((a) => ({
       id: a.id,
       moduleId: a.moduleId,
+      topicId: a.topicId,
+      kind: a.kind,
       title: a.title,
       description: a.description,
       durationMinutes: a.durationMinutes,
@@ -305,6 +309,8 @@ router.get('/:id', requireAuth, requireActiveEnrollment, async (req: Request, re
       startWindow: true,
       endWindow: true,
       moduleId: true,
+      topicId: true,
+      kind: true,
       maxTabViolations: true,
       isPublished: true,
       questions: {
