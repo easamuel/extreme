@@ -840,13 +840,11 @@ export const StudentDashboardPage: React.FC = () => {
                   <h2 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0a192f]">
                     {getGreeting()}, {firstName}
                   </h2>
-                  <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                    You have completed {overview.progress.modulesCompleted} of{' '}
-                    {overview.progress.modulesTotal} modules in {overview.cohort.name}.
-                    {overview.nextLiveClass
-                      ? ` Next live class: Week ${overview.nextLiveClass.weekNumber} (${overview.nextLiveClass.title}).`
-                      : ''}
-                  </p>
+                  {overview.nextLiveClass && (
+                    <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                      Next live class: Week {overview.nextLiveClass.weekNumber} ({overview.nextLiveClass.title}).
+                    </p>
+                  )}
                 </div>
                 {overview.billing && overview.billing.remainingBalanceNgn > 0 && (
                   <Link
