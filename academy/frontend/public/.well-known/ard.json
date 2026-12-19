@@ -1,43 +1,65 @@
 {
   "schema_version": "1.0",
   "name": "ExtremeSolutions Academy",
-  "description": "Structured, mentor led technical cohorts with weekly projects, daily accountability, and verified credentials.",
+  "description": "Structured, mentor led cohorts with weekly projects, daily accountability, and verified credentials.",
   "url": "https://academy.extremesolutions.com.ng",
   "entries": [
     {
-      "id": "home",
-      "name": "ExtremeSolutions Academy Home",
+      "identifier": "academy-home",
+      "displayName": "ExtremeSolutions Academy Home",
       "url": "https://academy.extremesolutions.com.ng/",
-      "type": "webpage",
-      "description": "Overview of ExtremeSolutions Academy, cohort methodology, and enrolment."
+      "type": "text/html",
+      "description": "Overview of ExtremeSolutions Academy, mentor led cohort structure, and admissions.",
+      "representativeQueries": [
+        "ExtremeSolutions Academy",
+        "ExtremeSolutions tech cohorts",
+        "mentor led engineering academy Nigeria"
+      ]
     },
     {
-      "id": "programmes",
-      "name": "Academic Programmes",
+      "identifier": "academy-programmes",
+      "displayName": "Academic Programmes",
       "url": "https://academy.extremesolutions.com.ng/programmes",
-      "type": "webpage",
-      "description": "Active cohort disciplines, curriculum details, and eligibility."
+      "type": "text/html",
+      "description": "Active cohort disciplines, structured curriculum, and eligibility requirements.",
+      "representativeQueries": [
+        "ExtremeSolutions Academy programmes",
+        "available courses at ExtremeSolutions Academy",
+        "cohort curriculum details"
+      ]
     },
     {
-      "id": "platform",
-      "name": "Learning Platform",
+      "identifier": "academy-platform",
+      "displayName": "Student Learning Platform",
       "url": "https://academy.extremesolutions.com.ng/platform",
-      "type": "webpage",
-      "description": "Student dashboard, weekly topics, branded study decks, and proctored assessments."
+      "type": "text/html",
+      "description": "Student dashboard, weekly topics, branded study decks, assignments, and proctored tests.",
+      "representativeQueries": [
+        "ExtremeSolutions Academy student portal",
+        "how the academy learning platform works"
+      ]
     },
     {
-      "id": "pricing",
-      "name": "Tuition & Installments",
+      "identifier": "academy-pricing",
+      "displayName": "Tuition and Installment Plan",
       "url": "https://academy.extremesolutions.com.ng/pricing",
-      "type": "webpage",
-      "description": "Cohort tuition, two installment payment plan, and scholarship options."
+      "type": "text/html",
+      "description": "Cohort tuition fees, two installment payment plan, and scholarship options.",
+      "representativeQueries": [
+        "ExtremeSolutions Academy tuition fee",
+        "academy installment payment plan"
+      ]
     },
     {
-      "id": "llms",
-      "name": "LLMs Summary",
+      "identifier": "academy-llms",
+      "displayName": "LLMs Documentation Summary",
       "url": "https://academy.extremesolutions.com.ng/llms.txt",
-      "type": "documentation",
-      "description": "Concise Markdown summary of ExtremeSolutions Academy for AI agents."
+      "type": "text/markdown",
+      "description": "Concise Markdown summary of ExtremeSolutions Academy for AI assistants.",
+      "representativeQueries": [
+        "ExtremeSolutions Academy summary",
+        "ExtremeSolutions Academy llms.txt"
+      ]
     }
   ]
 }
