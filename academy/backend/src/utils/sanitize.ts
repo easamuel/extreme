@@ -1,14 +1,20 @@
 import sanitizeHtml from 'sanitize-html';
 
 /**
- * Strips all HTML tags and dangerous payloads from plain-text inputs.
+ * Strips all HTML tags and dangerous payloads from plain-text inputs,
+ * while restoring harmless punctuation entities (&, ', ") so React renders them cleanly.
  */
 export function sanitizePlainText(input: string | null | undefined): string {
   if (!input) return '';
-  return sanitizeHtml(input, {
+  const stripped = sanitizeHtml(input, {
     allowedTags: [],
     allowedAttributes: {},
-  }).trim();
+  });
+  return stripped
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;|&apos;/g, "'")
+    .trim();
 }
 
 /**
