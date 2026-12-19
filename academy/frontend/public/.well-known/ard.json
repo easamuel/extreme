@@ -3,34 +3,41 @@
   "name": "ExtremeSolutions Academy",
   "description": "Structured, mentor led technical cohorts with weekly projects, daily accountability, and verified credentials.",
   "url": "https://academy.extremesolutions.com.ng",
-  "contact": {
-    "email": "academy@extremesolutions.com.ng"
-  },
-  "resources": [
+  "entries": [
     {
-      "name": "Programmes",
+      "id": "home",
+      "name": "ExtremeSolutions Academy Home",
+      "url": "https://academy.extremesolutions.com.ng/",
+      "type": "webpage",
+      "description": "Overview of ExtremeSolutions Academy, cohort methodology, and enrolment."
+    },
+    {
+      "id": "programmes",
+      "name": "Academic Programmes",
       "url": "https://academy.extremesolutions.com.ng/programmes",
-      "type": "text/html"
+      "type": "webpage",
+      "description": "Active cohort disciplines, curriculum details, and eligibility."
     },
     {
-      "name": "Platform Overview",
+      "id": "platform",
+      "name": "Learning Platform",
       "url": "https://academy.extremesolutions.com.ng/platform",
-      "type": "text/html"
+      "type": "webpage",
+      "description": "Student dashboard, weekly topics, branded study decks, and proctored assessments."
     },
     {
-      "name": "Pricing & Tuition",
+      "id": "pricing",
+      "name": "Tuition & Installments",
       "url": "https://academy.extremesolutions.com.ng/pricing",
-      "type": "text/html"
+      "type": "webpage",
+      "description": "Cohort tuition, two installment payment plan, and scholarship options."
     },
     {
+      "id": "llms",
       "name": "LLMs Summary",
       "url": "https://academy.extremesolutions.com.ng/llms.txt",
-      "type": "text/markdown"
-    },
-    {
-      "name": "Sitemap",
-      "url": "https://academy.extremesolutions.com.ng/sitemap.xml",
-      "type": "application/xml"
+      "type": "documentation",
+      "description": "Concise Markdown summary of ExtremeSolutions Academy for AI agents."
     }
   ]
 }
