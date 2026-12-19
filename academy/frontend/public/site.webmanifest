@@ -1,0 +1,17 @@
+{
+  "name": "ExtremeSolutions Academy",
+  "short_name": "ES Academy",
+  "description": "Live 12-week practitioner-led cohorts in AI Software Development, AI Automation, Product Management, No-Code, Frontend & Backend Engineering.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0a192f",
+  "icons": [
+    {
+      "src": "/images/es-mark.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

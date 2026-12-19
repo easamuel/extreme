@@ -7,6 +7,8 @@ Allow: /how-it-works
 Allow: /pricing
 
 Disallow: /admin
+Disallow: /tutor
+Disallow: /tutor-invite
 Disallow: /jj/
 Disallow: /dashboard
 Disallow: /checkout

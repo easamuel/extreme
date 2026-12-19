@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 
 const SITE_URL = 'https://academy.extremesolutions.com.ng';
-const DEFAULT_OG_IMAGE = `${SITE_URL}/images/og-image.png`;
+const DEFAULT_OG_IMAGE = `${SITE_URL}/images/og-banner.jpg?v=2`;
 
 export interface SeoHeadProps {
   title: string;
@@ -58,11 +58,17 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
 
     // Open Graph
     upsertMeta('property', 'og:type', 'website');
+    upsertMeta('property', 'og:locale', 'en_NG');
     upsertMeta('property', 'og:site_name', 'ExtremeSolutions Academy');
     upsertMeta('property', 'og:url', canonicalUrl);
     upsertMeta('property', 'og:title', title);
     upsertMeta('property', 'og:description', description);
     upsertMeta('property', 'og:image', ogImage);
+    upsertMeta('property', 'og:image:secure_url', ogImage);
+    upsertMeta('property', 'og:image:type', ogImage.includes('.png') ? 'image/png' : 'image/jpeg');
+    upsertMeta('property', 'og:image:width', '1200');
+    upsertMeta('property', 'og:image:height', '630');
+    upsertMeta('property', 'og:image:alt', title);
 
     // Twitter / X
     upsertMeta('name', 'twitter:card', 'summary_large_image');
@@ -70,6 +76,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
     upsertMeta('name', 'twitter:title', title);
     upsertMeta('name', 'twitter:description', description);
     upsertMeta('name', 'twitter:image', ogImage);
+    upsertMeta('name', 'twitter:image:alt', title);
 
     // Dynamic JSON-LD Structured Data
     const existingScript = document.head.querySelector('script[data-seo-jsonld="route"]');
