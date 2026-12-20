@@ -75,6 +75,13 @@ interface SubmissionRow {
   };
 }
 
+interface AdvisorOption {
+  id: string;
+  fullName: string;
+  email: string;
+  role: string;
+}
+
 interface StudentRow {
   id: string;
   fullName: string;
@@ -84,6 +91,9 @@ interface StudentRow {
   track: string;
   enrollmentStatus: string;
   cohortId: string | null;
+  courseStartDate?: string | null;
+  assignedAdvisorId?: string | null;
+  assignedAdvisor?: AdvisorOption | null;
   lastLoginAt: string | null;
   cohort: { name: string; code: string } | null;
   _count: { communicationsRecv: number };
@@ -271,6 +281,15 @@ export const AdminDashboardPage: React.FC = () => {
   const [activeChat, setActiveChat] = useState<AdminChatSessionRow | null>(null);
   const [adminChatReply, setAdminChatReply] = useState('');
   const [students, setStudents] = useState<StudentRow[]>([]);
+  const [advisors, setAdvisors] = useState<AdvisorOption[]>([]);
+  const [onboardingModalStudent, setOnboardingModalStudent] = useState<StudentRow | null>(null);
+  const [onboardingForm, setOnboardingForm] = useState({
+    courseStartDate: '',
+    assignedAdvisorId: '',
+    note: '',
+    notifyStudent: true,
+  });
+  const [savingOnboarding, setSavingOnboarding] = useState(false);
   const [studentFilter, setStudentFilter] = useState<string>('ALL');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [banner, setBanner] = useState('');
@@ -449,14 +468,64 @@ export const AdminDashboardPage: React.FC = () => {
 
   const loadStudents = useCallback(async (filter: string) => {
     try {
-      const res = await apiRequest<{ students: StudentRow[] }>(
+      const res = await apiRequest<{ students: StudentRow[]; advisors?: AdvisorOption[] }>(
         `/admin/students?filter=${encodeURIComponent(filter)}`
       );
       setStudents(res.students);
+      if (Array.isArray(res.advisors)) {
+        setAdvisors(res.advisors);
+      }
     } catch {
       // handled globally
     }
   }, []);
+
+  const openOnboardingEditor = (st: StudentRow) => {
+    const toLocalInput = (iso: string | null | undefined) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    setOnboardingModalStudent(st);
+    setOnboardingForm({
+      courseStartDate: toLocalInput(st.courseStartDate),
+      assignedAdvisorId: st.assignedAdvisorId || '',
+      note: '',
+      notifyStudent: true,
+    });
+  };
+
+  const handleSaveStudentOnboarding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onboardingModalStudent) return;
+    setSavingOnboarding(true);
+    setError('');
+    try {
+      await apiRequest(`/admin/students/${onboardingModalStudent.id}/onboarding`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          courseStartDate: onboardingForm.courseStartDate
+            ? new Date(onboardingForm.courseStartDate).toISOString()
+            : null,
+          assignedAdvisorId: onboardingForm.assignedAdvisorId || null,
+          note: onboardingForm.note.trim() || undefined,
+          notifyStudent: onboardingForm.notifyStudent,
+        }),
+      });
+      setBanner(
+        `Updated start date & advisor for ${onboardingModalStudent.fullName}${
+          onboardingForm.notifyStudent ? ' and sent email notification.' : '.'
+        }`
+      );
+      setOnboardingModalStudent(null);
+      await loadStudents(studentFilter);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to update student onboarding.');
+    } finally {
+      setSavingOnboarding(false);
+    }
+  };
 
   useEffect(() => {
     void loadCore();
@@ -4035,9 +4104,9 @@ export const AdminDashboardPage: React.FC = () => {
                     <tr>
                       <th className="py-2.5 px-3">Sel</th>
                       <th className="py-2.5 px-3">Student</th>
+                      <th className="py-2.5 px-3">Start &amp; Advisor</th>
                       <th className="py-2.5 px-3">Status</th>
-                      <th className="py-2.5 px-3">WhatsApp</th>
-                      <th className="py-2.5 px-3 text-right">History</th>
+                      <th className="py-2.5 px-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -4053,14 +4122,35 @@ export const AdminDashboardPage: React.FC = () => {
                         <td className="py-2.5 px-3">
                           <div className="font-bold text-[#0a192f]">{st.fullName}</div>
                           <div className="text-slate-500">{st.email}</div>
+                          <div className="font-mono text-[10px] text-slate-400">{st.whatsappNumber}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="text-[11px] font-semibold text-[#0a192f]">
+                            {st.courseStartDate
+                              ? new Date(st.courseStartDate).toLocaleDateString('en-NG', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric',
+                                })
+                              : 'Not scheduled'}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {st.assignedAdvisor ? `Advisor: ${st.assignedAdvisor.fullName}` : 'No advisor yet'}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3">
                           <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase">
                             {st.enrollmentStatus}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[11px]">{st.whatsappNumber}</td>
                         <td className="py-2.5 px-3 text-right space-x-2 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openOnboardingEditor(st)}
+                            className="rounded bg-[#0a192f] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                          >
+                            Start / Advisor
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleToggleStudentAccess(st)}
@@ -4085,6 +4175,126 @@ export const AdminDashboardPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+
+              {onboardingModalStudent && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+                  <form
+                    onSubmit={handleSaveStudentOnboarding}
+                    className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#0a192f]">
+                          Course Start Date &amp; Advisor
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {onboardingModalStudent.fullName} ({onboardingModalStudent.email})
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setOnboardingModalStudent(null)}
+                        className="text-xs font-bold text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-bold uppercase text-slate-600">
+                          Course Start Date &amp; Time
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const d = new Date(Date.now() + 72 * 60 * 60 * 1000);
+                            const pad = (n: number) => String(n).padStart(2, '0');
+                            setOnboardingForm((f) => ({
+                              ...f,
+                              courseStartDate: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+                            }));
+                          }}
+                          className="text-[11px] font-bold text-[#00994d] hover:underline cursor-pointer"
+                        >
+                          Set +72 Hours
+                        </button>
+                      </div>
+                      <input
+                        type="datetime-local"
+                        value={onboardingForm.courseStartDate}
+                        onChange={(e) =>
+                          setOnboardingForm((f) => ({ ...f, courseStartDate: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0a192f]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                        Assign 1-on-1 Tutor / Course Advisor
+                      </label>
+                      <select
+                        value={onboardingForm.assignedAdvisorId}
+                        onChange={(e) =>
+                          setOnboardingForm((f) => ({ ...f, assignedAdvisorId: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0a192f]"
+                      >
+                        <option value="">-- Unassigned --</option>
+                        {advisors.map((adv) => (
+                          <option key={adv.id} value={adv.id}>
+                            {adv.fullName} ({adv.role})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                        Optional Roadmap Note (included in email)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={onboardingForm.note}
+                        onChange={(e) =>
+                          setOnboardingForm((f) => ({ ...f, note: e.target.value }))
+                        }
+                        placeholder="e.g. Your catch-up roadmap for Week 1 is ready on your dashboard."
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0a192f]"
+                      />
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={onboardingForm.notifyStudent}
+                        onChange={(e) =>
+                          setOnboardingForm((f) => ({ ...f, notifyStudent: e.target.checked }))
+                        }
+                      />
+                      Email student their updated start date &amp; advisor immediately
+                    </label>
+
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setOnboardingModalStudent(null)}
+                        className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingOnboarding}
+                        className="rounded-lg bg-[#0a192f] px-4 py-2 text-xs font-bold text-white hover:bg-[#00994d] disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingOnboarding ? 'Saving...' : 'Save & Notify'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
             </div>
 
             {/* Direct Follow-Up Drawer */}

@@ -112,11 +112,15 @@ model User {
   inviteTokenHash      String?          @unique @db.VarChar(128)
   inviteExpiresAt      DateTime?
   accessBlockedReason  String?          @db.Text
+  courseStartDate      DateTime?
+  assignedAdvisorId    String?
   lastLoginAt         DateTime?
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
 
   cohort                  Cohort?                 @relation(fields: [cohortId], references: [id], onDelete: SetNull)
+  assignedAdvisor         User?                   @relation("StudentAdvisor", fields: [assignedAdvisorId], references: [id], onDelete: SetNull)
+  assignedStudents        User[]                  @relation("StudentAdvisor")
   transactions            Transaction[]
   submissions             Submission[]
   examAttempts            ExamAttempt[]
@@ -135,6 +139,8 @@ model User {
   refreshTokens           RefreshToken[]
 
   @@index([cohortId])
+  @@index([assignedAdvisorId])
+  @@index([courseStartDate])
   @@index([enrollmentStatus])
   @@index([role])
   @@index([lastLoginAt])

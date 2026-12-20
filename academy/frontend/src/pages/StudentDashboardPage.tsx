@@ -75,6 +75,17 @@ interface AnnouncementItem {
 }
 
 interface OverviewResponse {
+  onboarding?: {
+    courseStartDate: string | null;
+    hasStarted: boolean;
+    hoursUntilStart: number;
+    assignedAdvisor: {
+      id: string;
+      fullName: string;
+      email: string;
+      role: string;
+    } | null;
+  };
   cohort: {
     id: string;
     name: string;
@@ -910,6 +921,63 @@ export const StudentDashboardPage: React.FC = () => {
                         </span>
                       </div>
                     </div>
+
+                    {/* Clean Onboarding Strip: Course Start Date & Assigned Tutor / Course Advisor */}
+                    {overview.onboarding && (
+                      <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            {overview.onboarding.hasStarted ? 'Course Start Date' : 'Scheduled Start Date'}
+                          </div>
+                          {overview.onboarding.courseStartDate ? (
+                            <>
+                              <div className="mt-1 text-xs sm:text-sm font-bold text-[#0a192f]">
+                                {new Date(overview.onboarding.courseStartDate).toLocaleString('en-NG', {
+                                  weekday: 'short',
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric',
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                })}
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-500">
+                                {overview.onboarding.hasStarted
+                                  ? 'Cohort active — follow your weekly roadmap.'
+                                  : `Starts in ~${overview.onboarding.hoursUntilStart}h · Your personal roadmap is being prepared.`}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="mt-1 text-xs text-slate-500">
+                              Start date will be confirmed by your course advisor shortly.
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Assigned Tutor / Course Advisor
+                          </div>
+                          {overview.onboarding.assignedAdvisor ? (
+                            <>
+                              <div className="mt-1 text-xs sm:text-sm font-bold text-[#0a192f]">
+                                {overview.onboarding.assignedAdvisor.fullName}
+                              </div>
+                              <a
+                                href={`mailto:${overview.onboarding.assignedAdvisor.email}`}
+                                className="mt-0.5 inline-block text-[11px] font-medium text-[#00994d] hover:underline"
+                              >
+                                {overview.onboarding.assignedAdvisor.email}
+                              </a>
+                            </>
+                          ) : (
+                            <div className="mt-1 text-xs text-slate-500">
+                              Assigning your dedicated 1-on-1 course advisor.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {overview.modules.length > 0 && (

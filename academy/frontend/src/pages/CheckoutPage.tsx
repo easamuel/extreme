@@ -45,6 +45,7 @@ interface SpecialRequestItem {
 interface BillingSummary {
   emailVerified: boolean;
   enrollmentStatus: string;
+  courseStartDate?: string | null;
   accessBlockedReason: string | null;
   baseTuitionNgn: number;
   totalDiscountNgn: number;
@@ -492,9 +493,27 @@ export const CheckoutPage: React.FC = () => {
                 {/* Portal Active Link */}
                 {user?.enrollmentStatus === 'ACTIVE' && (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 flex-shrink-0" />
-                      <span>Portal Active</span>
+                    <div className="flex items-start gap-2 text-xs text-emerald-900">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <div className="font-semibold">Portal Active</div>
+                        {summary?.courseStartDate && (
+                          <div className="text-[11px] text-emerald-800 mt-0.5">
+                            Course starts{' '}
+                            <span className="font-bold">
+                              {new Date(summary.courseStartDate).toLocaleString('en-NG', {
+                                weekday: 'short',
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric',
+                                hour: 'numeric',
+                                minute: '2-digit',
+                              })}
+                            </span>{' '}
+                            · Confirmation sent to your email.
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <Link
                       to="/dashboard"

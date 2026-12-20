@@ -52,6 +52,9 @@ interface TutorStudent {
   track: string;
   enrollmentStatus: string;
   cohortId: string | null;
+  courseStartDate?: string | null;
+  assignedAdvisorId?: string | null;
+  assignedAdvisor?: { id: string; fullName: string; email: string } | null;
   lastLoginAt: string | null;
   createdAt: string;
   cohort: { name: string; code: string } | null;
@@ -1564,6 +1567,7 @@ export const TutorDashboardPage: React.FC = () => {
                   <tr className="border-b border-slate-200 text-slate-500 uppercase">
                     <th className="py-2.5 pr-4">Student</th>
                     <th className="py-2.5 pr-4">Cohort</th>
+                    <th className="py-2.5 pr-4">Start Date</th>
                     <th className="py-2.5 pr-4">Status</th>
                     <th className="py-2.5">Last Sign-In</th>
                   </tr>
@@ -1572,10 +1576,26 @@ export const TutorDashboardPage: React.FC = () => {
                   {data.students.map((s) => (
                     <tr key={s.id}>
                       <td className="py-3 pr-4">
-                        <div className="font-bold text-[#0a192f]">{s.fullName}</div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-[#0a192f]">{s.fullName}</span>
+                          {s.assignedAdvisorId === user?.id && (
+                            <span className="rounded bg-[#00994d]/10 text-[#00994d] px-1.5 py-0.5 text-[10px] font-bold">
+                              1-on-1 Advisee
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-slate-500">{s.email}</div>
                       </td>
                       <td className="py-3 pr-4 text-slate-700">{s.cohort?.name || '—'}</td>
+                      <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
+                        {s.courseStartDate
+                          ? new Date(s.courseStartDate).toLocaleDateString('en-NG', {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })
+                          : 'Not set'}
+                      </td>
                       <td className="py-3 pr-4">
                         <span className="rounded bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold uppercase">
                           {s.enrollmentStatus}

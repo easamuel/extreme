@@ -177,6 +177,7 @@ router.get('/summary', requireAuth, async (req: Request, res: Response) => {
   res.json({
     emailVerified: Boolean(summary.user.emailVerifiedAt),
     enrollmentStatus: summary.user.enrollmentStatus,
+    courseStartDate: summary.user.courseStartDate,
     accessBlockedReason: summary.user.accessBlockedReason,
     baseTuitionNgn: summary.baseTuitionNgn,
     totalDiscountNgn: summary.totalDiscountNgn,
@@ -419,6 +420,8 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
 
     // 100% Scholarship Coupon -> Instant Activation
     if (maxPayableNgn === 0 && couponId) {
+      const effectiveStartDate =
+        user.courseStartDate ?? new Date(Date.now() + 72 * 60 * 60 * 1000);
       const [transaction] = await prisma.$transaction([
         prisma.transaction.create({
           data: {
@@ -441,7 +444,11 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
         }),
         prisma.user.update({
           where: { id: user.id },
-          data: { enrollmentStatus: EnrollmentStatus.ACTIVE, accessBlockedReason: null },
+          data: {
+            enrollmentStatus: EnrollmentStatus.ACTIVE,
+            accessBlockedReason: null,
+            ...(user.courseStartDate ? {} : { courseStartDate: effectiveStartDate }),
+          },
         }),
       ]);
 
@@ -451,6 +458,7 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
         cohortName: cohort.name,
         paymentReference: transaction.paymentReference,
         amountPaidNgn: 0,
+        courseStartDate: effectiveStartDate,
       }).catch((e) => console.error('[Scholarship Activation Email Error]', e));
 
       res.status(201).json({
@@ -595,6 +603,7 @@ async function notifyPaymentConfirmed(params: {
   paymentReference: string;
   amountPaidNgn: number;
   paymentMethod: string;
+  courseStartDate?: Date | null;
 }) {
   sendEnrollmentActivationEmail({
     to: params.studentEmail,
@@ -602,6 +611,7 @@ async function notifyPaymentConfirmed(params: {
     cohortName: params.cohortName,
     paymentReference: params.paymentReference,
     amountPaidNgn: params.amountPaidNgn,
+    courseStartDate: params.courseStartDate,
   }).catch((e) => console.error('[Activation Email Error]', e));
 
   const admins = await prisma.user.findMany({
@@ -646,41 +656,53 @@ router.post('/sync-pending', requireAuth, async (req: Request, res: Response) =>
         if (queryResult.paymentStatus === 'PAID' && Number(queryResult.amountPaid) >= expectedAmount) {
           const paidAmt = Math.round(Number(queryResult.amountPaid));
           const method = queryResult.paymentMethod || 'MONNIFY';
-          await prisma.$transaction([
-            prisma.transaction.update({
-              where: { id: tx.id },
+          const effectiveStartDate =
+            tx.user.courseStartDate ?? new Date(Date.now() + 72 * 60 * 60 * 1000);
+          const claimed = await prisma.$transaction(async (db) => {
+            const c = await db.transaction.updateMany({
+              where: { id: tx.id, status: TransactionStatus.INITIALIZED },
               data: {
                 status: TransactionStatus.PAID,
                 amountPaid: paidAmt,
                 paymentMethod: method,
                 verifiedAt: new Date(),
               },
-            }),
-            prisma.user.update({
+            });
+            if (c.count === 0) return false;
+            await db.user.update({
               where: { id: tx.userId },
-              data: { enrollmentStatus: EnrollmentStatus.ACTIVE, accessBlockedReason: null },
-            }),
-            ...(tx.couponId
-              ? [prisma.coupon.update({ where: { id: tx.couponId }, data: { usedCount: { increment: 1 } } })]
-              : []),
-            ...(tx.specialRequest
-              ? [
-                  prisma.specialPaymentRequest.update({
-                    where: { id: tx.specialRequest.id },
-                    data: { status: SpecialRequestStatus.PAID },
-                  }),
-                ]
-              : []),
-          ]);
-          verifiedCount += 1;
-          void notifyPaymentConfirmed({
-            studentEmail: tx.user.email,
-            studentName: tx.user.fullName,
-            cohortName: tx.cohort.name,
-            paymentReference: tx.paymentReference,
-            amountPaidNgn: paidAmt,
-            paymentMethod: method,
+              data: {
+                enrollmentStatus: EnrollmentStatus.ACTIVE,
+                accessBlockedReason: null,
+                ...(tx.user.courseStartDate ? {} : { courseStartDate: effectiveStartDate }),
+              },
+            });
+            if (tx.couponId) {
+              await db.coupon.update({
+                where: { id: tx.couponId },
+                data: { usedCount: { increment: 1 } },
+              });
+            }
+            if (tx.specialRequest) {
+              await db.specialPaymentRequest.update({
+                where: { id: tx.specialRequest.id },
+                data: { status: SpecialRequestStatus.PAID },
+              });
+            }
+            return true;
           });
+          if (claimed) {
+            verifiedCount += 1;
+            void notifyPaymentConfirmed({
+              studentEmail: tx.user.email,
+              studentName: tx.user.fullName,
+              cohortName: tx.cohort.name,
+              paymentReference: tx.paymentReference,
+              amountPaidNgn: paidAmt,
+              paymentMethod: method,
+              courseStartDate: effectiveStartDate,
+            });
+          }
         }
       } catch {
         // continue checking other pending transactions
@@ -749,49 +771,61 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
     if (queryResult.paymentStatus === 'PAID' && Number(queryResult.amountPaid) >= expectedAmount) {
       const paidAmt = Math.round(Number(queryResult.amountPaid));
       const method = queryResult.paymentMethod || 'MONNIFY';
+      const effectiveStartDate =
+        tx.user.courseStartDate ?? new Date(Date.now() + 72 * 60 * 60 * 1000);
 
-      await prisma.$transaction([
-        prisma.transaction.update({
-          where: { id: tx.id },
+      const claimed = await prisma.$transaction(async (db) => {
+        const c = await db.transaction.updateMany({
+          where: { id: tx.id, status: TransactionStatus.INITIALIZED },
           data: {
             status: TransactionStatus.PAID,
             amountPaid: paidAmt,
             paymentMethod: method,
             verifiedAt: new Date(),
           },
-        }),
-        prisma.user.update({
+        });
+        if (c.count === 0) return false;
+        await db.user.update({
           where: { id: tx.userId },
-          data: { enrollmentStatus: EnrollmentStatus.ACTIVE, accessBlockedReason: null },
-        }),
-        ...(tx.couponId
-          ? [
-              prisma.coupon.update({
-                where: { id: tx.couponId },
-                data: { usedCount: { increment: 1 } },
-              }),
-            ]
-          : []),
-        ...(tx.specialRequest
-          ? [
-              prisma.specialPaymentRequest.update({
-                where: { id: tx.specialRequest.id },
-                data: { status: SpecialRequestStatus.PAID },
-              }),
-            ]
-          : []),
-      ]);
-
-      void notifyPaymentConfirmed({
-        studentEmail: tx.user.email,
-        studentName: tx.user.fullName,
-        cohortName: tx.cohort.name,
-        paymentReference: tx.paymentReference,
-        amountPaidNgn: paidAmt,
-        paymentMethod: method,
+          data: {
+            enrollmentStatus: EnrollmentStatus.ACTIVE,
+            accessBlockedReason: null,
+            ...(tx.user.courseStartDate ? {} : { courseStartDate: effectiveStartDate }),
+          },
+        });
+        if (tx.couponId) {
+          await db.coupon.update({
+            where: { id: tx.couponId },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
+        if (tx.specialRequest) {
+          await db.specialPaymentRequest.update({
+            where: { id: tx.specialRequest.id },
+            data: { status: SpecialRequestStatus.PAID },
+          });
+        }
+        return true;
       });
 
-      res.json({ status: 'PAID', verified: true, transactionId: tx.id });
+      if (claimed) {
+        void notifyPaymentConfirmed({
+          studentEmail: tx.user.email,
+          studentName: tx.user.fullName,
+          cohortName: tx.cohort.name,
+          paymentReference: tx.paymentReference,
+          amountPaidNgn: paidAmt,
+          paymentMethod: method,
+          courseStartDate: effectiveStartDate,
+        });
+      }
+
+      res.json({
+        status: 'PAID',
+        verified: true,
+        transactionId: tx.id,
+        courseStartDate: effectiveStartDate,
+      });
       return;
     }
 

@@ -92,52 +92,61 @@ router.post('/monnify', webhookRateLimiter, async (req: Request, res: Response) 
       return;
     }
 
-    await prisma.$transaction([
-      prisma.transaction.update({
-        where: { id: tx.id },
+    const paidAmt = Math.round(Number(verified.amountPaid));
+    const method = verified.paymentMethod || payload.eventData.paymentMethod || 'MONNIFY';
+    const effectiveStartDate =
+      tx.user.courseStartDate ?? new Date(Date.now() + 72 * 60 * 60 * 1000);
+
+    const activated = await prisma.$transaction(async (db) => {
+      const claim = await db.transaction.updateMany({
+        where: { id: tx.id, status: TransactionStatus.INITIALIZED },
         data: {
           monnifyTransactionRef: verified.transactionReference,
-          amountPaid: Math.round(Number(verified.amountPaid)),
-          paymentMethod: verified.paymentMethod || payload.eventData.paymentMethod || 'MONNIFY',
+          amountPaid: paidAmt,
+          paymentMethod: method,
           status: TransactionStatus.PAID,
           rawWebhookPayload: payload as unknown as object,
           verifiedAt: new Date(),
         },
-      }),
-      prisma.user.update({
+      });
+      if (claim.count === 0) return false;
+
+      await db.user.update({
         where: { id: tx.userId },
         data: {
           enrollmentStatus: EnrollmentStatus.ACTIVE,
           accessBlockedReason: null,
+          ...(tx.user.courseStartDate ? {} : { courseStartDate: effectiveStartDate }),
         },
-      }),
-      ...(tx.couponId
-        ? [
-            prisma.coupon.update({
-              where: { id: tx.couponId },
-              data: { usedCount: { increment: 1 } },
-            }),
-          ]
-        : []),
-      ...(tx.specialRequest
-        ? [
-            prisma.specialPaymentRequest.update({
-              where: { id: tx.specialRequest.id },
-              data: { status: SpecialRequestStatus.PAID },
-            }),
-          ]
-        : []),
-    ]);
+      });
+      if (tx.couponId) {
+        await db.coupon.update({
+          where: { id: tx.couponId },
+          data: { usedCount: { increment: 1 } },
+        });
+      }
+      if (tx.specialRequest) {
+        await db.specialPaymentRequest.update({
+          where: { id: tx.specialRequest.id },
+          data: { status: SpecialRequestStatus.PAID },
+        });
+      }
+      return true;
+    });
+
+    if (!activated) {
+      res.status(200).json({ received: true, idempotent: true });
+      return;
+    }
 
     // Dispatch welcome & payment confirmation email to Student + Alert to Admin
-    const paidAmt = Math.round(Number(verified.amountPaid));
-    const method = verified.paymentMethod || payload.eventData.paymentMethod || 'MONNIFY';
     sendEnrollmentActivationEmail({
       to: tx.user.email,
       fullName: tx.user.fullName,
       cohortName: tx.cohort.name,
       paymentReference: tx.paymentReference,
       amountPaidNgn: paidAmt,
+      courseStartDate: effectiveStartDate,
     }).catch((err) => console.error('[Webhook Welcome Email Error]', err));
 
     const admins = await prisma.user.findMany({

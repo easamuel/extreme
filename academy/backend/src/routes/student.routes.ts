@@ -230,7 +230,16 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
     return;
   }
 
-  const [cohort, modules, announcements, attempts, certificate, billing, outlineProgress] = await Promise.all([
+  const [studentProfile, cohort, modules, announcements, attempts, certificate, billing, outlineProgress] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        courseStartDate: true,
+        assignedAdvisor: {
+          select: { id: true, fullName: true, email: true, role: true },
+        },
+      },
+    }),
     prisma.cohort.findUnique({
       where: { id: cohortId },
       select: {
@@ -304,8 +313,17 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
     modules.find((m) => Boolean(m.zoomJoinUrl)) ??
     null;
 
+  const startDate = studentProfile?.courseStartDate ?? null;
+  const msUntilStart = startDate ? new Date(startDate).getTime() - now.getTime() : 0;
+
   res.json({
     cohort,
+    onboarding: {
+      courseStartDate: startDate,
+      hasStarted: !startDate || msUntilStart <= 0,
+      hoursUntilStart: startDate && msUntilStart > 0 ? Math.ceil(msUntilStart / (1000 * 60 * 60)) : 0,
+      assignedAdvisor: studentProfile?.assignedAdvisor ?? null,
+    },
     progress: {
       overallProgressPercent: outlineProgress.overallProgressPercent,
       publishedProgressPercent: outlineProgress.publishedProgressPercent,

@@ -32,6 +32,7 @@ import {
   sendAcademyEmail,
   sendAccessStatusEmail,
   sendEnrollmentActivationEmail,
+  sendOnboardingScheduleUpdateEmail,
   sendSpecialRequestDecisionEmail,
   sendTutorInviteEmail,
 } from '../services/email.service';
@@ -1017,27 +1018,38 @@ router.get('/students', async (req: Request, res: Response) => {
     whereBase.OR = [{ lastLoginAt: null }, { lastLoginAt: { lt: fiveDaysAgo } }];
   }
 
-  const students = await prisma.user.findMany({
-    where: whereBase,
-    orderBy: { createdAt: 'desc' },
-    select: {
-      id: true,
-      fullName: true,
-      email: true,
-      phoneNumber: true,
-      whatsappNumber: true,
-      track: true,
-      enrollmentStatus: true,
-      accessBlockedReason: true,
-      emailVerifiedAt: true,
-      cohortId: true,
-      lastLoginAt: true,
-      createdAt: true,
-      cohort: { select: { name: true, code: true } },
-      submissions: { select: { assignmentId: true, status: true } },
-      _count: { select: { communicationsRecv: true } },
-    },
-  });
+  const [students, advisors] = await Promise.all([
+    prisma.user.findMany({
+      where: whereBase,
+      orderBy: { createdAt: 'desc' },
+      take: 250,
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phoneNumber: true,
+        whatsappNumber: true,
+        track: true,
+        enrollmentStatus: true,
+        accessBlockedReason: true,
+        emailVerifiedAt: true,
+        cohortId: true,
+        courseStartDate: true,
+        assignedAdvisorId: true,
+        lastLoginAt: true,
+        createdAt: true,
+        cohort: { select: { name: true, code: true } },
+        assignedAdvisor: { select: { id: true, fullName: true, email: true, role: true } },
+        submissions: { select: { assignmentId: true, status: true } },
+        _count: { select: { communicationsRecv: true } },
+      },
+    }),
+    prisma.user.findMany({
+      where: { role: { in: [UserRole.TUTOR, UserRole.ADMIN] } },
+      orderBy: { fullName: 'asc' },
+      select: { id: true, fullName: true, email: true, role: true },
+    }),
+  ]);
 
   if (filter === 'OVERDUE_ASSIGNMENTS') {
     const overdueAssignments = await prisma.assignment.findMany({
@@ -1052,12 +1064,17 @@ router.get('/students', async (req: Request, res: Response) => {
       return cohortOverdue.some((a) => !submittedIds.has(a.id));
     });
 
-    res.json({ students: filtered, templates: Object.values(EMAIL_TEMPLATES).map(({ id, label, subject }) => ({ id, label, subject })) });
+    res.json({
+      students: filtered,
+      advisors,
+      templates: Object.values(EMAIL_TEMPLATES).map(({ id, label, subject }) => ({ id, label, subject })),
+    });
     return;
   }
 
   res.json({
     students,
+    advisors,
     templates: Object.values(EMAIL_TEMPLATES).map(({ id, label, subject }) => ({ id, label, subject })),
   });
 });
@@ -1435,6 +1452,121 @@ router.post('/students/:id/unblock', async (req: Request, res: Response) => {
     reason: note,
     remainingBalanceNgn: billing.remainingBalanceNgn,
   }).catch((e) => console.error('[Access Unblocked Email Error]', e));
+
+  res.json({ student: updated });
+});
+
+const studentOnboardingSchema = z.object({
+  courseStartDate: z.string().datetime().nullable().optional(),
+  assignedAdvisorId: z.string().min(1).max(64).nullable().optional(),
+  note: z.string().max(1000).optional(),
+  notifyStudent: z.boolean().optional(),
+});
+
+/**
+ * Update a student's custom course start date and/or assign a dedicated 1-on-1 Tutor / Course Advisor.
+ * Automatically notifies the student via email when notifyStudent !== false.
+ */
+router.patch('/students/:id/onboarding', async (req: Request, res: Response) => {
+  const parsed = studentOnboardingSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid onboarding schedule or advisor payload.' });
+    return;
+  }
+
+  const studentId = String(req.params.id);
+  const existing = await prisma.user.findUnique({
+    where: { id: studentId },
+    select: {
+      id: true,
+      role: true,
+      fullName: true,
+      email: true,
+      courseStartDate: true,
+      assignedAdvisorId: true,
+      cohort: { select: { name: true } },
+    },
+  });
+
+  if (!existing || existing.role !== UserRole.STUDENT) {
+    res.status(404).json({ error: 'Student not found.' });
+    return;
+  }
+
+  let advisorRecord: { id: string; fullName: string; email: string; role: UserRole } | null = null;
+  if (parsed.data.assignedAdvisorId) {
+    advisorRecord = await prisma.user.findFirst({
+      where: {
+        id: parsed.data.assignedAdvisorId,
+        role: { in: [UserRole.TUTOR, UserRole.ADMIN] },
+      },
+      select: { id: true, fullName: true, email: true, role: true },
+    });
+    if (!advisorRecord) {
+      res.status(404).json({ error: 'Selected tutor or course advisor not found.' });
+      return;
+    }
+  }
+
+  const updateData: {
+    courseStartDate?: Date | null;
+    assignedAdvisorId?: string | null;
+  } = {};
+
+  if (parsed.data.courseStartDate !== undefined) {
+    updateData.courseStartDate = parsed.data.courseStartDate ? new Date(parsed.data.courseStartDate) : null;
+  }
+  if (parsed.data.assignedAdvisorId !== undefined) {
+    updateData.assignedAdvisorId = parsed.data.assignedAdvisorId || null;
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: studentId },
+    data: updateData,
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      courseStartDate: true,
+      assignedAdvisorId: true,
+      assignedAdvisor: { select: { id: true, fullName: true, email: true, role: true } },
+      cohort: { select: { name: true, code: true } },
+    },
+  });
+
+  const shouldNotify = parsed.data.notifyStudent !== false;
+  const cleanNote = sanitizePlainText(parsed.data.note || '');
+  if (shouldNotify && (updated.courseStartDate || updated.assignedAdvisor)) {
+    sendOnboardingScheduleUpdateEmail({
+      to: updated.email,
+      fullName: updated.fullName,
+      cohortName: updated.cohort?.name || 'ExtremeSolutions Academy',
+      courseStartDate: updated.courseStartDate,
+      advisorName: updated.assignedAdvisor?.fullName ?? null,
+      advisorEmail: updated.assignedAdvisor?.email ?? null,
+      note: cleanNote || null,
+    }).catch((e) => console.error('[Onboarding Update Email Error]', e));
+
+    prisma.communicationLog
+      .create({
+        data: {
+          studentId: updated.id,
+          adminId: req.user!.id,
+          channel: CommunicationChannel.EMAIL,
+          subject: 'Onboarding Schedule & Advisor Updated',
+          messageBody: [
+            updated.courseStartDate ? `Start: ${updated.courseStartDate.toISOString()}` : null,
+            updated.assignedAdvisor ? `Advisor: ${updated.assignedAdvisor.fullName}` : null,
+            cleanNote || null,
+          ]
+            .filter(Boolean)
+            .join(' | ')
+            .slice(0, 500),
+          deliveryStatus: 'DISPATCHED',
+        },
+      })
+      .catch((e) => console.error('[Onboarding Comm Log Error]', e));
+  }
 
   res.json({ student: updated });
 });

@@ -254,29 +254,110 @@ export async function sendAcademyEmail(params: {
   });
 }
 
+export function formatAcademyStartDate(date: Date): string {
+  return (
+    new Intl.DateTimeFormat('en-NG', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: 'Africa/Lagos',
+    }).format(date) + ' WAT'
+  );
+}
+
 export async function sendEnrollmentActivationEmail(params: {
   to: string;
   fullName: string;
   cohortName: string;
   paymentReference: string;
   amountPaidNgn: number;
+  courseStartDate?: Date | null;
+  advisorName?: string | null;
 }): Promise<SendEmailResult> {
   const formattedAmount = `NGN ${new Intl.NumberFormat('en-NG').format(params.amountPaidNgn)}`;
+  const startDateLabel = params.courseStartDate
+    ? formatAcademyStartDate(params.courseStartDate)
+    : formatAcademyStartDate(new Date(Date.now() + 72 * 60 * 60 * 1000));
+
+  const summaryItems: EmailSummaryItem[] = [
+    { label: 'Cohort', value: params.cohortName },
+    { label: 'Course Start Date', value: startDateLabel },
+    ...(params.advisorName ? [{ label: 'Assigned Advisor', value: params.advisorName }] : []),
+    { label: 'Amount Paid', value: formattedAmount },
+    { label: 'Reference', value: params.paymentReference },
+  ];
+
   return sendStructuredAcademyEmail({
     to: params.to,
-    subject: `Enrollment Confirmed — ${params.cohortName}`,
+    subject: `Enrollment Confirmed — Starts ${new Intl.DateTimeFormat('en-NG', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Africa/Lagos' }).format(params.courseStartDate ?? new Date(Date.now() + 72 * 60 * 60 * 1000))}`,
     template: {
       title: 'Your Enrollment Is Active',
       greeting: `Hello ${params.fullName},`,
       paragraphs: [
         'Your tuition payment has been verified and your student portal is now active.',
+        `Your scheduled course start date is ${startDateLabel}. Our team is preparing your personal learning roadmap so you begin with full clarity and stay aligned with your cohort.`,
       ],
-      summaryItems: [
-        { label: 'Cohort', value: params.cohortName },
-        { label: 'Amount Paid', value: formattedAmount },
-        { label: 'Reference', value: params.paymentReference },
-      ],
+      summaryItems,
       ctaLabel: 'Open Student Portal',
+      ctaUrl: `${env.APP_URL}/dashboard`,
+      footnote:
+        'You can sign in to your dashboard now to view your start countdown, cohort announcements, and assigned course advisor.',
+    },
+  });
+}
+
+export async function sendOnboardingScheduleUpdateEmail(params: {
+  to: string;
+  fullName: string;
+  cohortName: string;
+  courseStartDate?: Date | null;
+  advisorName?: string | null;
+  advisorEmail?: string | null;
+  note?: string | null;
+}): Promise<SendEmailResult> {
+  const summaryItems: EmailSummaryItem[] = [{ label: 'Cohort', value: params.cohortName }];
+  if (params.courseStartDate) {
+    summaryItems.push({
+      label: 'Course Start Date',
+      value: formatAcademyStartDate(params.courseStartDate),
+    });
+  }
+  if (params.advisorName) {
+    summaryItems.push({
+      label: 'Assigned Tutor / Advisor',
+      value: params.advisorEmail ? `${params.advisorName} (${params.advisorEmail})` : params.advisorName,
+    });
+  }
+
+  const paragraphs: string[] = [
+    'Your onboarding schedule at ExtremeSolutions Academy has been updated by the academy team.',
+  ];
+  if (params.courseStartDate) {
+    paragraphs.push(
+      `Your confirmed course start date is ${formatAcademyStartDate(params.courseStartDate)}. Your roadmap is aligned so you stay on track with your cohort.`
+    );
+  }
+  if (params.advisorName) {
+    paragraphs.push(
+      `${params.advisorName} has been assigned as your dedicated 1-on-1 Tutor / Course Advisor to review your work and guide your progress.`
+    );
+  }
+  if (params.note && params.note.trim()) {
+    paragraphs.push(params.note.trim());
+  }
+
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: `Your Course Start Date & Advisor — ${params.cohortName}`,
+    template: {
+      title: 'Your Onboarding Plan Is Ready',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs,
+      summaryItems,
+      ctaLabel: 'View My Dashboard',
       ctaUrl: `${env.APP_URL}/dashboard`,
     },
   });

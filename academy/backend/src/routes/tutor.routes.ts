@@ -56,8 +56,12 @@ router.get('/overview', async (req: Request, res: Response) => {
       },
     }),
     prisma.user.findMany({
-      where: { role: UserRole.STUDENT, cohortId: { in: cohortIds } },
+      where: {
+        role: UserRole.STUDENT,
+        OR: [{ cohortId: { in: cohortIds } }, { assignedAdvisorId: req.user!.id }],
+      },
       orderBy: { createdAt: 'desc' },
+      take: 250,
       select: {
         id: true,
         fullName: true,
@@ -65,6 +69,9 @@ router.get('/overview', async (req: Request, res: Response) => {
         track: true,
         enrollmentStatus: true,
         cohortId: true,
+        courseStartDate: true,
+        assignedAdvisorId: true,
+        assignedAdvisor: { select: { id: true, fullName: true, email: true } },
         lastLoginAt: true,
         createdAt: true,
         cohort: { select: { name: true, code: true } },
