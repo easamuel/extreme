@@ -58,9 +58,10 @@ function applySeoToTemplate(template, seo) {
     /<link\s+rel="canonical"[\s\S]*?\/>/i,
     `<link rel="canonical" href="${escapeAttr(seo.canonicalUrl)}" />`
   );
+  const socialTitle = seo.socialTitle || seo.title;
   out = out.replace(
     /<meta\s+itemprop="name"[\s\S]*?\/>/i,
-    `<meta itemprop="name" content="${escapeAttr(seo.title)}" />`
+    `<meta itemprop="name" content="${escapeAttr(socialTitle)}" />`
   );
   out = out.replace(
     /<meta\s+itemprop="description"[\s\S]*?\/>/i,
@@ -76,7 +77,7 @@ function applySeoToTemplate(template, seo) {
   );
   out = out.replace(
     /<meta\s+property="og:title"[\s\S]*?\/>/i,
-    `<meta property="og:title" content="${escapeAttr(seo.title)}" />`
+    `<meta property="og:title" content="${escapeAttr(socialTitle)}" />`
   );
   out = out.replace(
     /<meta\s+property="og:description"[\s\S]*?\/>/i,
@@ -96,7 +97,7 @@ function applySeoToTemplate(template, seo) {
   );
   out = out.replace(
     /<meta\s+name="twitter:title"[\s\S]*?\/>/i,
-    `<meta name="twitter:title" content="${escapeAttr(seo.title)}" />`
+    `<meta name="twitter:title" content="${escapeAttr(socialTitle)}" />`
   );
   out = out.replace(
     /<meta\s+name="twitter:description"[\s\S]*?\/>/i,

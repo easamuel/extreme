@@ -5,6 +5,7 @@ const DEFAULT_OG_IMAGE = `${SITE_URL}/images/share-banner-v5.jpg`;
 
 export interface SeoHeadProps {
   title: string;
+  ogTitle?: string;
   description: string;
   ogDescription?: string;
   path: string;
@@ -35,6 +36,7 @@ function upsertCanonical(href: string): void {
 
 export interface CapturedSeoMeta {
   title: string;
+  socialTitle: string;
   description: string;
   socialDescription: string;
   canonicalUrl: string;
@@ -51,6 +53,7 @@ export function setSsrSeoCollector(fn: ((meta: CapturedSeoMeta) => void) | null)
 
 export const SeoHead: React.FC<SeoHeadProps> = ({
   title,
+  ogTitle,
   description,
   ogDescription,
   path,
@@ -59,12 +62,14 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
   jsonLd,
 }) => {
   const canonicalUrl = `${SITE_URL}${path === '/' ? '/' : path.replace(/\/+$/, '')}`;
+  const socialTitle = ogTitle || title;
   const socialDescription = ogDescription || (description.length > 124 ? `${description.slice(0, 121).trimEnd()}...` : description);
   const jsonLdString = jsonLd ? JSON.stringify(jsonLd) : '';
 
   if (typeof window === 'undefined' && ssrCollector) {
     ssrCollector({
       title,
+      socialTitle,
       description,
       socialDescription,
       canonicalUrl,
@@ -88,7 +93,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
     upsertCanonical(canonicalUrl);
 
     // Schema.org / WhatsApp itemprop
-    upsertMeta('itemprop', 'name', title);
+    upsertMeta('itemprop', 'name', socialTitle);
     upsertMeta('itemprop', 'description', socialDescription);
     upsertMeta('itemprop', 'image', ogImage);
 
@@ -97,22 +102,22 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
     upsertMeta('property', 'og:locale', 'en_NG');
     upsertMeta('property', 'og:site_name', 'ExtremeSolutions Academy');
     upsertMeta('property', 'og:url', canonicalUrl);
-    upsertMeta('property', 'og:title', title);
+    upsertMeta('property', 'og:title', socialTitle);
     upsertMeta('property', 'og:description', socialDescription);
     upsertMeta('property', 'og:image', ogImage);
     upsertMeta('property', 'og:image:secure_url', ogImage);
     upsertMeta('property', 'og:image:type', ogImage.includes('.png') ? 'image/png' : 'image/jpeg');
     upsertMeta('property', 'og:image:width', '1200');
     upsertMeta('property', 'og:image:height', '630');
-    upsertMeta('property', 'og:image:alt', title);
+    upsertMeta('property', 'og:image:alt', socialTitle);
 
     // Twitter / X
     upsertMeta('name', 'twitter:card', 'summary_large_image');
     upsertMeta('name', 'twitter:url', canonicalUrl);
-    upsertMeta('name', 'twitter:title', title);
+    upsertMeta('name', 'twitter:title', socialTitle);
     upsertMeta('name', 'twitter:description', socialDescription);
     upsertMeta('name', 'twitter:image', ogImage);
-    upsertMeta('name', 'twitter:image:alt', title);
+    upsertMeta('name', 'twitter:image:alt', socialTitle);
 
     // Dynamic JSON-LD Structured Data
     const existingScript = document.head.querySelector('script[data-seo-jsonld="route"]');
@@ -127,7 +132,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
       script.textContent = jsonLdString;
       document.head.appendChild(script);
     }
-  }, [title, description, socialDescription, canonicalUrl, noindex, ogImage, jsonLdString]);
+  }, [title, socialTitle, description, socialDescription, canonicalUrl, noindex, ogImage, jsonLdString]);
 
   return null;
 };
