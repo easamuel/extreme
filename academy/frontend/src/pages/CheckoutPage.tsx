@@ -707,6 +707,19 @@ export const CheckoutPage: React.FC = () => {
                               : `Pay ${formatNgn(Number(customAmount) || remainingBalanceNgn)}`}
                           {remainingBalanceNgn > 0 && <ExternalLink className="w-3.5 h-3.5" />}
                         </button>
+
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-950">
+                          <span className="font-bold">Official platform payments only:</span> Never
+                          pay into anyone&apos;s personal or private bank account. Payments made
+                          outside this platform are not recognised.{' '}
+                          <Link to="/refunds" className="font-semibold underline">
+                            Refund &amp; Deferral Policy
+                          </Link>{' '}
+                          ·{' '}
+                          <Link to="/terms" className="font-semibold underline">
+                            Terms
+                          </Link>
+                        </div>
                       </div>
                     )}
 

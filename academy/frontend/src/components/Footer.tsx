@@ -74,6 +74,21 @@ export const Footer: React.FC = () => {
                   Student Login
                 </Link>
               </li>
+              <li>
+                <Link to="/refunds" className="hover:text-white transition-colors">
+                  Refund &amp; Payment Policy
+                </Link>
+              </li>
+              <li>
+                <Link to="/terms" className="hover:text-white transition-colors">
+                  Terms of Use
+                </Link>
+              </li>
+              <li>
+                <Link to="/privacy" className="hover:text-white transition-colors">
+                  Privacy Policy
+                </Link>
+              </li>
             </ul>
           </div>
         </div>

@@ -20,6 +20,9 @@ const PUBLIC_ROUTES = [
   '/how-it-works',
   '/pricing',
   '/about',
+  '/refunds',
+  '/terms',
+  '/privacy',
   '/404',
 ];
 
