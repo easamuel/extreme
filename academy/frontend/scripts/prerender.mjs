@@ -23,6 +23,8 @@ const PUBLIC_ROUTES = [
   '/refunds',
   '/terms',
   '/privacy',
+  '/guides',
+  '/guides/tech-skills-to-learn-in-nigeria-2027',
   '/404',
 ];
 
