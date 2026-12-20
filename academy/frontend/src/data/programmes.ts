@@ -121,21 +121,21 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
   },
   {
     id: 'FRONTEND_WEB_DEVELOPMENT',
-    slug: 'frontend-web-development',
-    title: 'Frontend Web Development',
+    slug: 'frontend-development',
+    title: 'Frontend Development',
     level: 'Beginner to Intermediate',
     duration: '10 Weeks Intensive',
     tutorSupport: 'Daily Tutor Check-Ins & Direct Code Reviews',
     overview:
-      'Learn modern client-side software engineering with React, TypeScript, responsive CSS architecture, and clean API integration built for fast real-world performance.',
+      'Learn modern client-side engineering for web and mobile applications with React, TypeScript, responsive UI architecture, and clean API integration built for fast real-world performance.',
     whoCanTake: [
       'Beginners committed to becoming professional frontend software engineers',
-      'Self-taught HTML/CSS learners ready to master React and TypeScript properly',
-      'UI designers who want to code their own production web applications',
+      'Self-taught HTML/CSS learners ready to master React and TypeScript for web and mobile apps',
+      'UI designers who want to build their own production interfaces',
       'University students preparing for remote and local software engineering roles',
     ],
     curriculum: [
-      'Semantic HTML, modern CSS layout mastery, and responsive design systems',
+      'Semantic HTML, modern CSS layout mastery, and responsive cross-device design systems',
       'TypeScript fundamentals, strict typing, and reusable React component architecture',
       'REST API integration, form validation, authentication flows, and error handling',
       'Performance optimization, accessibility, and automated production builds',
@@ -145,21 +145,21 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
   },
   {
     id: 'BACKEND_WEB_DEVELOPMENT',
-    slug: 'backend-web-development',
-    title: 'Backend Web Development',
+    slug: 'backend-development',
+    title: 'Backend Development',
     level: 'Beginner to Intermediate',
     duration: '10 Weeks Intensive',
     tutorSupport: 'Daily Tutor Check-Ins & Architecture Reviews',
     overview:
-      'Architect secure, scalable server APIs, normalized PostgreSQL databases, hardened authentication systems, payment webhooks, and live Linux deployments.',
+      'Architect secure, scalable server APIs powering web and mobile apps—covering normalized PostgreSQL databases, hardened authentication, payment webhooks, and live Linux deployments.',
     whoCanTake: [
-      'Aspiring backend engineers ready to build real database-backed systems',
+      'Aspiring backend engineers ready to build real database-backed systems for web and mobile apps',
       'Frontend developers expanding into full-stack Node.js and PostgreSQL engineering',
       'Technical graduates looking to master API security, databases, and Linux hosting',
       'Developers who want hands-on production deployment experience',
     ],
     curriculum: [
-      'Node.js and TypeScript REST API architecture with strict input validation',
+      'Node.js and TypeScript REST API architecture for web and mobile clients',
       'Relational PostgreSQL schema design, migrations, indexing, and transactions',
       'Authentication security, role-based access control, and OWASP hardening',
       'Payment gateway webhooks, Nginx reverse proxies, and Linux VPS deployment',
@@ -171,7 +171,12 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
 
 export function getProgrammeBySlug(slug: string | undefined): ProgrammeDetail | undefined {
   if (!slug) return undefined;
-  return PROGRAMMES_DATA.find((p) => p.slug === slug);
+  const aliasMap: Record<string, string> = {
+    'frontend-web-development': 'frontend-development',
+    'backend-web-development': 'backend-development',
+  };
+  const resolved = aliasMap[slug] || slug;
+  return PROGRAMMES_DATA.find((p) => p.slug === resolved);
 }
 
 export function getProgrammeByTrack(track: Track): ProgrammeDetail | undefined {

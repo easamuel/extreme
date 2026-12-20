@@ -16,8 +16,8 @@ export const TRACK_LABELS: Record<Track, string> = {
   AI_AUTOMATION: 'AI Automation',
   PRODUCT_MANAGEMENT: 'Product Management',
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
-  FRONTEND_WEB_DEVELOPMENT: 'Frontend Web Development',
-  BACKEND_WEB_DEVELOPMENT: 'Backend Web Development',
+  FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
+  BACKEND_WEB_DEVELOPMENT: 'Backend Development',
 };
 
 export interface AuthUser {

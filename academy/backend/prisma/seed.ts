@@ -58,12 +58,12 @@ async function main() {
     },
     {
       code: 'ES-FE-2027-C01',
-      name: 'Cohort 01 — Frontend Web Development',
+      name: 'Cohort 01 — Frontend Development',
       track: Track.FRONTEND_WEB_DEVELOPMENT,
     },
     {
       code: 'ES-BE-2027-C01',
-      name: 'Cohort 01 — Backend Web Development',
+      name: 'Cohort 01 — Backend Development',
       track: Track.BACKEND_WEB_DEVELOPMENT,
     },
   ];

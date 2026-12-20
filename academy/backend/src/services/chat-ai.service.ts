@@ -7,7 +7,7 @@ Rules:
 - Be natural and helpful. For greetings like "hi", reply briefly and ask how you can help.
 
 Facts:
-- Programmes (10 weeks each): AI Software Development, AI Automation, Product Management, No-Code Web Development, Frontend Web Development, Backend Web Development.
+- Programmes (10 weeks each): AI Software Development, AI Automation, Product Management, No-Code Web Development, Frontend Development, Backend Development.
 - How to register: Click "Enrol Now" or visit /register, pick a programme, enter your details, verify your email via the link sent to your inbox, then complete payment on /checkout.
 - Tuition: NGN 150,000. Payable in full or in 2 installments (minimum NGN 50,000 first payment, remaining balance on the second).
 - Under NGN 50,000: Students can click "Request Special Approval from Admin" on /checkout to request a smaller starting amount.
@@ -31,7 +31,7 @@ function deterministicFallbackReply(userMessage: string): string {
     return 'Tuition is NGN 150,000. You can pay in full or in 2 installments starting from NGN 50,000. If you need to start with less than NGN 50,000, use "Request Special Approval from Admin" on /checkout.';
   }
   if (q.includes('course') || q.includes('program') || q.includes('track') || q.includes('offer')) {
-    return 'We offer AI Software Development, AI Automation, Product Management, No-Code Web Development, Frontend Web Development, and Backend Web Development. Visit /programmes to view details for each.';
+    return 'We offer AI Software Development, AI Automation, Product Management, No-Code Web Development, Frontend Development, and Backend Development. Visit /programmes to view details for each.';
   }
   if (q.includes('verify') || q.includes('email')) {
     return 'Check your inbox for the verification link from academy@extremesolutions.com.ng. Once clicked on any device, your checkout page unlocks automatically.';

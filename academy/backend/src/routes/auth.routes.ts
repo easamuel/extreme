@@ -148,8 +148,8 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
       AI_AUTOMATION: 'AI Automation',
       PRODUCT_MANAGEMENT: 'Product Management',
       NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
-      FRONTEND_WEB_DEVELOPMENT: 'Frontend Web Development',
-      BACKEND_WEB_DEVELOPMENT: 'Backend Web Development',
+      FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
+      BACKEND_WEB_DEVELOPMENT: 'Backend Development',
     };
     const trackLabel = trackLabels[parsed.data.track];
     const verifyUrl = `${env.APP_URL}/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;

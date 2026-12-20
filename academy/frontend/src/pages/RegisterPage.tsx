@@ -19,8 +19,8 @@ const TRACK_OPTIONS: Array<{ value: Track; title: string }> = [
   { value: 'AI_AUTOMATION', title: 'AI Automation' },
   { value: 'PRODUCT_MANAGEMENT', title: 'Product Management' },
   { value: 'NO_CODE_WEB_DEVELOPMENT', title: 'No-Code Web Development' },
-  { value: 'FRONTEND_WEB_DEVELOPMENT', title: 'Frontend Web Development' },
-  { value: 'BACKEND_WEB_DEVELOPMENT', title: 'Backend Web Development' },
+  { value: 'FRONTEND_WEB_DEVELOPMENT', title: 'Frontend Development' },
+  { value: 'BACKEND_WEB_DEVELOPMENT', title: 'Backend Development' },
 ];
 
 export const RegisterPage: React.FC = () => {
