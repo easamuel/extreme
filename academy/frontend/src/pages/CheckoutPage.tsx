@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ApiError, apiRequest, formatNgn } from '../lib/api';
+import { trackEvent } from '../lib/analytics';
 
 interface TransactionItem {
   id: string;
@@ -189,6 +190,10 @@ export const CheckoutPage: React.FC = () => {
       .then(async (res) => {
         if (!active) return;
         if (res.verified) {
+          trackEvent('purchase', {
+            transaction_id: callbackRef,
+            currency: 'NGN',
+          });
           setMessage('Payment confirmed. Your student portal access is now active.');
           await refreshUser();
           await loadBilling();
@@ -332,6 +337,12 @@ export const CheckoutPage: React.FC = () => {
       });
 
       if (res.instantActivated) {
+        trackEvent('purchase', {
+          transaction_id: res.paymentReference,
+          currency: 'NGN',
+          value: 0,
+          coupon: appliedCoupon?.code || undefined,
+        });
         setMessage('Scholarship verified. Your enrollment is now active.');
         await refreshUser();
         await loadBilling();
@@ -340,6 +351,12 @@ export const CheckoutPage: React.FC = () => {
       }
 
       if (res.checkoutUrl) {
+        trackEvent('begin_checkout', {
+          transaction_id: res.paymentReference,
+          currency: 'NGN',
+          value: Number(customAmount) || summary?.remainingBalanceNgn || 150000,
+          track: user?.track,
+        });
         window.location.href = res.checkoutUrl;
       }
     } catch (err) {

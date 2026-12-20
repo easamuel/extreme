@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, CheckCircle2, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { TRACK_LABELS, Track, useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { trackEvent } from '../lib/analytics';
 import { SeoHead } from '../components/SeoHead';
 
 const VALID_TRACKS: Track[] = [
@@ -78,6 +79,7 @@ export const RegisterPage: React.FC = () => {
         password,
         track,
       });
+      trackEvent('sign_up', { method: 'email', track });
       navigate('/checkout');
     } catch (err) {
       if (err instanceof ApiError) {
