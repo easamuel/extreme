@@ -118,6 +118,91 @@ export const GUIDES_DATA: GuideArticle[] = [
       'Next cohort starts in January 2027. Spaces are limited, so enrol early.',
     ],
   },
+  {
+    slug: 'frontend-vs-backend-development',
+    title: 'Frontend vs Backend Development: Which Should You Learn First?',
+    metaTitle: 'Frontend vs Backend Development: Which to Learn First?',
+    metaDescription:
+      'Not sure whether to learn Frontend or Backend Development first? Compare what each one builds, the tools you learn, and how to pick your starting track.',
+    category: 'Comparison',
+    readTime: '5 min read',
+    publishedDate: '21 December 2026',
+    publishedIso: '2026-12-21',
+    author: 'ExtremeSolutions Academy team',
+    opening: [
+      'Almost every beginner who decides to learn software development hits the same fork in the road within their first week: should I learn Frontend Development or Backend Development?',
+      'The short answer is simple. Pick Frontend if you like building what users see and touch on screen. Pick Backend if you prefer logic, data and the engine running behind the scenes.',
+      'Both skills power web apps and mobile apps, and both are needed on almost every software team. Here is how they actually differ in day-to-day work so you can choose clearly.',
+    ],
+    sections: [
+      {
+        heading: 'A Simple Everyday Example',
+        paragraphs: [
+          'Think about buying data or transferring money on a Nigerian banking app.',
+          'Frontend is the screen in your hand: the login box, the balance display, the transfer button, the error message when you enter a wrong account number, and how cleanly everything fits on a phone screen.',
+          'Backend is what happens the moment you tap Send. It checks whether your account has enough money, verifies your PIN, debits your balance, credits the other bank, saves the transaction in a database and sends back a receipt.',
+          'Neither side works without the other. They talk to each other through an API (Application Programming Interface), which is simply the agreed set of rules for sending requests and receiving answers.',
+        ],
+      },
+      {
+        heading: 'What You Learn in Frontend Development',
+        paragraphs: [
+          'When you study Frontend Development, you focus on building fast, clear interfaces that work across phones, tablets and laptops:',
+        ],
+        bullets: [
+          'HTML and CSS: Structuring pages cleanly and making layouts fit any screen size.',
+          'TypeScript and React: Writing reusable components, handling forms, managing screen state and keeping code organised.',
+          'API Integration: Fetching live data from a backend server, showing loading states and handling poor network connections gracefully.',
+        ],
+        programmeLink: { label: 'Frontend Development', to: '/programmes/frontend-development' },
+      },
+      {
+        heading: 'What You Learn in Backend Development',
+        paragraphs: [
+          'When you study Backend Development, you focus on servers, databases, security and reliability:',
+        ],
+        bullets: [
+          'Node.js and TypeScript: Writing server code that processes requests, checks inputs and runs business logic.',
+          'PostgreSQL Databases: Designing clean tables, linking records properly and writing fast queries.',
+          'Authentication and Security: Protecting logins, controlling who can view what data, and handling payment webhooks safely.',
+          'Deployment: Putting your server live on a Linux machine so real web and mobile apps can connect to it.',
+        ],
+        programmeLink: { label: 'Backend Development', to: '/programmes/backend-development' },
+      },
+      {
+        heading: 'Quick Comparison: Frontend vs Backend',
+        paragraphs: [
+          'Here is how the two tracks compare side by side:',
+        ],
+        bullets: [
+          'Main focus: Frontend focuses on screens, layout and user interaction. Backend focuses on servers, databases, APIs and security.',
+          'Visual feedback: Frontend gives instant visual results in the browser. Backend is tested through API responses, logs and database records.',
+          'Core tools at ExtremeSolutions Academy: Frontend teaches HTML, CSS, TypeScript and React. Backend teaches Node.js, TypeScript, PostgreSQL and Linux deployment.',
+          'Mobile relevance: Both apply to modern mobile and web products. Frontend principles carry into cross-platform apps, and one backend API can serve both a website and a mobile app at the same time.',
+        ],
+      },
+      {
+        heading: 'Which One Is Easier for a Beginner?',
+        paragraphs: [
+          'Neither one is easy if you want to do it properly, and both are very learnable if you have a clear path and someone checking your work.',
+          'Many beginners start with Frontend because seeing buttons and pages appear on screen keeps them motivated in the first few weeks. Others find CSS layout frustrating and feel much happier working with Backend logic and databases.',
+          'Can you learn both later? Yes. Many developers start with one side, get comfortable building real projects on it, and then pick up the other side later to become full-stack. Trying to learn both from day one usually slows beginners down.',
+        ],
+      },
+      {
+        heading: 'How to Decide Today',
+        paragraphs: [
+          'Ask yourself one honest question: when you use an app you like, are you more curious about how clean and smooth the screens feel (choose Frontend), or how the app handles logins, payments and data behind the scenes (choose Backend)?',
+          'Pick one and stick with it for your full cohort.',
+        ],
+      },
+    ],
+    closingHeading: 'Learn With Live Classes and 1-on-1 Mentorship',
+    closingParagraphs: [
+      'At ExtremeSolutions Academy, you build real projects every week with live mentor classes and 1-on-1 code reviews so you never stay stuck on an error for days.',
+      'Next cohort starts in January 2027. Spaces are limited, so enrol early.',
+    ],
+  },
 ];
 
 export function getGuideBySlug(slug: string | undefined): GuideArticle | undefined {
