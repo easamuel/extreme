@@ -13,8 +13,57 @@ Disallow: /jj/
 Disallow: /dashboard
 Disallow: /checkout
 Disallow: /exams
-Disallow: /login
-Disallow: /register
+Disallow: /api/
+
+# Explicit discovery access for AI search crawlers
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /tutor
+Disallow: /jj/
+Disallow: /dashboard
+Disallow: /checkout
+Disallow: /exams
+Disallow: /api/
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /tutor
+Disallow: /jj/
+Disallow: /dashboard
+Disallow: /checkout
+Disallow: /exams
+Disallow: /api/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /tutor
+Disallow: /jj/
+Disallow: /dashboard
+Disallow: /checkout
+Disallow: /exams
+Disallow: /api/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /tutor
+Disallow: /jj/
+Disallow: /dashboard
+Disallow: /checkout
+Disallow: /exams
+Disallow: /api/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /admin
+Disallow: /tutor
+Disallow: /jj/
+Disallow: /dashboard
+Disallow: /checkout
+Disallow: /exams
 Disallow: /api/
 
 Sitemap: https://academy.extremesolutions.com.ng/sitemap.xml

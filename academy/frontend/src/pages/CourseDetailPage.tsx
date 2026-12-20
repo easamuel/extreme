@@ -42,6 +42,11 @@ export const CourseDetailPage: React.FC = () => {
               name: 'ExtremeSolutions Academy',
               sameAs: 'https://academy.extremesolutions.com.ng',
             },
+            hasCourseInstance: {
+              '@type': 'CourseInstance',
+              courseMode: 'online',
+              courseWorkload: 'P10W',
+            },
             offers: {
               '@type': 'Offer',
               price: '150000',

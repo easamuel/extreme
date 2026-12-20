@@ -33,6 +33,22 @@ function upsertCanonical(href: string): void {
   link.setAttribute('href', href);
 }
 
+export interface CapturedSeoMeta {
+  title: string;
+  description: string;
+  socialDescription: string;
+  canonicalUrl: string;
+  noindex: boolean;
+  ogImage: string;
+  jsonLdString: string;
+}
+
+let ssrCollector: ((meta: CapturedSeoMeta) => void) | null = null;
+
+export function setSsrSeoCollector(fn: ((meta: CapturedSeoMeta) => void) | null): void {
+  ssrCollector = fn;
+}
+
 export const SeoHead: React.FC<SeoHeadProps> = ({
   title,
   description,
@@ -45,6 +61,18 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
   const canonicalUrl = `${SITE_URL}${path === '/' ? '/' : path.replace(/\/+$/, '')}`;
   const socialDescription = ogDescription || (description.length > 124 ? `${description.slice(0, 121).trimEnd()}...` : description);
   const jsonLdString = jsonLd ? JSON.stringify(jsonLd) : '';
+
+  if (typeof window === 'undefined' && ssrCollector) {
+    ssrCollector({
+      title,
+      description,
+      socialDescription,
+      canonicalUrl,
+      noindex,
+      ogImage,
+      jsonLdString,
+    });
+  }
 
   useEffect(() => {
     document.title = title;

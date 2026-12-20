@@ -12,6 +12,7 @@ import { HowItWorksPage } from './pages/HowItWorksPage';
 import { PricingPage } from './pages/PricingPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { LoginPage } from './pages/LoginPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 
 // Lazy-load authenticated & heavy portals for 100/100 public Core Web Vitals
 const CheckoutPage = lazy(() =>
@@ -90,7 +91,7 @@ const ScrollToTop: React.FC = () => {
   return null;
 };
 
-const AppShell: React.FC = () => {
+export const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const isWorkspaceRoute =
     pathname.startsWith('/dashboard') ||
@@ -159,7 +160,7 @@ const AppShell: React.FC = () => {
                 </RequireAdminRoute>
               }
             />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
       </main>
