@@ -19,6 +19,7 @@ const PUBLIC_ROUTES = [
   '/platform',
   '/how-it-works',
   '/pricing',
+  '/about',
   '/404',
 ];
 
