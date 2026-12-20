@@ -96,10 +96,20 @@
     <script type="application/ld+json">{!! $professionalServiceSchema !!}</script>
     @yield('structured-data')
 
+    <!-- Google Tag Manager (extremesolutions.com.ng) -->
+    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-N93VTV2X"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({'gtm.start': new Date().getTime(), event: 'gtm.js'});
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+    </script>
+
     <!-- Vite Styles & JS -->
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="bg-white text-gray-900 font-sans antialiased overflow-x-hidden w-full max-w-full selection:bg-[#00ff88]/20 selection:text-[#1e3a5f]">
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-N93VTV2X" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <!-- Header Navigation -->
     @include('components.header')
 
