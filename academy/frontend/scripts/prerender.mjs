@@ -26,6 +26,7 @@ const PUBLIC_ROUTES = [
   '/guides',
   '/guides/tech-skills-to-learn-in-nigeria-2027',
   '/guides/frontend-vs-backend-development',
+  '/guides/learn-backend-development-nigeria',
   '/404',
 ];
 

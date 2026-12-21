@@ -203,6 +203,89 @@ export const GUIDES_DATA: GuideArticle[] = [
       'Next cohort starts in January 2027. Spaces are limited, so enrol early.',
     ],
   },
+  {
+    slug: 'learn-backend-development-nigeria',
+    title: 'How to Learn Backend Development in Nigeria (Languages, Databases and Live Servers)',
+    metaTitle: 'How to Learn Backend Development in Nigeria | Starter Guide',
+    metaDescription:
+      'A plain beginner guide to Backend Development in Nigeria: compare Node.js, Python, Go, Rust and PHP, learn SQL databases, and deploy real live APIs.',
+    category: 'Backend Guide',
+    readTime: '6 min read',
+    publishedDate: '21 December 2026',
+    publishedIso: '2026-12-21',
+    author: 'ExtremeSolutions Academy team',
+    opening: [
+      'Backend development is the part of software users do not see, but rely on every second. One well-built backend powers both websites and mobile apps, handling logins, records, permissions and payments quietly in the background.',
+      'If you want to learn backend development in Nigeria, you do not need to learn five languages at once. You need to understand what the main backend languages are good for, pick one solid stack, and master the core fundamentals that transfer to any language later.',
+    ],
+    sections: [
+      {
+        heading: 'The Main Backend Languages Explained Plainly',
+        paragraphs: [
+          'Different companies use different backend languages depending on what they are building. Here is an honest look at the main ones:',
+        ],
+        bullets: [
+          'Node.js (JavaScript and TypeScript): Runs JavaScript on the server. Adding TypeScript catches mistakes early. It is widely used for web and mobile APIs and lets you use one language across frontend and backend.',
+          'Python (Django and FastAPI): Clean, readable syntax. Very popular for APIs, automation and software that connects closely with AI and data tools.',
+          'Go (Golang): Built for speed and handling many simultaneous requests cleanly. Many fintechs and high-traffic platforms use Go for reliable services.',
+          'Rust: Built for top performance and strict memory safety. It is used for demanding infrastructure and systems software. It has a steeper learning curve for a complete beginner, so many developers learn it after mastering basic backend concepts.',
+          'PHP (Laravel), Java and C#: Power a huge share of established businesses, schools, banks and enterprise portals across Nigeria and globally.',
+        ],
+      },
+      {
+        heading: 'Step 1: Understand How the Web Talks',
+        paragraphs: [
+          'No single language is the only right one. What matters most is mastering how servers, databases and security work. Once you understand those deeply in one language, picking up Go, Rust or Python later is much easier.',
+          'Before installing heavy tools, spend a few days understanding what happens when a phone or browser requests data from a server. Learn the basics of HTTP (Hypertext Transfer Protocol, the language browsers and servers use to talk): requests, responses, status codes like 200, 400, 401, 404 and 500, and JSON (JavaScript Object Notation, the clean text format apps use to exchange data).',
+          'Once this clicks, error messages stop looking scary. They start telling you exactly what to fix.',
+        ],
+      },
+      {
+        heading: 'Step 2: Pick One Language and Build Real APIs',
+        paragraphs: [
+          'An API (Application Programming Interface) is the set of URLs a website or mobile app calls to read, create, update or delete data.',
+          'Pick one language and stick with it long enough to build working projects. Start with a practical local use case: a small business order tracker, a school attendance API or an event ticket check-in service. Always validate user inputs so bad data never breaks your server.',
+        ],
+      },
+      {
+        heading: 'Step 3: Learn SQL and Relational Databases Properly',
+        paragraphs: [
+          'Tutorials often skip databases or use toy files. Real software runs on SQL (Structured Query Language) databases like PostgreSQL or MySQL.',
+          'Learn how to design clean tables, link related records with foreign keys, add indexes so searches stay fast, and use transactions so two steps either succeed together or fail safely together.',
+          'For example, when a customer pays for an order, marking the payment as verified and unlocking their account should happen safely in one database transaction.',
+        ],
+      },
+      {
+        heading: 'Step 4: Practise Authentication and Real Security',
+        paragraphs: [
+          'Most beginner projects break down here. Learn how to hash passwords properly (never store plain-text passwords), issue HTTP-only cookies or tokens, and enforce role checks so a regular user can never open an admin route.',
+          'Also check ownership on every request. A user should never be able to view someone else receipt or profile just by changing an ID in the URL.',
+        ],
+      },
+      {
+        heading: 'Step 5: Handle Payments and Live Deployment',
+        paragraphs: [
+          'In Nigeria, real software often connects to payment gateways like Monnify, Paystack or Flutterwave. Learn how payment webhooks work: verifying the signature and confirming the transaction directly with the gateway server before activating a user.',
+          'Finally, put your API live on a Linux VPS (Virtual Private Server) behind Nginx with HTTPS. Knowing how to deploy and read server logs is what separates someone who follows videos from a real backend developer.',
+        ],
+        programmeLink: { label: 'Backend Development', to: '/programmes/backend-development' },
+      },
+      {
+        heading: 'Common Mistakes Beginners Make',
+        paragraphs: ['Watch out for these three habits that slow down most new learners:'],
+        bullets: [
+          'Switching languages every month: Jumping from Node.js to Python to Go to Rust before finishing one full project resets your progress. Master the fundamentals in one stack first.',
+          'Watching without typing: Watching a six-hour video feels productive, but you only remember what you actually build and debug yourself.',
+          'Skipping deployment: Code that only runs on localhost is half-finished. Always deploy your projects so real people can test them live.',
+        ],
+      },
+    ],
+    closingHeading: 'Build Your First Production Backend With 1-on-1 Guidance',
+    closingParagraphs: [
+      'At ExtremeSolutions Academy, our Backend Development track teaches these exact fundamentals using Node.js, TypeScript, PostgreSQL, API security, payment webhooks and Linux deployment, with live classes and 1-on-1 code reviews so you build a strong foundation you can carry into any backend language.',
+      'Next cohort starts in January 2027. Spaces are limited, so enrol early.',
+    ],
+  },
 ];
 
 export function getGuideBySlug(slug: string | undefined): GuideArticle | undefined {
