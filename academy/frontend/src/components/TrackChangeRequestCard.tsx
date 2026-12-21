@@ -18,6 +18,7 @@ interface TrackChangeStatusResponse {
   currentCohort: { id: string; name: string; code: string } | null;
   hasStarted: boolean;
   hasPendingRequest: boolean;
+  hasUsedChangeRequest?: boolean;
   canRequestChange: boolean;
   requests: TrackChangeItem[];
 }
@@ -95,28 +96,46 @@ export const TrackChangeRequestCard: React.FC = () => {
   if (!status) return null;
 
   const selectableTracks = ALL_TRACKS.filter((t) => t !== status.currentTrack);
+  const hasUsedChangeRequest = status.hasUsedChangeRequest ?? status.requests.length > 0;
+  const latestRequest = status.requests[0] ?? null;
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-6 max-w-xl space-y-4">
       <div>
         <h3 className="text-base font-bold text-[#0a192f]">Request Programme Change</h3>
         <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-          You can request to switch programmes before you start any lessons, quizzes or assignments.
-          All switches require Admin approval.
+          You can request a one-time programme switch before starting any lessons, quizzes or
+          assignments. All switches require Admin approval.
         </p>
       </div>
 
-      {status.hasStarted ? (
+      {status.hasPendingRequest ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <span className="font-bold">Pending Admin Approval:</span> Your programme change request
+          is currently being reviewed. You will be notified by email once approved or declined.
+        </div>
+      ) : hasUsedChangeRequest ? (
+        <div
+          className={`rounded-xl border px-4 py-3 text-xs ${
+            latestRequest?.status === 'APPROVED'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-slate-200 bg-[#f8fafc] text-slate-700'
+          }`}
+        >
+          <span className="font-bold">
+            {latestRequest?.status === 'APPROVED'
+              ? 'Programme Change Completed:'
+              : 'One-Time Request Used:'}
+          </span>{' '}
+          You have already used your one-time programme change request. Further programme switches
+          are not available from your dashboard.
+        </div>
+      ) : status.hasStarted ? (
         <div className="rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 text-xs text-slate-700">
           <span className="font-bold text-[#0a192f]">Programme Locked:</span> You have already
           started coursework in{' '}
           <span className="font-semibold">{TRACK_LABELS[status.currentTrack]}</span>, so switching
           to another programme is no longer available.
-        </div>
-      ) : status.hasPendingRequest ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          <span className="font-bold">Pending Admin Approval:</span> Your programme change request
-          is currently being reviewed. You will be notified by email once approved or declined.
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-3">

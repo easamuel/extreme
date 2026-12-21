@@ -2033,16 +2033,22 @@ router.post('/track-change-requests/:id/review', async (req: Request, res: Respo
       },
     });
 
-    sendTrackChangeDecisionEmail({
-      to: existing.user.email,
-      fullName: existing.user.fullName,
-      approved: false,
-      fromTrackLabel: ADMIN_TRACK_LABELS[existing.fromTrack],
-      toTrackLabel: ADMIN_TRACK_LABELS[existing.toTrack],
-      adminNote: cleanNote || null,
-    }).catch((e) => console.error('[Track Change Reject Email Error]', e));
+    let emailSent = false;
+    try {
+      const mailRes = await sendTrackChangeDecisionEmail({
+        to: existing.user.email,
+        fullName: existing.user.fullName,
+        approved: false,
+        fromTrackLabel: ADMIN_TRACK_LABELS[existing.fromTrack],
+        toTrackLabel: ADMIN_TRACK_LABELS[existing.toTrack],
+        adminNote: cleanNote || null,
+      });
+      emailSent = mailRes.sent;
+    } catch (e) {
+      console.error('[Track Change Reject Email Error]', e);
+    }
 
-    res.json({ request: updated });
+    res.json({ request: updated, emailSent });
     return;
   }
 
@@ -2097,17 +2103,23 @@ router.post('/track-change-requests/:id/review', async (req: Request, res: Respo
     return;
   }
 
-  sendTrackChangeDecisionEmail({
-    to: existing.user.email,
-    fullName: existing.user.fullName,
-    approved: true,
-    fromTrackLabel: ADMIN_TRACK_LABELS[existing.fromTrack],
-    toTrackLabel: ADMIN_TRACK_LABELS[existing.toTrack],
-    newCohortName: targetCohort.name,
-    adminNote: cleanNote || null,
-  }).catch((e) => console.error('[Track Change Approve Email Error]', e));
+  let emailSent = false;
+  try {
+    const mailRes = await sendTrackChangeDecisionEmail({
+      to: existing.user.email,
+      fullName: existing.user.fullName,
+      approved: true,
+      fromTrackLabel: ADMIN_TRACK_LABELS[existing.fromTrack],
+      toTrackLabel: ADMIN_TRACK_LABELS[existing.toTrack],
+      newCohortName: targetCohort.name,
+      adminNote: cleanNote || null,
+    });
+    emailSent = mailRes.sent;
+  } catch (e) {
+    console.error('[Track Change Approve Email Error]', e);
+  }
 
-  res.json({ request: updated, newCohort: targetCohort });
+  res.json({ request: updated, newCohort: targetCohort, emailSent });
 });
 
 const directTrackSwitchSchema = z.object({

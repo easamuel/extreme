@@ -890,13 +890,15 @@ router.get('/student/track-change', requireAuth, async (req: Request, res: Respo
   }
 
   const hasPending = requests.some((r) => r.status === TrackChangeStatus.PENDING);
+  const hasUsedChangeRequest = requests.length > 0;
 
   res.json({
     currentTrack: user.track,
     currentCohort: user.cohort,
     hasStarted,
     hasPendingRequest: hasPending,
-    canRequestChange: !hasStarted && !hasPending,
+    hasUsedChangeRequest,
+    canRequestChange: !hasStarted && !hasUsedChangeRequest,
     requests,
   });
 });
@@ -912,20 +914,31 @@ router.post('/student/track-change', requireAuth, async (req: Request, res: Resp
   }
 
   const userId = req.user!.id;
-  const [user, hasStarted, existingPending] = await Promise.all([
+  const [user, hasStarted, existingRequest] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, fullName: true, email: true, track: true, cohortId: true },
     }),
     hasStudentStartedCoursework(userId),
     prisma.trackChangeRequest.findFirst({
-      where: { userId, status: TrackChangeStatus.PENDING },
-      select: { id: true },
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, status: true },
     }),
   ]);
 
   if (!user) {
     res.status(404).json({ error: 'Account not found.' });
+    return;
+  }
+
+  if (existingRequest) {
+    res.status(409).json({
+      error:
+        existingRequest.status === TrackChangeStatus.PENDING
+          ? 'You already have a pending programme change request awaiting admin review.'
+          : 'You have already used your one-time programme change request and cannot submit another request.',
+    });
     return;
   }
 
@@ -939,13 +952,6 @@ router.post('/student/track-change', requireAuth, async (req: Request, res: Resp
 
   if (parsed.data.toTrack === user.track) {
     res.status(400).json({ error: 'You are already enrolled in that programme.' });
-    return;
-  }
-
-  if (existingPending) {
-    res.status(409).json({
-      error: 'You already have a pending programme change request awaiting admin review.',
-    });
     return;
   }
 
@@ -964,29 +970,37 @@ router.post('/student/track-change', requireAuth, async (req: Request, res: Resp
   const fromLabel = TRACK_LABELS_MAP[user.track];
   const toLabel = TRACK_LABELS_MAP[parsed.data.toTrack];
 
-  sendTrackChangeStudentAckEmail({
-    to: user.email,
-    fullName: user.fullName,
-    fromTrackLabel: fromLabel,
-    toTrackLabel: toLabel,
-  }).catch((e) => console.error('[Track Change Student Ack Email Error]', e));
+  let emailSent = false;
+  try {
+    const ackRes = await sendTrackChangeStudentAckEmail({
+      to: user.email,
+      fullName: user.fullName,
+      fromTrackLabel: fromLabel,
+      toTrackLabel: toLabel,
+    });
+    emailSent = ackRes.sent;
+  } catch (e) {
+    console.error('[Track Change Student Ack Email Error]', e);
+  }
 
   const admins = await prisma.user.findMany({
     where: { role: UserRole.ADMIN },
     select: { email: true },
   });
-  for (const admin of admins) {
-    sendTrackChangeAdminAlertEmail({
-      to: admin.email,
-      studentName: user.fullName,
-      studentEmail: user.email,
-      fromTrackLabel: fromLabel,
-      toTrackLabel: toLabel,
-      reason: cleanReason,
-    }).catch((e) => console.error('[Track Change Admin Alert Email Error]', e));
-  }
+  await Promise.allSettled(
+    admins.map((admin) =>
+      sendTrackChangeAdminAlertEmail({
+        to: admin.email,
+        studentName: user.fullName,
+        studentEmail: user.email,
+        fromTrackLabel: fromLabel,
+        toTrackLabel: toLabel,
+        reason: cleanReason,
+      }).catch((e) => console.error('[Track Change Admin Alert Email Error]', e))
+    )
+  );
 
-  res.status(201).json({ request: created });
+  res.status(201).json({ request: created, emailSent });
 });
 
 export default router;
