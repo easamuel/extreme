@@ -1,13 +1,36 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import QRCode from 'qrcode';
-import { SubmissionStatus, UserRole } from '@prisma/client';
+import { SubmissionStatus, Track, TrackChangeStatus, UserRole } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import { requireActiveEnrollment, requireAuth } from '../middleware/auth';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
 import { imageUploadMiddleware } from '../utils/uploads';
 import { getStudentBillingSummary } from './payments.routes';
+import {
+  sendTrackChangeAdminAlertEmail,
+  sendTrackChangeStudentAckEmail,
+} from '../services/email.service';
+
+const TRACK_LABELS_MAP: Record<Track, string> = {
+  AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+  AI_AUTOMATION: 'AI Automation',
+  PRODUCT_MANAGEMENT: 'Product Management',
+  NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
+  FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
+  BACKEND_WEB_DEVELOPMENT: 'Backend Development',
+};
+
+export async function hasStudentStartedCoursework(userId: string): Promise<boolean> {
+  const [topics, modules, submissions, attempts] = await Promise.all([
+    prisma.topicCompletion.count({ where: { userId } }),
+    prisma.moduleCompletion.count({ where: { userId } }),
+    prisma.submission.count({ where: { userId } }),
+    prisma.examAttempt.count({ where: { userId } }),
+  ]);
+  return topics + modules + submissions + attempts > 0;
+}
 
 const router = Router();
 
@@ -821,6 +844,149 @@ router.get('/certificates/:id', requireAuth, async (req: Request, res: Response)
   });
 
   res.json({ certificate: { ...cert, verifyUrl, qrDataUrl } });
+});
+
+/**
+ * Programme / Track Change Request (Student).
+ * Strictly locked once the student has started coursework in their current programme.
+ */
+const trackChangeRequestSchema = z.object({
+  toTrack: z.nativeEnum(Track),
+  reason: z.string().min(5, 'Please briefly explain why you want to switch programmes.').max(1000),
+});
+
+router.get('/student/track-change', requireAuth, async (req: Request, res: Response) => {
+  const userId = req.user!.id;
+  const [user, hasStarted, requests] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        track: true,
+        cohortId: true,
+        cohort: { select: { id: true, name: true, code: true } },
+      },
+    }),
+    hasStudentStartedCoursework(userId),
+    prisma.trackChangeRequest.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: {
+        id: true,
+        fromTrack: true,
+        toTrack: true,
+        reason: true,
+        status: true,
+        adminNote: true,
+        createdAt: true,
+        reviewedAt: true,
+      },
+    }),
+  ]);
+
+  if (!user) {
+    res.status(404).json({ error: 'Account not found.' });
+    return;
+  }
+
+  const hasPending = requests.some((r) => r.status === TrackChangeStatus.PENDING);
+
+  res.json({
+    currentTrack: user.track,
+    currentCohort: user.cohort,
+    hasStarted,
+    hasPendingRequest: hasPending,
+    canRequestChange: !hasStarted && !hasPending,
+    requests,
+  });
+});
+
+router.post('/student/track-change', requireAuth, async (req: Request, res: Response) => {
+  const parsed = trackChangeRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const first =
+      Object.values(parsed.error.flatten().fieldErrors).flat().find(Boolean) ||
+      'Please select a valid programme and provide a brief reason.';
+    res.status(400).json({ error: first });
+    return;
+  }
+
+  const userId = req.user!.id;
+  const [user, hasStarted, existingPending] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, fullName: true, email: true, track: true, cohortId: true },
+    }),
+    hasStudentStartedCoursework(userId),
+    prisma.trackChangeRequest.findFirst({
+      where: { userId, status: TrackChangeStatus.PENDING },
+      select: { id: true },
+    }),
+  ]);
+
+  if (!user) {
+    res.status(404).json({ error: 'Account not found.' });
+    return;
+  }
+
+  if (hasStarted) {
+    res.status(409).json({
+      error:
+        'You have already started coursework in your current programme, so changing programmes is no longer available.',
+    });
+    return;
+  }
+
+  if (parsed.data.toTrack === user.track) {
+    res.status(400).json({ error: 'You are already enrolled in that programme.' });
+    return;
+  }
+
+  if (existingPending) {
+    res.status(409).json({
+      error: 'You already have a pending programme change request awaiting admin review.',
+    });
+    return;
+  }
+
+  const cleanReason = sanitizePlainText(parsed.data.reason);
+  const created = await prisma.trackChangeRequest.create({
+    data: {
+      userId: user.id,
+      fromTrack: user.track,
+      toTrack: parsed.data.toTrack,
+      fromCohortId: user.cohortId,
+      reason: cleanReason,
+      status: TrackChangeStatus.PENDING,
+    },
+  });
+
+  const fromLabel = TRACK_LABELS_MAP[user.track];
+  const toLabel = TRACK_LABELS_MAP[parsed.data.toTrack];
+
+  sendTrackChangeStudentAckEmail({
+    to: user.email,
+    fullName: user.fullName,
+    fromTrackLabel: fromLabel,
+    toTrackLabel: toLabel,
+  }).catch((e) => console.error('[Track Change Student Ack Email Error]', e));
+
+  const admins = await prisma.user.findMany({
+    where: { role: UserRole.ADMIN },
+    select: { email: true },
+  });
+  for (const admin of admins) {
+    sendTrackChangeAdminAlertEmail({
+      to: admin.email,
+      studentName: user.fullName,
+      studentEmail: user.email,
+      fromTrackLabel: fromLabel,
+      toTrackLabel: toLabel,
+      reason: cleanReason,
+    }).catch((e) => console.error('[Track Change Admin Alert Email Error]', e));
+  }
+
+  res.status(201).json({ request: created });
 });
 
 export default router;

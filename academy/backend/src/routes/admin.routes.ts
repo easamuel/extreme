@@ -12,6 +12,7 @@ import {
   SpecialRequestStatus,
   SubmissionStatus,
   Track,
+  TrackChangeStatus,
   TransactionStatus,
   UserRole,
 } from '@prisma/client';
@@ -34,6 +35,7 @@ import {
   sendEnrollmentActivationEmail,
   sendOnboardingScheduleUpdateEmail,
   sendSpecialRequestDecisionEmail,
+  sendTrackChangeDecisionEmail,
   sendTutorInviteEmail,
 } from '../services/email.service';
 import { dispatchWhatsAppMessage } from '../services/whatsapp.service';
@@ -1925,6 +1927,290 @@ router.post('/tutors/:id/resend-invite', async (req: Request, res: Response) => 
   });
 
   res.json({ resent: true, inviteSent: emailResult.sent });
+});
+
+const ADMIN_TRACK_LABELS: Record<Track, string> = {
+  AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+  AI_AUTOMATION: 'AI Automation',
+  PRODUCT_MANAGEMENT: 'Product Management',
+  NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
+  FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
+  BACKEND_WEB_DEVELOPMENT: 'Backend Development',
+};
+
+async function checkStudentStarted(userId: string): Promise<boolean> {
+  const [topics, modules, submissions, attempts] = await Promise.all([
+    prisma.topicCompletion.count({ where: { userId } }),
+    prisma.moduleCompletion.count({ where: { userId } }),
+    prisma.submission.count({ where: { userId } }),
+    prisma.examAttempt.count({ where: { userId } }),
+  ]);
+  return topics + modules + submissions + attempts > 0;
+}
+
+/**
+ * List Programme / Track Change Requests for Admin review
+ */
+router.get('/track-change-requests', async (_req: Request, res: Response) => {
+  const rows = await prisma.trackChangeRequest.findMany({
+    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+    take: 100,
+    include: {
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          track: true,
+          enrollmentStatus: true,
+          cohort: { select: { id: true, name: true, code: true } },
+        },
+      },
+    },
+  });
+
+  const enriched = await Promise.all(
+    rows.map(async (r) => ({
+      ...r,
+      studentHasStarted: await checkStudentStarted(r.userId),
+    }))
+  );
+
+  res.json({ requests: enriched });
+});
+
+const reviewTrackChangeSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  adminNote: z.string().max(1000).optional(),
+});
+
+/**
+ * Approve or Reject a Student Programme Change Request.
+ * Enforces the rule: if the student has already started coursework, approval is blocked.
+ */
+router.post('/track-change-requests/:id/review', async (req: Request, res: Response) => {
+  const parsed = reviewTrackChangeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid review decision payload.' });
+    return;
+  }
+
+  const requestId = String(req.params.id);
+  const existing = await prisma.trackChangeRequest.findUnique({
+    where: { id: requestId },
+    include: {
+      user: { select: { id: true, fullName: true, email: true, track: true, cohortId: true } },
+    },
+  });
+
+  if (!existing) {
+    res.status(404).json({ error: 'Programme change request not found.' });
+    return;
+  }
+
+  if (existing.status !== TrackChangeStatus.PENDING) {
+    res.status(409).json({ error: 'This request has already been reviewed.' });
+    return;
+  }
+
+  const cleanNote = sanitizePlainText(parsed.data.adminNote || '');
+
+  if (parsed.data.decision === 'REJECTED') {
+    const updated = await prisma.trackChangeRequest.update({
+      where: { id: existing.id },
+      data: {
+        status: TrackChangeStatus.REJECTED,
+        adminNote: cleanNote || null,
+        reviewedById: req.user!.id,
+        reviewedAt: new Date(),
+      },
+    });
+
+    sendTrackChangeDecisionEmail({
+      to: existing.user.email,
+      fullName: existing.user.fullName,
+      approved: false,
+      fromTrackLabel: ADMIN_TRACK_LABELS[existing.fromTrack],
+      toTrackLabel: ADMIN_TRACK_LABELS[existing.toTrack],
+      adminNote: cleanNote || null,
+    }).catch((e) => console.error('[Track Change Reject Email Error]', e));
+
+    res.json({ request: updated });
+    return;
+  }
+
+  // Approval path: strictly verify student has NOT started coursework yet
+  const hasStarted = await checkStudentStarted(existing.userId);
+  if (hasStarted) {
+    res.status(409).json({
+      error:
+        'Cannot approve: this student has already started coursework in their current programme.',
+    });
+    return;
+  }
+
+  const targetCohort = await prisma.cohort.findFirst({
+    where: { track: existing.toTrack, isActive: true },
+    orderBy: { startDate: 'desc' },
+  });
+
+  if (!targetCohort) {
+    res.status(400).json({
+      error: `No active cohort found for ${ADMIN_TRACK_LABELS[existing.toTrack]}.`,
+    });
+    return;
+  }
+
+  const updated = await prisma.$transaction(async (db) => {
+    const claim = await db.trackChangeRequest.updateMany({
+      where: { id: existing.id, status: TrackChangeStatus.PENDING },
+      data: {
+        status: TrackChangeStatus.APPROVED,
+        toCohortId: targetCohort.id,
+        adminNote: cleanNote || null,
+        reviewedById: req.user!.id,
+        reviewedAt: new Date(),
+      },
+    });
+    if (claim.count === 0) return null;
+
+    await db.user.update({
+      where: { id: existing.userId },
+      data: {
+        track: existing.toTrack,
+        cohortId: targetCohort.id,
+      },
+    });
+
+    return db.trackChangeRequest.findUnique({ where: { id: existing.id } });
+  });
+
+  if (!updated) {
+    res.status(409).json({ error: 'This request was already processed.' });
+    return;
+  }
+
+  sendTrackChangeDecisionEmail({
+    to: existing.user.email,
+    fullName: existing.user.fullName,
+    approved: true,
+    fromTrackLabel: ADMIN_TRACK_LABELS[existing.fromTrack],
+    toTrackLabel: ADMIN_TRACK_LABELS[existing.toTrack],
+    newCohortName: targetCohort.name,
+    adminNote: cleanNote || null,
+  }).catch((e) => console.error('[Track Change Approve Email Error]', e));
+
+  res.json({ request: updated, newCohort: targetCohort });
+});
+
+const directTrackSwitchSchema = z.object({
+  toTrack: z.nativeEnum(Track),
+  note: z.string().max(1000).optional(),
+  notifyStudent: z.boolean().optional(),
+});
+
+/**
+ * Direct Admin Programme Switch (for students who have NOT started coursework yet).
+ */
+router.patch('/students/:id/track', async (req: Request, res: Response) => {
+  const parsed = directTrackSwitchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please select a valid target programme.' });
+    return;
+  }
+
+  const studentId = String(req.params.id);
+  const student = await prisma.user.findUnique({
+    where: { id: studentId },
+    select: { id: true, role: true, fullName: true, email: true, track: true, cohortId: true },
+  });
+
+  if (!student || student.role !== UserRole.STUDENT) {
+    res.status(404).json({ error: 'Student not found.' });
+    return;
+  }
+
+  if (student.track === parsed.data.toTrack) {
+    res.status(400).json({ error: 'Student is already in that programme.' });
+    return;
+  }
+
+  const hasStarted = await checkStudentStarted(student.id);
+  if (hasStarted) {
+    res.status(409).json({
+      error:
+        'Cannot change programme: this student has already started coursework in their current programme.',
+    });
+    return;
+  }
+
+  const targetCohort = await prisma.cohort.findFirst({
+    where: { track: parsed.data.toTrack, isActive: true },
+    orderBy: { startDate: 'desc' },
+  });
+
+  if (!targetCohort) {
+    res.status(400).json({
+      error: `No active cohort found for ${ADMIN_TRACK_LABELS[parsed.data.toTrack]}.`,
+    });
+    return;
+  }
+
+  const cleanNote = sanitizePlainText(parsed.data.note || '');
+
+  await prisma.$transaction(async (db) => {
+    await db.user.update({
+      where: { id: student.id },
+      data: {
+        track: parsed.data.toTrack,
+        cohortId: targetCohort.id,
+      },
+    });
+    await db.trackChangeRequest.updateMany({
+      where: { userId: student.id, status: TrackChangeStatus.PENDING },
+      data: {
+        status: TrackChangeStatus.APPROVED,
+        toTrack: parsed.data.toTrack,
+        toCohortId: targetCohort.id,
+        adminNote: cleanNote || 'Switched directly by Admin',
+        reviewedById: req.user!.id,
+        reviewedAt: new Date(),
+      },
+    });
+    await db.trackChangeRequest.create({
+      data: {
+        userId: student.id,
+        fromTrack: student.track,
+        toTrack: parsed.data.toTrack,
+        fromCohortId: student.cohortId,
+        toCohortId: targetCohort.id,
+        reason: cleanNote || 'Admin-approved programme switch prior to starting coursework',
+        status: TrackChangeStatus.APPROVED,
+        adminNote: cleanNote || null,
+        reviewedById: req.user!.id,
+        reviewedAt: new Date(),
+      },
+    });
+  });
+
+  if (parsed.data.notifyStudent !== false) {
+    sendTrackChangeDecisionEmail({
+      to: student.email,
+      fullName: student.fullName,
+      approved: true,
+      fromTrackLabel: ADMIN_TRACK_LABELS[student.track],
+      toTrackLabel: ADMIN_TRACK_LABELS[parsed.data.toTrack],
+      newCohortName: targetCohort.name,
+      adminNote: cleanNote || null,
+    }).catch((e) => console.error('[Direct Track Switch Email Error]', e));
+  }
+
+  res.json({
+    switched: true,
+    fromTrack: student.track,
+    toTrack: parsed.data.toTrack,
+    cohort: targetCohort,
+  });
 });
 
 export default router;

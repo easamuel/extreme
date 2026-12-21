@@ -81,6 +81,12 @@ enum SpecialRequestStatus {
   PAID
 }
 
+enum TrackChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum ChatSessionStatus {
   AI_ACTIVE
   ADMIN_REQUESTED
@@ -131,6 +137,8 @@ model User {
   couponsCreated          Coupon[]                @relation("CouponAuthor")
   specialRequests         SpecialPaymentRequest[] @relation("SpecialRequestStudent")
   specialRequestsReviewed SpecialPaymentRequest[] @relation("SpecialRequestAdmin")
+  trackChangeRequests     TrackChangeRequest[]    @relation("TrackChangeStudent")
+  trackChangesReviewed    TrackChangeRequest[]    @relation("TrackChangeAdmin")
   chatSessions            ChatSession[]           @relation("ChatUser")
   chatSessionsJoined      ChatSession[]           @relation("ChatAdmin")
   tutorAssignments        TutorCohortAssignment[]
@@ -517,6 +525,29 @@ model SpecialPaymentRequest {
   @@index([userId, status])
   @@index([status, createdAt])
   @@map("special_payment_requests")
+}
+
+model TrackChangeRequest {
+  id           String            @id @default(cuid())
+  userId       String
+  fromTrack    Track
+  toTrack      Track
+  fromCohortId String?
+  toCohortId   String?
+  reason       String            @db.Text
+  status       TrackChangeStatus @default(PENDING)
+  adminNote    String?           @db.Text
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  user       User  @relation("TrackChangeStudent", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User? @relation("TrackChangeAdmin", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+  @@map("track_change_requests")
 }
 
 model ChatSession {

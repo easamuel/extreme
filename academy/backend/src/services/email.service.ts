@@ -558,6 +558,106 @@ export async function sendTutorInviteEmail(params: {
   });
 }
 
+export async function sendTrackChangeStudentAckEmail(params: {
+  to: string;
+  fullName: string;
+  fromTrackLabel: string;
+  toTrackLabel: string;
+}): Promise<SendEmailResult> {
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: `Programme Change Request Received — ${params.toTrackLabel}`,
+    template: {
+      title: 'Programme Change Request Received',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs: [
+        `We have received your request to change your programme from ${params.fromTrackLabel} to ${params.toTrackLabel}.`,
+        'An ExtremeSolutions Academy administrator will review your request and notify you by email once a decision is made.',
+      ],
+      summaryItems: [
+        { label: 'Current Programme', value: params.fromTrackLabel },
+        { label: 'Requested Programme', value: params.toTrackLabel },
+        { label: 'Status', value: 'Pending Admin Review' },
+      ],
+      ctaLabel: 'Open Student Portal',
+      ctaUrl: `${env.APP_URL}/dashboard`,
+    },
+  });
+}
+
+export async function sendTrackChangeAdminAlertEmail(params: {
+  to: string;
+  studentName: string;
+  studentEmail: string;
+  fromTrackLabel: string;
+  toTrackLabel: string;
+  reason: string;
+}): Promise<SendEmailResult> {
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: `Programme Change Request — ${params.studentName} (${params.toTrackLabel})`,
+    template: {
+      title: 'New Programme Change Request',
+      paragraphs: [
+        `${params.studentName} (${params.studentEmail}) has requested to switch programmes before starting coursework.`,
+      ],
+      summaryItems: [
+        { label: 'Student', value: params.studentName },
+        { label: 'From', value: params.fromTrackLabel },
+        { label: 'Requested', value: params.toTrackLabel },
+        { label: 'Reason', value: params.reason },
+      ],
+      ctaLabel: 'Review in Admin Dashboard',
+      ctaUrl: `${env.APP_URL}/admin`,
+    },
+  });
+}
+
+export async function sendTrackChangeDecisionEmail(params: {
+  to: string;
+  fullName: string;
+  approved: boolean;
+  fromTrackLabel: string;
+  toTrackLabel: string;
+  newCohortName?: string | null;
+  adminNote?: string | null;
+}): Promise<SendEmailResult> {
+  const paragraphs: string[] = params.approved
+    ? [
+        `Your programme has been updated from ${params.fromTrackLabel} to ${params.toTrackLabel}.`,
+        'Your student dashboard and cohort modules now reflect your new programme.',
+      ]
+    : [
+        `Your request to switch from ${params.fromTrackLabel} to ${params.toTrackLabel} was not approved.`,
+      ];
+
+  if (params.adminNote && params.adminNote.trim()) {
+    paragraphs.push(`Note from Admin: ${params.adminNote.trim()}`);
+  }
+
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: params.approved
+      ? `Programme Updated to ${params.toTrackLabel} — ExtremeSolutions Academy`
+      : `Programme Change Request Update — ExtremeSolutions Academy`,
+    template: {
+      title: params.approved ? 'Your Programme Has Been Updated' : 'Programme Change Request Update',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs,
+      summaryItems: [
+        { label: 'Previous Programme', value: params.fromTrackLabel },
+        { label: params.approved ? 'New Programme' : 'Requested Programme', value: params.toTrackLabel },
+        ...(params.approved && params.newCohortName
+          ? [{ label: 'Cohort', value: params.newCohortName }]
+          : []),
+        { label: 'Status', value: params.approved ? 'Approved' : 'Not Approved' },
+      ],
+      ctaLabel: 'Open Student Portal',
+      ctaUrl: `${env.APP_URL}/dashboard`,
+    },
+  });
+}
+
 export const EMAIL_TEMPLATES = {
   TUITION_REMINDER: {
     id: 'TUITION_REMINDER',

@@ -22,7 +22,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { TRACK_LABELS, Track, useAuth } from '../context/AuthContext';
+import { AdminTrackChangePanel } from '../components/AdminTrackChangePanel';
 import { ApiError, apiRequest, formatNgn, uploadClassVideoFile, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
@@ -286,6 +287,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [onboardingForm, setOnboardingForm] = useState({
     courseStartDate: '',
     assignedAdvisorId: '',
+    toTrack: '' as Track | '',
     note: '',
     notifyStudent: true,
   });
@@ -491,6 +493,7 @@ export const AdminDashboardPage: React.FC = () => {
     setOnboardingForm({
       courseStartDate: toLocalInput(st.courseStartDate),
       assignedAdvisorId: st.assignedAdvisorId || '',
+      toTrack: st.track as Track,
       note: '',
       notifyStudent: true,
     });
@@ -502,6 +505,20 @@ export const AdminDashboardPage: React.FC = () => {
     setSavingOnboarding(true);
     setError('');
     try {
+      const trackChanged =
+        Boolean(onboardingForm.toTrack) && onboardingForm.toTrack !== onboardingModalStudent.track;
+
+      if (trackChanged) {
+        await apiRequest(`/admin/students/${onboardingModalStudent.id}/track`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            toTrack: onboardingForm.toTrack,
+            note: onboardingForm.note.trim() || undefined,
+            notifyStudent: onboardingForm.notifyStudent,
+          }),
+        });
+      }
+
       await apiRequest(`/admin/students/${onboardingModalStudent.id}/onboarding`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -510,11 +527,11 @@ export const AdminDashboardPage: React.FC = () => {
             : null,
           assignedAdvisorId: onboardingForm.assignedAdvisorId || null,
           note: onboardingForm.note.trim() || undefined,
-          notifyStudent: onboardingForm.notifyStudent,
+          notifyStudent: trackChanged ? false : onboardingForm.notifyStudent,
         }),
       });
       setBanner(
-        `Updated start date & advisor for ${onboardingModalStudent.fullName}${
+        `Updated ${trackChanged ? 'programme, ' : ''}start date & advisor for ${onboardingModalStudent.fullName}${
           onboardingForm.notifyStudent ? ' and sent email notification.' : '.'
         }`
       );
@@ -4232,6 +4249,25 @@ export const AdminDashboardPage: React.FC = () => {
 
                     <div>
                       <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                        Programme Track (only changeable before student starts coursework)
+                      </label>
+                      <select
+                        value={onboardingForm.toTrack}
+                        onChange={(e) =>
+                          setOnboardingForm((f) => ({ ...f, toTrack: e.target.value as Track }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0a192f]"
+                      >
+                        {(Object.keys(TRACK_LABELS) as Track[]).map((t) => (
+                          <option key={t} value={t}>
+                            {TRACK_LABELS[t]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
                         Assign 1-on-1 Tutor / Course Advisor
                       </label>
                       <select
@@ -4299,6 +4335,7 @@ export const AdminDashboardPage: React.FC = () => {
 
             {/* Direct Follow-Up Drawer */}
             <div className="space-y-5">
+              <AdminTrackChangePanel onReviewed={() => void loadStudents(studentFilter)} />
               <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0a192f] flex items-center gap-2">
                   <Mail className="w-4 h-4 text-[#00994d]" />

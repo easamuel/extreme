@@ -31,7 +31,8 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { TRACK_LABELS, useAuth } from '../context/AuthContext';
+import { TrackChangeRequestCard } from '../components/TrackChangeRequestCard';
 import { ApiError, apiRequest, formatNgn, uploadSlideImageFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 
@@ -2984,32 +2985,36 @@ export const StudentDashboardPage: React.FC = () => {
           {/* VIEW 9: ACCOUNT SETTINGS                                       */}
           {/* ============================================================== */}
           {activeView === 'account' && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 max-w-xl space-y-4">
-              <h2 className="text-base font-bold text-[#0a192f]">Student Profile</h2>
-              <div className="divide-y divide-slate-100 text-xs">
-                <div className="py-3 flex justify-between">
-                  <span className="text-slate-500">Full Name</span>
-                  <span className="font-bold text-[#0a192f]">{user?.fullName}</span>
-                </div>
-                <div className="py-3 flex justify-between">
-                  <span className="text-slate-500">Email</span>
-                  <span className="font-bold text-[#0a192f]">{user?.email}</span>
-                </div>
-                <div className="py-3 flex justify-between">
-                  <span className="text-slate-500">Programme Track</span>
-                  <span className="font-bold text-[#0a192f]">
-                    {user?.track.replace(/_/g, ' ')}
-                  </span>
-                </div>
-                <div className="py-3 flex justify-between">
-                  <span className="text-slate-500">Cohort</span>
-                  <span className="font-bold text-[#0a192f]">{overview?.cohort.name || '—'}</span>
-                </div>
-                <div className="py-3 flex justify-between">
-                  <span className="text-slate-500">Status</span>
-                  <span className="font-bold text-[#00994d]">{user?.enrollmentStatus}</span>
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 max-w-xl space-y-4">
+                <h2 className="text-base font-bold text-[#0a192f]">Student Profile</h2>
+                <div className="divide-y divide-slate-100 text-xs">
+                  <div className="py-3 flex justify-between">
+                    <span className="text-slate-500">Full Name</span>
+                    <span className="font-bold text-[#0a192f]">{user?.fullName}</span>
+                  </div>
+                  <div className="py-3 flex justify-between">
+                    <span className="text-slate-500">Email</span>
+                    <span className="font-bold text-[#0a192f]">{user?.email}</span>
+                  </div>
+                  <div className="py-3 flex justify-between">
+                    <span className="text-slate-500">Programme Track</span>
+                    <span className="font-bold text-[#0a192f]">
+                      {user?.track ? TRACK_LABELS[user.track] : '—'}
+                    </span>
+                  </div>
+                  <div className="py-3 flex justify-between">
+                    <span className="text-slate-500">Cohort</span>
+                    <span className="font-bold text-[#0a192f]">{overview?.cohort.name || '—'}</span>
+                  </div>
+                  <div className="py-3 flex justify-between">
+                    <span className="text-slate-500">Status</span>
+                    <span className="font-bold text-[#00994d]">{user?.enrollmentStatus}</span>
+                  </div>
                 </div>
               </div>
+
+              <TrackChangeRequestCard />
             </div>
           )}
         </main>
