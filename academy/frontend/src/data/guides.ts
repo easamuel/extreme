@@ -358,6 +358,72 @@ export const GUIDES_DATA: GuideArticle[] = [
       'Next cohort starts in January 2027. Spaces are limited, so enrol early.',
     ],
   },
+  {
+    slug: '1-on-1-mentorship-vs-self-learning-tutorials',
+    title: '1-on-1 Tech Mentorship vs Watching Free Tutorials Alone',
+    metaTitle: '1-on-1 Tech Mentorship vs Free Tutorials: Honest Comparison',
+    metaDescription:
+      'Can you learn tech in Nigeria from free YouTube videos alone, or is 1-on-1 mentorship worth it? Compare both honestly so you stop getting stuck.',
+    category: 'Learning Strategy',
+    readTime: '5 min read',
+    publishedDate: '21 December 2026',
+    publishedIso: '2026-12-21',
+    author: 'ExtremeSolutions Academy team',
+    opening: [
+      'Free tutorials on YouTube, blogs and documentation have never been easier to find. So it is fair to ask: why pay for a mentor-led programme when so much material is already free online?',
+      'The honest answer is that free tutorials are great for looking up a specific topic, but most beginners get stuck when they try to learn a whole career from random videos alone.',
+      'Here is a clear look at what works with self-learning, where it breaks down, and what changes when you have a real 1-on-1 mentor checking your work.',
+    ],
+    sections: [
+      {
+        heading: 'Where Free Tutorials Actually Work Well',
+        paragraphs: ['Self-learning is not useless. It works well when:'],
+        bullets: [
+          'You already know the basics and just need to look up how a specific library or tool works.',
+          'You have strong personal discipline and already know how to read documentation and debug errors on your own.',
+          'You are exploring a topic lightly before deciding if you want to commit to it.',
+        ],
+      },
+      {
+        heading: 'Where Most Self-Learners Get Stuck',
+        paragraphs: [
+          'When beginners rely only on free videos, the same four problems show up again and again:',
+        ],
+        bullets: [
+          'Tutorial loop: You follow along cleanly while the instructor types, everything works, and you feel confident. The next day, you open a blank folder to build your own idea and freeze.',
+          'Hours lost on small errors: A single missing comma, wrong folder path or outdated package version can eat up two evenings and half your data bundle when you have nobody to ask.',
+          'No order: One video tells you to learn React first, another says start with Python, another says switch to Rust. Without a fixed roadmap, you spend months restarting from chapter one.',
+          'Nobody reviews your work: Even when your code runs, you do not know if it is clean, safe or built the way real teams expect.',
+        ],
+      },
+      {
+        heading: 'What Changes With 1-on-1 Mentorship and Live Classes',
+        paragraphs: [
+          'A structured programme with 1-on-1 mentorship is not about hiding secret information that does not exist on the internet. It is about removing the friction that makes most learners quit:',
+        ],
+        bullets: [
+          'A clear weekly roadmap: You know what to learn this week, what to build, and what comes next.',
+          'Real feedback on your actual work: A tutor reads your code, product document or workflow and shows you what to fix and why.',
+          'Fast unblocking: Instead of staring at a red error message for three days, you get direct guidance and keep moving.',
+          'Accountability: Live classes and regular check-ins keep you consistent even on weeks when Lagos traffic, work or power issues make you want to postpone studying.',
+        ],
+        programmeLink: { label: 'See how the Academy works', to: '/how-it-works' },
+      },
+      {
+        heading: 'How to Know Which Option Fits You Right Now',
+        paragraphs: ['Be honest with yourself about the last six months:'],
+        bullets: [
+          'If you have already built and shipped working projects on your own using free resources, keep going and use paid mentorship only when you want to level up faster.',
+          'If you have watched dozens of tutorials, bookmarked threads and bought cheap recorded courses yet still cannot build a complete project from scratch, more videos will not fix the problem. Structure and 1-on-1 mentorship will.',
+        ],
+      },
+    ],
+    closingHeading: 'Learn and Become a Solution',
+    closingParagraphs: [
+      'At ExtremeSolutions Academy, every programme combines live online classes, weekly real-world builds and 1-on-1 mentorship so you stop watching from the sidelines and start building real solutions.',
+      'Next cohort starts in January 2027. Spaces are limited, so enrol early.',
+    ],
+  },
 ];
 
 export function getGuideBySlug(slug: string | undefined): GuideArticle | undefined {
