@@ -27,6 +27,7 @@ const PUBLIC_ROUTES = [
   '/guides/tech-skills-to-learn-in-nigeria-2027',
   '/guides/frontend-vs-backend-development',
   '/guides/learn-backend-development-nigeria',
+  '/guides/switch-to-tech-without-cs-degree-nigeria',
   '/404',
 ];
 

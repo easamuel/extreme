@@ -286,6 +286,78 @@ export const GUIDES_DATA: GuideArticle[] = [
       'Next cohort starts in January 2027. Spaces are limited, so enrol early.',
     ],
   },
+  {
+    slug: 'switch-to-tech-without-cs-degree-nigeria',
+    title: 'Can You Switch Into Tech in Nigeria Without a Computer Science Degree?',
+    metaTitle: 'Can You Switch to Tech in Nigeria Without a CS Degree?',
+    metaDescription:
+      'Wondering if you can enter tech in Nigeria without a Computer Science degree? Learn what teams actually check, which tracks fit best and how to start.',
+    category: 'Career Switch',
+    readTime: '5 min read',
+    publishedDate: '21 December 2026',
+    publishedIso: '2026-12-21',
+    author: 'ExtremeSolutions Academy team',
+    opening: [
+      'Yes. You can switch into tech in Nigeria without studying Computer Science at university.',
+      'Across Lagos, Abuja, Port Harcourt and remote teams around the world, people who studied Accounting, Economics, Microbiology, Mass Communication, Law or Engineering are building software, running AI workflows and managing digital products every day.',
+      'What matters is not what is written on your JAMB admission letter or NYSC discharge certificate. What matters is whether you can build real, working solutions and explain how you built them.',
+    ],
+    sections: [
+      {
+        heading: 'What Tech Teams Actually Check',
+        paragraphs: [
+          'When a founder or engineering lead evaluates a beginner or career-switcher, they rarely ask for your university transcript first. They look at four practical things:',
+        ],
+        bullets: [
+          'Real work you can show: A live link, a working app, a clean GitHub repository, an automated workflow or a well-structured product document.',
+          'How clearly you think: Can you explain why you built something a certain way, and what you did when it broke?',
+          'Reliability: Do you meet deadlines, take feedback without getting defensive, and follow through?',
+          'Your background advantage: Coming from banking, operations, customer support, teaching or sales often helps you understand real business problems faster than someone who only knows theory.',
+        ],
+      },
+      {
+        heading: 'Best Starting Tracks If You Have Zero Coding Background',
+        paragraphs: [
+          'Every track at ExtremeSolutions Academy welcomes committed beginners, but some feel more natural depending on where you are coming from:',
+        ],
+        bullets: [
+          'Product Management: Great if you already organise teams, handle clients, run operations or enjoy solving user problems without writing code full-time.',
+          'No-Code Web Development: Great if you want to build real websites, portals and dashboards quickly using visual tools and databases.',
+          'AI Automation: Great if you notice repetitive office work and want to build automated systems that save businesses hours every week.',
+          'Frontend or Backend Development: Great if you are ready to learn coding properly from scratch and build web and mobile applications.',
+          'AI Software Development: Great if you want to combine coding with modern AI tools to build smart software products.',
+        ],
+        programmeLink: { label: 'Explore all six programmes', to: '/programmes' },
+      },
+      {
+        heading: 'How to Make the Switch Without Burning Out',
+        paragraphs: [
+          'Many career-switchers work full-time jobs, run small businesses or are serving in NYSC while learning. Trying to study six hours a day usually leads to quitting by week three.',
+          'Instead, build a steady weekly rhythm:',
+        ],
+        bullets: [
+          'Pick one track and ignore every other trend for the next 10 weeks.',
+          'Protect fixed study hours every week, even if it is two focused hours in the evening after traffic or on weekends.',
+          'Build instead of only watching. Turn every lesson into a small piece of real work you can test.',
+          'Get regular feedback. Having a mentor review your work early stops small misunderstandings from turning into weeks of frustration.',
+        ],
+      },
+      {
+        heading: 'Common Myths That Hold People Back',
+        paragraphs: ['Do not let these three myths stop you from starting:'],
+        bullets: [
+          'I am too bad at maths: Most web development, no-code, automation and product roles require clear everyday logic, not advanced university calculus.',
+          'I am too late to start: People switch into tech in their 20s, 30s and 40s. Steady work beats starting young and drifting.',
+          'I need a high-end laptop first: A clean, reliable laptop and consistent internet access are enough to learn and build real projects.',
+        ],
+      },
+    ],
+    closingHeading: 'Start Building With 1-on-1 Support',
+    closingParagraphs: [
+      'At ExtremeSolutions Academy, we built our programmes for beginners and career-switchers who want live classes, 1-on-1 mentorship and real weekly builds instead of guessing alone.',
+      'Next cohort starts in January 2027. Spaces are limited, so enrol early.',
+    ],
+  },
 ];
 
 export function getGuideBySlug(slug: string | undefined): GuideArticle | undefined {
