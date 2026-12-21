@@ -1,20 +1,20 @@
 {
   "name": "ExtremeSolutions Academy",
   "short_name": "ES Academy",
-  "description": "Structured, mentor-led cohorts built for people ready to take their future seriously.",
+  "description": "Learn to build real things with live classes and 1-on-1 mentorship.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "icons": [
     {
-      "src": "/images/icon-192.png",
+      "src": "/favicon-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/images/icon-512.png",
+      "src": "/favicon-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
