@@ -11,10 +11,15 @@ import {
   Eye,
   GraduationCap,
   LayoutDashboard,
+  LogIn,
   LogOut,
   Mail,
+  Maximize2,
   Menu,
   MessageSquare,
+  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
   ShieldCheck,
   Tag,
@@ -254,10 +259,15 @@ type AdminTab =
   | 'followup';
 
 export const AdminDashboardPage: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const navigate = useNavigate();
   const [tab, setTab] = useState<AdminTab>('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [expandedWorkspace, setExpandedWorkspace] = useState(false);
+  const [expandedOnboardingModal, setExpandedOnboardingModal] = useState(false);
+  const [expandedCommModal, setExpandedCommModal] = useState(false);
+  const [impersonatingStudentId, setImpersonatingStudentId] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
   const [cohorts, setCohorts] = useState<CohortRow[]>([]);
@@ -490,6 +500,7 @@ export const AdminDashboardPage: React.FC = () => {
       return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
     };
     setOnboardingModalStudent(st);
+    setExpandedOnboardingModal(false);
     setOnboardingForm({
       courseStartDate: toLocalInput(st.courseStartDate),
       assignedAdvisorId: st.assignedAdvisorId || '',
@@ -1293,6 +1304,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const openCommHistory = async (student: StudentRow) => {
     setCommHistoryStudent(student);
+    setExpandedCommModal(false);
     try {
       const res = await apiRequest<{ logs: CommLogRow[] }>(
         `/admin/students/${student.id}/communications`
@@ -1300,6 +1312,25 @@ export const AdminDashboardPage: React.FC = () => {
       setCommLogs(res.logs);
     } catch {
       setCommLogs([]);
+    }
+  };
+
+  const handleImpersonateStudent = async (st: StudentRow) => {
+    setImpersonatingStudentId(st.id);
+    setError('');
+    try {
+      await apiRequest(`/admin/students/${st.id}/impersonate`, { method: 'POST' });
+      const impersonatedUser = await refreshUser();
+      const targetPath =
+        impersonatedUser &&
+        (impersonatedUser.enrollmentStatus === 'ACTIVE' ||
+          impersonatedUser.enrollmentStatus === 'GRADUATED')
+          ? '/dashboard'
+          : '/checkout';
+      navigate(targetPath);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to log into student account.');
+      setImpersonatingStudentId(null);
     }
   };
 
@@ -1504,9 +1535,9 @@ export const AdminDashboardPage: React.FC = () => {
 
       {/* ROCKET LMS ADMIN SIDEBAR */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ${
+          sidebarCollapsed ? 'lg:-translate-x-full' : 'lg:translate-x-0'
+        } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
           <Link to="/" className="flex items-center">
@@ -1592,19 +1623,61 @@ export const AdminDashboardPage: React.FC = () => {
       </aside>
 
       {/* MAIN ADMIN WORKSPACE */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:pl-0' : 'lg:pl-64'
+        }`}
+      >
         <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden p-2 rounded-lg border border-slate-200 text-[#0a192f] cursor-pointer"
+              aria-label="Open menu"
             >
               <Menu className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              title={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4 text-[#0a192f]" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4 text-[#0a192f]" />
+              )}
+              <span>{sidebarCollapsed ? 'Show Menu' : 'Collapse'}</span>
             </button>
             <h1 className="text-sm sm:text-base font-bold text-[#0a192f]">{tabTitles[tab]}</h1>
           </div>
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setExpandedWorkspace((prev) => {
+                  const next = !prev;
+                  setSidebarCollapsed(next);
+                  return next;
+                });
+              }}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0a192f] hover:bg-slate-50 transition-colors cursor-pointer"
+              title={expandedWorkspace ? 'Restore standard view' : 'Expand screen'}
+            >
+              {expandedWorkspace ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5 text-[#00994d]" />
+                  Standard View
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5 text-[#00994d]" />
+                  Expand Screen
+                </>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => selectAdminTab('tutors')}
@@ -1616,7 +1689,11 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1360px] w-full mx-auto space-y-6">
+        <main
+          className={`flex-1 px-4 sm:px-6 lg:px-8 py-6 w-full mx-auto space-y-6 ${
+            expandedWorkspace || sidebarCollapsed ? 'max-w-none' : 'max-w-[1440px]'
+          }`}
+        >
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
               {error}
@@ -4160,11 +4237,21 @@ export const AdminDashboardPage: React.FC = () => {
                             {st.enrollmentStatus}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-right space-x-2 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={impersonatingStudentId === st.id}
+                            onClick={() => handleImpersonateStudent(st)}
+                            className="inline-flex items-center gap-1 rounded bg-[#00994d] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#007a3d] disabled:opacity-50 cursor-pointer"
+                            title="Log into this student's account to view their dashboard"
+                          >
+                            <LogIn className="w-3 h-3" />
+                            {impersonatingStudentId === st.id ? 'Opening...' : 'Login as Student'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => openOnboardingEditor(st)}
-                            className="rounded bg-[#0a192f] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                            className="rounded bg-[#0a192f] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#1e3a5f] cursor-pointer"
                           >
                             Start / Advisor
                           </button>
@@ -4194,136 +4281,178 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
 
               {onboardingModalStudent && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto">
                   <form
                     onSubmit={handleSaveStudentOnboarding}
-                    className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
+                    className={`w-full rounded-2xl border border-slate-200 bg-white shadow-2xl flex flex-col transition-all duration-200 ${
+                      expandedOnboardingModal
+                        ? 'max-w-6xl min-h-[82vh]'
+                        : 'max-w-3xl max-h-[90vh]'
+                    }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
                       <div>
-                        <h3 className="text-sm font-bold text-[#0a192f]">
-                          Course Start Date &amp; Advisor
+                        <h3 className="text-base font-bold text-[#0a192f]">
+                          Student Action Panel — Start Date, Programme &amp; Advisor
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          {onboardingModalStudent.fullName} ({onboardingModalStudent.email})
+                          {onboardingModalStudent.fullName} · {onboardingModalStudent.email} ·{' '}
+                          <span className="font-semibold text-[#0a192f]">
+                            {onboardingModalStudent.enrollmentStatus}
+                          </span>
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setOnboardingModalStudent(null)}
-                        className="text-xs font-bold text-slate-400 hover:text-slate-700 cursor-pointer"
-                      >
-                        Close
-                      </button>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] font-bold uppercase text-slate-600">
-                          Course Start Date &amp; Time
-                        </label>
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => {
-                            const d = new Date(Date.now() + 72 * 60 * 60 * 1000);
-                            const pad = (n: number) => String(n).padStart(2, '0');
-                            setOnboardingForm((f) => ({
-                              ...f,
-                              courseStartDate: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
-                            }));
-                          }}
-                          className="text-[11px] font-bold text-[#00994d] hover:underline cursor-pointer"
+                          onClick={() => handleImpersonateStudent(onboardingModalStudent)}
+                          disabled={impersonatingStudentId === onboardingModalStudent.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#00994d] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#007a3d] disabled:opacity-50 cursor-pointer"
                         >
-                          Set +72 Hours
+                          <LogIn className="w-3.5 h-3.5" />
+                          {impersonatingStudentId === onboardingModalStudent.id
+                            ? 'Opening...'
+                            : 'Login as Student'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedOnboardingModal((v) => !v)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          {expandedOnboardingModal ? (
+                            <>
+                              <Minimize2 className="w-3.5 h-3.5" />
+                              Restore
+                            </>
+                          ) : (
+                            <>
+                              <Maximize2 className="w-3.5 h-3.5" />
+                              Expand
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOnboardingModalStudent(null)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                          aria-label="Close modal"
+                        >
+                          <X className="w-4 h-4" />
                         </button>
                       </div>
-                      <input
-                        type="datetime-local"
-                        value={onboardingForm.courseStartDate}
-                        onChange={(e) =>
-                          setOnboardingForm((f) => ({ ...f, courseStartDate: e.target.value }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0a192f]"
-                      />
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
-                        Programme Track (only changeable before student starts coursework)
+                    <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                      <div className="grid sm:grid-cols-2 gap-5">
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <label className="text-[11px] font-bold uppercase text-slate-600">
+                              Course Start Date &amp; Time
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const d = new Date(Date.now() + 72 * 60 * 60 * 1000);
+                                const pad = (n: number) => String(n).padStart(2, '0');
+                                setOnboardingForm((f) => ({
+                                  ...f,
+                                  courseStartDate: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+                                }));
+                              }}
+                              className="text-[11px] font-bold text-[#00994d] hover:underline cursor-pointer"
+                            >
+                              Set +72 Hours
+                            </button>
+                          </div>
+                          <input
+                            type="datetime-local"
+                            value={onboardingForm.courseStartDate}
+                            onChange={(e) =>
+                              setOnboardingForm((f) => ({ ...f, courseStartDate: e.target.value }))
+                            }
+                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#0a192f]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                            Assign 1-on-1 Tutor / Course Advisor
+                          </label>
+                          <select
+                            value={onboardingForm.assignedAdvisorId}
+                            onChange={(e) =>
+                              setOnboardingForm((f) => ({ ...f, assignedAdvisorId: e.target.value }))
+                            }
+                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#0a192f]"
+                          >
+                            <option value="">-- Unassigned --</option>
+                            {advisors.map((adv) => (
+                              <option key={adv.id} value={adv.id}>
+                                {adv.fullName} ({adv.role})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                          Programme Track (only changeable before student starts coursework)
+                        </label>
+                        <select
+                          value={onboardingForm.toTrack}
+                          onChange={(e) =>
+                            setOnboardingForm((f) => ({ ...f, toTrack: e.target.value as Track }))
+                          }
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#0a192f]"
+                        >
+                          {(Object.keys(TRACK_LABELS) as Track[]).map((t) => (
+                            <option key={t} value={t}>
+                              {TRACK_LABELS[t]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                          Optional Roadmap Note (included in email)
+                        </label>
+                        <textarea
+                          rows={expandedOnboardingModal ? 5 : 3}
+                          value={onboardingForm.note}
+                          onChange={(e) =>
+                            setOnboardingForm((f) => ({ ...f, note: e.target.value }))
+                          }
+                          placeholder="e.g. Your catch-up roadmap for Week 1 is ready on your dashboard."
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#0a192f]"
+                        />
+                      </div>
+
+                      <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={onboardingForm.notifyStudent}
+                          onChange={(e) =>
+                            setOnboardingForm((f) => ({ ...f, notifyStudent: e.target.checked }))
+                          }
+                        />
+                        Email student their updated start date &amp; advisor immediately
                       </label>
-                      <select
-                        value={onboardingForm.toTrack}
-                        onChange={(e) =>
-                          setOnboardingForm((f) => ({ ...f, toTrack: e.target.value as Track }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0a192f]"
-                      >
-                        {(Object.keys(TRACK_LABELS) as Track[]).map((t) => (
-                          <option key={t} value={t}>
-                            {TRACK_LABELS[t]}
-                          </option>
-                        ))}
-                      </select>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
-                        Assign 1-on-1 Tutor / Course Advisor
-                      </label>
-                      <select
-                        value={onboardingForm.assignedAdvisorId}
-                        onChange={(e) =>
-                          setOnboardingForm((f) => ({ ...f, assignedAdvisorId: e.target.value }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0a192f]"
-                      >
-                        <option value="">-- Unassigned --</option>
-                        {advisors.map((adv) => (
-                          <option key={adv.id} value={adv.id}>
-                            {adv.fullName} ({adv.role})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
-                        Optional Roadmap Note (included in email)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={onboardingForm.note}
-                        onChange={(e) =>
-                          setOnboardingForm((f) => ({ ...f, note: e.target.value }))
-                        }
-                        placeholder="e.g. Your catch-up roadmap for Week 1 is ready on your dashboard."
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0a192f]"
-                      />
-                    </div>
-
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={onboardingForm.notifyStudent}
-                        onChange={(e) =>
-                          setOnboardingForm((f) => ({ ...f, notifyStudent: e.target.checked }))
-                        }
-                      />
-                      Email student their updated start date &amp; advisor immediately
-                    </label>
-
-                    <div className="flex items-center justify-end gap-2 pt-2">
+                    <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 px-6 py-4 bg-slate-50/70 rounded-b-2xl">
                       <button
                         type="button"
                         onClick={() => setOnboardingModalStudent(null)}
-                        className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
                         disabled={savingOnboarding}
-                        className="rounded-lg bg-[#0a192f] px-4 py-2 text-xs font-bold text-white hover:bg-[#00994d] disabled:opacity-50 cursor-pointer"
+                        className="rounded-lg bg-[#0a192f] px-5 py-2 text-xs font-bold text-white hover:bg-[#00994d] disabled:opacity-50 cursor-pointer"
                       >
                         {savingOnboarding ? 'Saving...' : 'Save & Notify'}
                       </button>
@@ -4432,25 +4561,74 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
 
               {commHistoryStudent && (
-                <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-                  <div className="text-xs font-bold text-[#0a192f]">
-                    Outreach History: {commHistoryStudent.fullName}
-                  </div>
-                  <div className="space-y-2 max-h-56 overflow-y-auto">
-                    {commLogs.map((log) => (
-                      <div key={log.id} className="rounded border border-slate-100 bg-[#f8fafc] p-2.5 text-[11px]">
-                        <div className="flex justify-between font-bold text-[#0a192f]">
-                          <span>{log.channel}</span>
-                          <span className="text-slate-500">
-                            {new Date(log.sentAt).toLocaleDateString()}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-slate-600 line-clamp-3">{log.messageBody}</p>
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-6">
+                  <div
+                    className={`w-full rounded-2xl border border-slate-200 bg-white shadow-2xl flex flex-col transition-all duration-200 ${
+                      expandedCommModal
+                        ? 'max-w-6xl h-[85vh]'
+                        : 'max-w-3xl max-h-[82vh]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#0a192f]">
+                          Outreach History: {commHistoryStudent.fullName}
+                        </h3>
+                        <p className="text-xs text-slate-500">{commHistoryStudent.email}</p>
                       </div>
-                    ))}
-                    {commLogs.length === 0 && (
-                      <p className="text-xs text-slate-500">No outreach logged yet.</p>
-                    )}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedCommModal((v) => !v)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          {expandedCommModal ? (
+                            <>
+                              <Minimize2 className="w-3.5 h-3.5" />
+                              Restore
+                            </>
+                          ) : (
+                            <>
+                              <Maximize2 className="w-3.5 h-3.5" />
+                              Expand
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCommHistoryStudent(null)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                          aria-label="Close outreach history"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-6 space-y-3">
+                      {commLogs.map((log) => (
+                        <div
+                          key={log.id}
+                          className="rounded-xl border border-slate-200 bg-[#f8fafc] p-4 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#0a192f]">
+                            <span>
+                              {log.channel} {log.subject ? `· ${log.subject}` : ''}
+                            </span>
+                            <span className="text-slate-500 font-normal">
+                              {new Date(log.sentAt).toLocaleString()} · {log.deliveryStatus}
+                            </span>
+                          </div>
+                          <p className="mt-2 text-slate-700 whitespace-pre-wrap leading-relaxed">
+                            {log.messageBody}
+                          </p>
+                        </div>
+                      ))}
+                      {commLogs.length === 0 && (
+                        <p className="text-sm text-slate-500 text-center py-8">
+                          No outreach logged yet for this student.
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}

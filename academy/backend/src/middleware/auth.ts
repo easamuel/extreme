@@ -6,6 +6,7 @@ import { prisma } from '../config/prisma';
 
 export const ACCESS_COOKIE_NAME = 'es_access';
 export const REFRESH_COOKIE_NAME = 'es_refresh';
+export const ADMIN_RETURN_COOKIE_NAME = 'es_admin_return';
 
 export interface AuthUser {
   id: string;
@@ -32,12 +33,71 @@ interface JwtPayload {
   type: 'access';
 }
 
+export interface AdminReturnPayload {
+  sub: string;
+  impersonatingUserId: string;
+  type: 'admin_return';
+}
+
 export function signAccessToken(userId: string, role: UserRole): string {
   return jwt.sign({ sub: userId, role, type: 'access' } satisfies JwtPayload, env.JWT_SECRET, {
     expiresIn: `${env.ACCESS_TOKEN_TTL_MINUTES}m`,
     issuer: 'academy.extremesolutions.com.ng',
     audience: 'academy.extremesolutions.com.ng',
   });
+}
+
+export function signAdminReturnToken(adminId: string, impersonatingUserId: string): string {
+  return jwt.sign(
+    { sub: adminId, impersonatingUserId, type: 'admin_return' } satisfies AdminReturnPayload,
+    env.JWT_SECRET,
+    {
+      expiresIn: '2h',
+      issuer: 'academy.extremesolutions.com.ng',
+      audience: 'academy.extremesolutions.com.ng',
+    }
+  );
+}
+
+export function setAdminReturnCookie(res: Response, token: string): void {
+  const baseOptions = {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'strict' as const,
+    ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+  };
+  res.cookie(ADMIN_RETURN_COOKIE_NAME, token, {
+    ...baseOptions,
+    path: '/',
+    maxAge: 2 * 60 * 60 * 1000,
+  });
+}
+
+export function clearAdminReturnCookie(res: Response): void {
+  const baseOptions = {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'strict' as const,
+    ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+  };
+  res.clearCookie(ADMIN_RETURN_COOKIE_NAME, { ...baseOptions, path: '/' });
+}
+
+export function verifyAdminReturnCookie(req: Request): AdminReturnPayload | null {
+  try {
+    const token = req.cookies?.[ADMIN_RETURN_COOKIE_NAME];
+    if (!token) return null;
+    const decoded = jwt.verify(token, env.JWT_SECRET, {
+      issuer: 'academy.extremesolutions.com.ng',
+      audience: 'academy.extremesolutions.com.ng',
+    }) as Partial<AdminReturnPayload>;
+    if (decoded.type !== 'admin_return' || !decoded.sub || !decoded.impersonatingUserId) {
+      return null;
+    }
+    return decoded as AdminReturnPayload;
+  } catch {
+    return null;
+  }
 }
 
 export function setAuthCookies(res: Response, accessToken: string, refreshToken: string): void {
@@ -70,6 +130,7 @@ export function clearAuthCookies(res: Response): void {
   };
   res.clearCookie(ACCESS_COOKIE_NAME, { ...baseOptions, path: '/' });
   res.clearCookie(REFRESH_COOKIE_NAME, { ...baseOptions, path: '/api/auth' });
+  res.clearCookie(ADMIN_RETURN_COOKIE_NAME, { ...baseOptions, path: '/' });
 }
 
 /**

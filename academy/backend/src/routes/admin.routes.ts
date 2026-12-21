@@ -18,7 +18,14 @@ import {
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
-import { requireAuth, requireRole } from '../middleware/auth';
+import {
+  requireAuth,
+  requireRole,
+  setAdminReturnCookie,
+  setAuthCookies,
+  signAccessToken,
+  signAdminReturnToken,
+} from '../middleware/auth';
 import { generatePaymentReference, generateSecureToken, hashPassword, sha256Hex } from '../utils/crypto';
 import { sanitizeHttpUrl, sanitizePlainText } from '../utils/sanitize';
 import {
@@ -2210,6 +2217,54 @@ router.patch('/students/:id/track', async (req: Request, res: Response) => {
     fromTrack: student.track,
     toTrack: parsed.data.toTrack,
     cohort: targetCohort,
+  });
+});
+
+/**
+ * Admin Impersonation ("Login as Student"):
+ * Allows an ADMIN to sign into a student's account to test or verify their exact experience,
+ * while preserving a signed HTTP-only admin-return cookie for 1-click restoration.
+ */
+router.post('/students/:id/impersonate', async (req: Request, res: Response) => {
+  const studentId = String(req.params.id);
+  const student = await prisma.user.findUnique({
+    where: { id: studentId },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      role: true,
+      track: true,
+      enrollmentStatus: true,
+      cohortId: true,
+    },
+  });
+
+  if (!student || student.role !== UserRole.STUDENT) {
+    res.status(404).json({ error: 'Student account not found.' });
+    return;
+  }
+
+  const adminReturnToken = signAdminReturnToken(req.user!.id, student.id);
+  const studentAccessToken = signAccessToken(student.id, student.role);
+  const rawRefresh = generateSecureToken(48);
+
+  await prisma.refreshToken.create({
+    data: {
+      userId: student.id,
+      tokenHash: sha256Hex(rawRefresh),
+      expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      userAgent: `[Admin Impersonation by ${req.user!.email}] ${req.header('user-agent') || ''}`.slice(0, 500),
+      ipAddress: req.ip?.slice(0, 64) ?? null,
+    },
+  });
+
+  setAdminReturnCookie(res, adminReturnToken);
+  setAuthCookies(res, studentAccessToken, rawRefresh);
+
+  res.json({
+    impersonating: true,
+    student,
   });
 });
 

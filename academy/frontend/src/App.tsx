@@ -1,5 +1,5 @@
-import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
@@ -98,6 +98,45 @@ const ScrollToTop: React.FC = () => {
   return null;
 };
 
+const ImpersonationBanner: React.FC = () => {
+  const { user, impersonating, stopImpersonation } = useAuth();
+  const navigate = useNavigate();
+  const [returning, setReturning] = useState(false);
+
+  if (!impersonating || !user) return null;
+
+  const handleReturn = async () => {
+    setReturning(true);
+    try {
+      await stopImpersonation();
+      navigate('/admin', { replace: true });
+    } catch {
+      setReturning(false);
+    }
+  };
+
+  return (
+    <div className="sticky top-0 z-[100] bg-[#0a192f] text-white border-b-2 border-[#00ff88] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex items-center gap-2">
+        <span className="inline-flex items-center rounded-full bg-[#00ff88]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#00ff88]">
+          Admin View
+        </span>
+        <span>
+          Logged in as <strong>{user.fullName}</strong> ({user.email})
+        </span>
+      </div>
+      <button
+        type="button"
+        disabled={returning}
+        onClick={handleReturn}
+        className="rounded-lg bg-[#00ff88] px-3 py-1 text-xs font-bold text-[#0a192f] hover:bg-white transition-colors disabled:opacity-50 cursor-pointer"
+      >
+        {returning ? 'Returning...' : 'Return to Admin Dashboard'}
+      </button>
+    </div>
+  );
+};
+
 export const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const isWorkspaceRoute =
@@ -108,6 +147,7 @@ export const AppShell: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-white">
       <ScrollToTop />
+      <ImpersonationBanner />
       {!isWorkspaceRoute && <Navbar />}
       <main className={isWorkspaceRoute ? 'flex-1' : 'flex-1 pt-[76px] sm:pt-[84px]'}>
         <Suspense fallback={<RouteLoader />}>

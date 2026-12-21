@@ -47,7 +47,9 @@ export interface AuthUser {
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
+  impersonating: boolean;
   refreshUser: () => Promise<AuthUser | null>;
+  stopImpersonation: () => Promise<AuthUser | null>;
   login: (email: string, password: string) => Promise<AuthUser>;
   register: (payload: {
     fullName: string;
@@ -64,18 +66,22 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [impersonating, setImpersonating] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await apiRequest<{ authenticated: boolean; user: AuthUser | null }>(
-        '/auth/session',
-        { skipAuthRefresh: true }
-      );
+      const res = await apiRequest<{
+        authenticated: boolean;
+        user: AuthUser | null;
+        impersonating?: boolean;
+      }>('/auth/session', { skipAuthRefresh: true });
       setUser(res.user ?? null);
+      setImpersonating(Boolean(res.impersonating));
       return res.user ?? null;
     } catch {
       setUser(null);
+      setImpersonating(false);
       return null;
     } finally {
       setLoading(false);
@@ -86,12 +92,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void refreshUser();
   }, [refreshUser]);
 
+  const stopImpersonation = useCallback(async () => {
+    const res = await apiRequest<{ restored: boolean; user: AuthUser }>('/auth/stop-impersonation', {
+      method: 'POST',
+    });
+    setUser(res.user);
+    setImpersonating(false);
+    return res.user;
+  }, []);
+
   const login = async (email: string, password: string) => {
     const res = await apiRequest<{ user: AuthUser }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
     setUser(res.user);
+    setImpersonating(false);
     return res.user;
   };
 
@@ -108,6 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       body: JSON.stringify(payload),
     });
     setUser(res.user);
+    setImpersonating(false);
     return res.user;
   };
 
@@ -116,11 +133,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await apiRequest('/auth/logout', { method: 'POST' });
     } finally {
       setUser(null);
+      setImpersonating(false);
     }
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, refreshUser, login, register, logout }}>
+    <AuthContext.Provider
+      value={{ user, loading, impersonating, refreshUser, stopImpersonation, login, register, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );

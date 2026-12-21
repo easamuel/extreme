@@ -13,11 +13,13 @@ import {
 import { formatNigerianWhatsAppNumber, sanitizePlainText } from '../utils/sanitize';
 import {
   ACCESS_COOKIE_NAME,
+  clearAdminReturnCookie,
   clearAuthCookies,
   REFRESH_COOKIE_NAME,
   requireAuth,
   setAuthCookies,
   signAccessToken,
+  verifyAdminReturnCookie,
 } from '../middleware/auth';
 import { authRateLimiter, CSRF_COOKIE_NAME } from '../middleware/security';
 import { sendEmailVerificationEmail } from '../services/email.service';
@@ -465,10 +467,75 @@ router.get('/session', async (req: Request, res: Response) => {
       },
     });
 
-    res.json({ authenticated: Boolean(user), user: user ?? null });
+    const adminReturn = verifyAdminReturnCookie(req);
+    const impersonating = Boolean(adminReturn && user && adminReturn.impersonatingUserId === user.id);
+
+    res.json({ authenticated: Boolean(user), user: user ?? null, impersonating });
   } catch {
-    res.json({ authenticated: false, user: null });
+    res.json({ authenticated: false, user: null, impersonating: false });
   }
+});
+
+/**
+ * Restore the original Admin session after impersonating a student.
+ */
+router.post('/stop-impersonation', async (req: Request, res: Response) => {
+  const adminReturn = verifyAdminReturnCookie(req);
+  if (!adminReturn) {
+    clearAdminReturnCookie(res);
+    res.status(401).json({ error: 'No active admin impersonation session found.' });
+    return;
+  }
+
+  const admin = await prisma.user.findUnique({
+    where: { id: adminReturn.sub },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      phoneNumber: true,
+      whatsappNumber: true,
+      role: true,
+      track: true,
+      enrollmentStatus: true,
+      cohortId: true,
+      emailVerifiedAt: true,
+      accessBlockedReason: true,
+      lastLoginAt: true,
+      createdAt: true,
+    },
+  });
+
+  if (!admin || admin.role !== UserRole.ADMIN) {
+    clearAuthCookies(res);
+    res.status(403).json({ error: 'Admin account is no longer valid.' });
+    return;
+  }
+
+  const currentRefresh = req.cookies?.[REFRESH_COOKIE_NAME];
+  if (currentRefresh) {
+    await prisma.refreshToken.updateMany({
+      where: { tokenHash: sha256Hex(currentRefresh), revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  const rawRefresh = generateSecureToken(48);
+  await prisma.refreshToken.create({
+    data: {
+      userId: admin.id,
+      tokenHash: sha256Hex(rawRefresh),
+      expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000),
+      userAgent: req.header('user-agent')?.slice(0, 500) ?? null,
+      ipAddress: req.ip?.slice(0, 64) ?? null,
+    },
+  });
+
+  const adminAccessToken = signAccessToken(admin.id, admin.role);
+  clearAdminReturnCookie(res);
+  setAuthCookies(res, adminAccessToken, rawRefresh);
+
+  res.json({ restored: true, user: admin });
 });
 
 router.get('/me', requireAuth, async (req: Request, res: Response) => {
@@ -508,7 +575,10 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
     return;
   }
 
-  res.json({ user });
+  const adminReturn = verifyAdminReturnCookie(req);
+  const impersonating = Boolean(adminReturn && adminReturn.impersonatingUserId === user.id);
+
+  res.json({ user, impersonating });
 });
 
 /**
@@ -543,7 +613,10 @@ router.get('/users/:id', requireAuth, async (req: Request, res: Response) => {
     return;
   }
 
-  res.json({ user });
+  const adminReturn = verifyAdminReturnCookie(req);
+  const impersonating = Boolean(adminReturn && adminReturn.impersonatingUserId === user.id);
+
+  res.json({ user, impersonating });
 });
 
 const acceptTutorInviteSchema = z.object({
