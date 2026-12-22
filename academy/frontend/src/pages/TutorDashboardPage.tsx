@@ -1111,7 +1111,7 @@ export const TutorDashboardPage: React.FC = () => {
 
           {/* VIEW 3: MY COHORTS & MODULE PUBLISHING */}
           {activeView === 'courses' && data && (
-            <div className="grid lg:grid-cols-2 gap-6">
+            <div className="space-y-6">
               <form
                 onSubmit={handleSaveModule}
                 className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 h-fit"

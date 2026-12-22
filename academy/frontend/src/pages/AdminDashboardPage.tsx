@@ -2541,8 +2541,8 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid lg:grid-cols-[1.05fr_1.35fr] gap-6">
-              {/* LEFT: ACTIVE COMPILER FORM */}
+            <div className="space-y-6">
+              {/* TOP: ACTIVE COMPILER FORM */}
               <div className="space-y-5">
                 {compilerTool === 'module' && (
                   <form
