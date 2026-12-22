@@ -2147,31 +2147,39 @@ export const StudentDashboardPage: React.FC = () => {
                                 : `Mark Lesson Complete (${lessonPercent}% Done)`}
                         </button>
 
-                        {isCurrentItemDone && activeTopicAssessments.length > 0 ? (
-                          activeTopicAssessments.map((ex) => (
-                            <Link
-                              key={ex.id}
-                              to={`/exams/${ex.id}`}
-                              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold ${
-                                ex.kind === 'TEST'
-                                  ? 'bg-[#0a192f] text-[#00ff88] hover:bg-[#1e3a5f]'
-                                  : 'border border-[#0a192f] bg-white text-[#0a192f] hover:bg-[#0a192f] hover:text-white'
-                              }`}
-                            >
-                              <ShieldCheck className="w-4 h-4" />
-                              {ex.attempt && ex.attempt.status !== 'IN_PROGRESS'
-                                ? `Review ${ex.kind === 'TEST' ? 'Test' : 'Quiz'} (${ex.attempt.scorePercent ?? 0}%)`
-                                : `Take Topic ${ex.kind === 'TEST' ? 'Test' : 'Quiz'}`}
-                            </Link>
-                          ))
+                        {activeTopicAssessments.length > 0 ? (
+                          activeTopicAssessments.map((ex) => {
+                            const kindLabel = ex.kind === 'TEST' ? 'Test' : 'Quiz';
+                            const shortTitle =
+                              activeTopicAssessments.length > 1
+                                ? ` · ${ex.title.length > 26 ? `${ex.title.slice(0, 26)}…` : ex.title}`
+                                : '';
+                            return (
+                              <Link
+                                key={ex.id}
+                                to={`/exams/${ex.id}`}
+                                title={ex.title}
+                                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold ${
+                                  ex.kind === 'TEST'
+                                    ? 'bg-[#0a192f] text-[#00ff88] hover:bg-[#1e3a5f]'
+                                    : 'border border-[#0a192f] bg-white text-[#0a192f] hover:bg-[#0a192f] hover:text-white'
+                                }`}
+                              >
+                                <ShieldCheck className="w-4 h-4 flex-shrink-0" />
+                                {ex.attempt && ex.attempt.status !== 'IN_PROGRESS'
+                                  ? `Review ${kindLabel} (${ex.attempt.scorePercent ?? 0}%)${shortTitle}`
+                                  : `Take ${kindLabel}${shortTitle}`}
+                              </Link>
+                            );
+                          })
                         ) : (
-                          isCurrentItemDone &&
                           nextQuizForModule && (
                             <Link
                               to={`/exams/${nextQuizForModule.id}`}
+                              title={nextQuizForModule.title}
                               className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-[#00ff88] hover:bg-[#1e3a5f]"
                             >
-                              <ShieldCheck className="w-4 h-4" />
+                              <ShieldCheck className="w-4 h-4 flex-shrink-0" />
                               {nextQuizForModule.attempt &&
                               nextQuizForModule.attempt.status !== 'IN_PROGRESS'
                                 ? `Review Quiz (${nextQuizForModule.attempt.scorePercent ?? 0}%)`
