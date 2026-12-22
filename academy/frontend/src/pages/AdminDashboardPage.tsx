@@ -268,6 +268,13 @@ export const AdminDashboardPage: React.FC = () => {
   const [expandedOnboardingModal, setExpandedOnboardingModal] = useState(false);
   const [expandedCommModal, setExpandedCommModal] = useState(false);
   const [impersonatingStudentId, setImpersonatingStudentId] = useState<string | null>(null);
+  const [creatingQuiz, setCreatingQuiz] = useState(false);
+  const compilerFormRef = useRef<HTMLDivElement | null>(null);
+  const scrollToCompilerForm = () => {
+    setTimeout(() => {
+      compilerFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
   const [cohorts, setCohorts] = useState<CohortRow[]>([]);
@@ -1041,8 +1048,18 @@ export const AdminDashboardPage: React.FC = () => {
     e.preventDefault();
     setError('');
     setBanner('');
-    const targetCohortId = quizForm.cohortId || selectedCohortId;
+    const targetCohortId = quizForm.cohortId || selectedCohortId || cohorts[0]?.id || '';
+    if (!targetCohortId) {
+      setError('Please select an Active Cohort first.');
+      return;
+    }
+    setCreatingQuiz(true);
     try {
+      const cleanDesc =
+        quizForm.description.trim() ||
+        (quizForm.kind === 'TEST'
+          ? 'Timed topic checkpoint test. Complete all questions before the timer ends.'
+          : 'Complete all questions carefully before submitting.');
       const res = await apiRequest<{ assessment: { id: string; title: string } }>(
         '/admin/assessments',
         {
@@ -1052,8 +1069,8 @@ export const AdminDashboardPage: React.FC = () => {
             moduleId: quizForm.moduleId || undefined,
             topicId: quizForm.topicId || undefined,
             kind: quizForm.kind,
-            title: quizForm.title,
-            description: quizForm.description,
+            title: quizForm.title.trim(),
+            description: cleanDesc,
             durationMinutes: Number(quizForm.durationMinutes || 15),
             passingScorePercent: Number(quizForm.passingScorePercent || 70),
             maxTabViolations: Number(quizForm.maxTabViolations || 2),
@@ -1075,16 +1092,19 @@ export const AdminDashboardPage: React.FC = () => {
         setStagedExcelQuestions([]);
       }
 
+      const kindLabel = quizForm.kind === 'TEST' ? 'Test' : 'Quiz';
       setBanner(
         importedCount > 0
-          ? `Quiz "${res.assessment.title}" created with ${importedCount} imported question(s)!`
-          : `Quiz "${res.assessment.title}" created! Add questions below.`
+          ? `${kindLabel} "${res.assessment.title}" created with ${importedCount} imported question(s)!`
+          : `${kindLabel} "${res.assessment.title}" created! Add or upload questions below.`
       );
       setQuizForm((f) => ({ ...f, cohortId: targetCohortId, title: '', description: '' }));
       await loadCore();
       await loadQuizQuestions(res.assessment.id);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to create quiz.');
+      setError(err instanceof ApiError ? err.message : 'Unable to create quiz or test.');
+    } finally {
+      setCreatingQuiz(false);
     }
   };
 
@@ -2562,7 +2582,7 @@ export const AdminDashboardPage: React.FC = () => {
 
             <div className="space-y-6">
               {/* TOP: ACTIVE COMPILER FORM */}
-              <div className="space-y-5">
+              <div ref={compilerFormRef} className="space-y-5 scroll-mt-20">
                 {compilerTool === 'module' && (
                   <form
                     onSubmit={handleCreateModule}
@@ -3018,8 +3038,7 @@ export const AdminDashboardPage: React.FC = () => {
                       />
                       <textarea
                         rows={2}
-                        required
-                        placeholder="Brief instructions for students..."
+                        placeholder="Brief instructions for students (optional — defaults automatically if left blank)..."
                         value={quizForm.description}
                         onChange={(e) =>
                           setQuizForm((f) => ({ ...f, description: e.target.value }))
@@ -3137,11 +3156,14 @@ export const AdminDashboardPage: React.FC = () => {
 
                       <button
                         type="submit"
-                        className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] cursor-pointer"
+                        disabled={creatingQuiz}
+                        className="w-full rounded-xl bg-[#0a192f] py-2.5 text-xs font-bold text-white hover:bg-[#00994d] disabled:opacity-60 cursor-pointer"
                       >
-                        {stagedExcelQuestions.length > 0
-                          ? `Create & Publish Quiz with ${stagedExcelQuestions.length} Questions`
-                          : 'Create & Publish Quiz'}
+                        {creatingQuiz
+                          ? 'Creating & Publishing...'
+                          : stagedExcelQuestions.length > 0
+                            ? `Create & Publish ${quizForm.kind === 'TEST' ? 'Test' : 'Quiz'} with ${stagedExcelQuestions.length} Questions`
+                            : `Create & Publish ${quizForm.kind === 'TEST' ? 'Topic Test' : 'Topic Quiz'}`}
                       </button>
                     </form>
 
@@ -3612,7 +3634,10 @@ export const AdminDashboardPage: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleEditModuleClick(activeCohort.id, m)}
+                                onClick={() => {
+                                  handleEditModuleClick(activeCohort.id, m);
+                                  scrollToCompilerForm();
+                                }}
                                 className="rounded border border-[#0a192f] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white cursor-pointer"
                               >
                                 Edit Week
@@ -3626,6 +3651,10 @@ export const AdminDashboardPage: React.FC = () => {
                                     moduleId: m.id,
                                   }));
                                   setCompilerTool('assignment');
+                                  setBanner(
+                                    `Ready to add an Assignment / Project for Week ${m.weekNumber}: ${m.title}.`
+                                  );
+                                  scrollToCompilerForm();
                                 }}
                                 className="rounded bg-[#0a192f] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#00994d] cursor-pointer"
                               >
@@ -3638,9 +3667,18 @@ export const AdminDashboardPage: React.FC = () => {
                                     ...f,
                                     cohortId: activeCohort.id,
                                     moduleId: m.id,
+                                    topicId: '',
+                                    kind: 'QUIZ',
                                     title: `Week ${m.weekNumber} Quiz — ${m.title}`,
+                                    description:
+                                      f.description ||
+                                      'Complete all questions carefully before submitting.',
                                   }));
                                   setCompilerTool('quiz');
+                                  setBanner(
+                                    `Ready to create Week ${m.weekNumber} Quiz — upload your Excel file below and click Create & Publish.`
+                                  );
+                                  scrollToCompilerForm();
                                 }}
                                 className="rounded border border-[#00994d] bg-white px-2 py-0.5 text-[10px] font-bold text-[#00994d] hover:bg-emerald-50 cursor-pointer"
                               >
@@ -3709,9 +3747,16 @@ export const AdminDashboardPage: React.FC = () => {
                                             moduleId: m.id,
                                             topicId: topic.id,
                                             kind: 'QUIZ',
+                                            durationMinutes: '10',
                                             title: `Week ${m.weekNumber} · Topic ${topic.orderIndex} Quiz — ${topic.title}`,
+                                            description:
+                                              'Complete all questions carefully before submitting.',
                                           }));
                                           setCompilerTool('quiz');
+                                          setBanner(
+                                            `Ready to create Topic Quiz for "${topic.title}" — upload your Excel file and click Create & Publish.`
+                                          );
+                                          scrollToCompilerForm();
                                         }}
                                         className="rounded bg-emerald-50 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
                                       >
@@ -3726,9 +3771,16 @@ export const AdminDashboardPage: React.FC = () => {
                                             moduleId: m.id,
                                             topicId: topic.id,
                                             kind: 'TEST',
+                                            durationMinutes: '25',
                                             title: `Week ${m.weekNumber} · Topic ${topic.orderIndex} Test — ${topic.title}`,
+                                            description:
+                                              'Timed topic checkpoint test. Complete all questions before the timer ends.',
                                           }));
                                           setCompilerTool('quiz');
+                                          setBanner(
+                                            `Ready to create Topic Test for "${topic.title}" — upload your Excel file and click Create & Publish.`
+                                          );
+                                          scrollToCompilerForm();
                                         }}
                                         className="rounded bg-[#0a192f] px-2 py-0.5 text-[10px] font-bold text-[#00ff88] hover:bg-[#1e3a5f] cursor-pointer"
                                       >

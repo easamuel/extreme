@@ -732,7 +732,7 @@ const assessmentCreateSchema = z.object({
   topicId: z.string().optional().or(z.literal('')),
   kind: z.nativeEnum(AssessmentKind).default(AssessmentKind.QUIZ),
   title: z.string().min(2).max(200),
-  description: z.string().min(3).max(3000),
+  description: z.string().max(3000).optional().or(z.literal('')),
   durationMinutes: z.number().int().min(2).max(240),
   passingScorePercent: z.number().int().min(1).max(100).default(70),
   startWindow: z.string().optional().or(z.literal('')),
@@ -770,7 +770,9 @@ router.post('/assessments', async (req: Request, res: Response) => {
       topicId: resolvedTopicId,
       kind: parsed.data.kind,
       title: sanitizePlainText(parsed.data.title),
-      description: sanitizePlainText(parsed.data.description),
+      description:
+        sanitizePlainText(parsed.data.description || '') ||
+        'Complete all questions carefully within the allotted time.',
       durationMinutes: parsed.data.durationMinutes,
       passingScorePercent: parsed.data.passingScorePercent,
       startWindow: startDate,
