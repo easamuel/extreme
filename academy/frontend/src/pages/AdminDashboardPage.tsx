@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   Award,
   BookOpen,
+  CheckCircle2,
   ChevronRight,
   ClipboardCheck,
   CreditCard,
@@ -11,6 +12,7 @@ import {
   Eye,
   GraduationCap,
   LayoutDashboard,
+  Lock,
   LogIn,
   LogOut,
   Mail,
@@ -23,6 +25,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Tag,
+  Unlock,
   Upload,
   Users,
   X,
@@ -32,6 +35,7 @@ import { AdminTrackChangePanel } from '../components/AdminTrackChangePanel';
 import { ApiError, apiRequest, formatNgn, uploadClassVideoFile, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
+import { StudentProgressionModal } from '../components/StudentProgressionModal';
 import { TopicStudioModal, type ModuleTopicItem } from '../components/TopicStudioModal';
 import {
   downloadQuizExcelTemplate,
@@ -123,6 +127,8 @@ interface CohortRow {
     replayVideoUrl: string | null;
     slideResourceUrl: string | null;
     isPublished: boolean;
+    isLocked?: boolean;
+    isCompleted?: boolean;
     topics?: Array<
       ModuleTopicItem & {
         assessments?: Array<{
@@ -268,6 +274,10 @@ export const AdminDashboardPage: React.FC = () => {
   const [expandedOnboardingModal, setExpandedOnboardingModal] = useState(false);
   const [expandedCommModal, setExpandedCommModal] = useState(false);
   const [impersonatingStudentId, setImpersonatingStudentId] = useState<string | null>(null);
+  const [progressionStudent, setProgressionStudent] = useState<{
+    id: string;
+    fullName: string;
+  } | null>(null);
   const [creatingQuiz, setCreatingQuiz] = useState(false);
   const compilerFormRef = useRef<HTMLDivElement | null>(null);
   const scrollToCompilerForm = () => {
@@ -3618,6 +3628,73 @@ export const AdminDashboardPage: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
+                                onClick={async () => {
+                                  setError('');
+                                  try {
+                                    await apiRequest(`/admin/modules/${m.id}/status`, {
+                                      method: 'PATCH',
+                                      body: JSON.stringify({ isLocked: !m.isLocked }),
+                                    });
+                                    setBanner(
+                                      `Week ${m.weekNumber} ${m.isLocked ? 'unlocked' : 'locked'} for this cohort.`
+                                    );
+                                    await loadCore();
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof ApiError
+                                        ? err.message
+                                        : 'Unable to update week lock status.'
+                                    );
+                                  }
+                                }}
+                                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold border cursor-pointer ${
+                                  m.isLocked
+                                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:border-[#0a192f]'
+                                }`}
+                              >
+                                {m.isLocked ? (
+                                  <>
+                                    <Unlock className="w-3 h-3" /> Unlock
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="w-3 h-3" /> Lock
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setError('');
+                                  try {
+                                    await apiRequest(`/admin/modules/${m.id}/status`, {
+                                      method: 'PATCH',
+                                      body: JSON.stringify({ isCompleted: !m.isCompleted }),
+                                    });
+                                    setBanner(
+                                      `Week ${m.weekNumber} marked ${m.isCompleted ? 'In Progress' : 'Completed'} for this cohort.`
+                                    );
+                                    await loadCore();
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof ApiError
+                                        ? err.message
+                                        : 'Unable to update week completion.'
+                                    );
+                                  }
+                                }}
+                                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                                  m.isCompleted
+                                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                    : 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                                }`}
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                {m.isCompleted ? 'Completed' : 'Mark Done'}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() =>
                                   setTopicStudio({
                                     cohortCode: activeCohort.code,
@@ -3738,6 +3815,75 @@ export const AdminDashboardPage: React.FC = () => {
                                       </div>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          setError('');
+                                          try {
+                                            await apiRequest(`/admin/topics/${topic.id}/status`, {
+                                              method: 'PATCH',
+                                              body: JSON.stringify({ isLocked: !topic.isLocked }),
+                                            });
+                                            setBanner(
+                                              `Topic "${topic.title}" ${topic.isLocked ? 'unlocked' : 'locked'} for this cohort.`
+                                            );
+                                            await loadCore();
+                                          } catch (err) {
+                                            setError(
+                                              err instanceof ApiError
+                                                ? err.message
+                                                : 'Unable to update topic lock.'
+                                            );
+                                          }
+                                        }}
+                                        className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold border cursor-pointer ${
+                                          topic.isLocked
+                                            ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                            : 'border-slate-300 bg-white text-slate-700 hover:border-[#0a192f]'
+                                        }`}
+                                      >
+                                        {topic.isLocked ? (
+                                          <>
+                                            <Unlock className="w-3 h-3" /> Unlock
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Lock className="w-3 h-3" /> Lock
+                                          </>
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          setError('');
+                                          try {
+                                            await apiRequest(`/admin/topics/${topic.id}/status`, {
+                                              method: 'PATCH',
+                                              body: JSON.stringify({
+                                                isCompleted: !topic.isCompleted,
+                                              }),
+                                            });
+                                            setBanner(
+                                              `Topic "${topic.title}" marked ${topic.isCompleted ? 'In Progress' : 'Completed'} for this cohort.`
+                                            );
+                                            await loadCore();
+                                          } catch (err) {
+                                            setError(
+                                              err instanceof ApiError
+                                                ? err.message
+                                                : 'Unable to update topic completion.'
+                                            );
+                                          }
+                                        }}
+                                        className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                                          topic.isCompleted
+                                            ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                            : 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                                        }`}
+                                      >
+                                        <CheckCircle2 className="w-3 h-3" />
+                                        {topic.isCompleted ? 'Done' : 'Mark Done'}
+                                      </button>
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -4309,6 +4455,17 @@ export const AdminDashboardPage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProgressionStudent({ id: st.id, fullName: st.fullName })
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-[#0a192f] bg-white px-2.5 py-1 text-[10px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white cursor-pointer"
+                            title="Manage this student's individual course progress & locks"
+                          >
+                            <Lock className="w-3 h-3" />
+                            Progress &amp; Locks
+                          </button>
                           <button
                             type="button"
                             disabled={impersonatingStudentId === st.id}
@@ -4918,6 +5075,14 @@ export const AdminDashboardPage: React.FC = () => {
             setBanner(msg);
             await loadCore();
           }}
+        />
+      )}
+      {progressionStudent && (
+        <StudentProgressionModal
+          role="admin"
+          studentId={progressionStudent.id}
+          studentName={progressionStudent.fullName}
+          onClose={() => setProgressionStudent(null)}
         />
       )}
     </div>

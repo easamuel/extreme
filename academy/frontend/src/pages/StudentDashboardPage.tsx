@@ -51,6 +51,8 @@ interface ModuleTopicItem {
   slideImages?: TopicSlideImage[];
   videoUrl: string | null;
   videoExpiresAt?: string | null;
+  isLocked?: boolean;
+  isCompleted?: boolean;
 }
 
 interface ModuleItem {
@@ -63,6 +65,8 @@ interface ModuleItem {
   replayVideoUrl: string | null;
   replayExpiresAt?: string | null;
   slideResourceUrl: string | null;
+  isLocked?: boolean;
+  isCompleted?: boolean;
   topics?: ModuleTopicItem[];
 }
 
@@ -246,7 +250,6 @@ export const StudentDashboardPage: React.FC = () => {
   const [courseStageMode, setCourseStageMode] = useState<'outline' | 'notes' | 'pdf' | 'video'>('pdf');
   const [completedModuleIds, setCompletedModuleIds] = useState<string[]>([]);
   const [completedTopicIds, setCompletedTopicIds] = useState<string[]>([]);
-  const [markingComplete, setMarkingComplete] = useState(false);
   const [completionStatusMsg, setCompletionStatusMsg] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -416,105 +419,6 @@ export const StudentDashboardPage: React.FC = () => {
       setError(err instanceof ApiError ? err.message : 'Unable to upload screenshot.');
     } finally {
       setUploadingScreenshotId(null);
-    }
-  };
-
-  const handleToggleModuleComplete = async (moduleId: string) => {
-    const isCurrentlyDone = completedModuleIds.includes(moduleId);
-    setMarkingComplete(true);
-    setCompletionStatusMsg(null);
-    setError('');
-    try {
-      const res = await apiRequest<{
-        completed: boolean;
-        completedModuleIds: string[];
-        lessonProgressPercent: number;
-        modulesCompleted: number;
-        modulesTotal: number;
-        overallProgressPercent: number;
-      }>(`/student/modules/${moduleId}/complete`, {
-        method: 'POST',
-        body: JSON.stringify({ completed: !isCurrentlyDone }),
-      });
-      setCompletedModuleIds(res.completedModuleIds);
-      setOverview((prev) =>
-        prev
-          ? {
-              ...prev,
-              completedModuleIds: res.completedModuleIds,
-              progress: {
-                ...prev.progress,
-                modulesCompleted: res.modulesCompleted,
-                modulesTotal: res.modulesTotal,
-                overallProgressPercent: res.overallProgressPercent,
-              },
-            }
-          : prev
-      );
-      const msg = res.completed
-        ? `Lesson marked complete! Course reading progress: ${res.lessonProgressPercent}%.`
-        : 'Lesson marked incomplete.';
-      setFeedbackBanner(msg);
-      setCompletionStatusMsg({ type: 'success', text: msg });
-      await loadAll({ silent: true });
-    } catch (err) {
-      const errMsg =
-        err instanceof ApiError ? err.message : 'Unable to update lesson completion.';
-      setError(errMsg);
-      setCompletionStatusMsg({ type: 'error', text: errMsg });
-    } finally {
-      setMarkingComplete(false);
-    }
-  };
-
-  const handleToggleTopicComplete = async (topicId: string) => {
-    const isCurrentlyDone = completedTopicIds.includes(topicId);
-    setMarkingComplete(true);
-    setCompletionStatusMsg(null);
-    setError('');
-    try {
-      const res = await apiRequest<{
-        completed: boolean;
-        completedTopicIds: string[];
-        completedModuleIds: string[];
-        lessonProgressPercent: number;
-        modulesCompleted: number;
-        modulesTotal: number;
-        overallProgressPercent: number;
-      }>(`/student/topics/${topicId}/complete`, {
-        method: 'POST',
-        body: JSON.stringify({ completed: !isCurrentlyDone }),
-      });
-      setCompletedTopicIds(res.completedTopicIds);
-      setCompletedModuleIds(res.completedModuleIds);
-      setOverview((prev) =>
-        prev
-          ? {
-              ...prev,
-              completedTopicIds: res.completedTopicIds,
-              completedModuleIds: res.completedModuleIds,
-              progress: {
-                ...prev.progress,
-                modulesCompleted: res.modulesCompleted,
-                modulesTotal: res.modulesTotal,
-                overallProgressPercent: res.overallProgressPercent,
-              },
-            }
-          : prev
-      );
-      const msg = res.completed
-        ? `Topic completed! Course progress: ${res.lessonProgressPercent}%.`
-        : 'Topic marked incomplete.';
-      setFeedbackBanner(msg);
-      setCompletionStatusMsg({ type: 'success', text: msg });
-      await loadAll({ silent: true });
-    } catch (err) {
-      const errMsg =
-        err instanceof ApiError ? err.message : 'Unable to update topic completion.';
-      setError(errMsg);
-      setCompletionStatusMsg({ type: 'error', text: errMsg });
-    } finally {
-      setMarkingComplete(false);
     }
   };
 
@@ -1394,34 +1298,23 @@ export const StudentDashboardPage: React.FC = () => {
             const allTopics = overview.modules.flatMap((m) => m.topics || []);
             const hasTopics = allTopics.length > 0;
 
-            // Sequential Lock Helpers: a Topic is finished when marked complete AND all attached quizzes/tests (if any) are passed
-            const isTopicFinished = (t: ModuleTopicItem): boolean => {
-              if (!completedTopicIds.includes(t.id)) return false;
-              const linked = assessments.filter((ex) => ex.topicId === t.id);
-              return linked.every((ex) => Boolean(ex.attempt?.passed));
-            };
+            // Tutor / Admin Controlled Lock & Completion Helpers
+            const isTopicFinished = (t: ModuleTopicItem): boolean =>
+              Boolean(t.isCompleted || completedTopicIds.includes(t.id));
 
-            const isWeekFinished = (m: ModuleItem): boolean => {
-              if (m.topics && m.topics.length > 0) {
-                if (!m.topics.every((t) => isTopicFinished(t))) return false;
-              } else if (!completedModuleIds.includes(m.id)) {
-                return false;
-              }
-              const weekOnlyAssessments = assessments.filter(
-                (ex) => !ex.topicId && ex.moduleId === m.id
-              );
-              return weekOnlyAssessments.every((ex) => Boolean(ex.attempt?.passed));
-            };
+            const isWeekFinished = (m: ModuleItem): boolean =>
+              Boolean(m.isCompleted || completedModuleIds.includes(m.id));
 
             const isWeekUnlocked = (weekIdx: number): boolean => {
-              if (weekIdx <= 0) return true;
-              return overview.modules.slice(0, weekIdx).every((prev) => isWeekFinished(prev));
+              const target = overview.modules[weekIdx];
+              if (!target) return false;
+              return !target.isLocked;
             };
 
             const isTopicUnlocked = (topicId: string): boolean => {
-              const flatIdx = allTopics.findIndex((t) => t.id === topicId);
-              if (flatIdx <= 0) return true;
-              return isTopicFinished(allTopics[flatIdx - 1]);
+              const target = allTopics.find((t) => t.id === topicId);
+              if (!target) return false;
+              return !target.isLocked;
             };
 
             const activeTopic =
@@ -2123,29 +2016,22 @@ export const StudentDashboardPage: React.FC = () => {
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
-                        <button
-                          type="button"
-                          disabled={markingComplete}
-                          onClick={() =>
-                            void (activeTopic
-                              ? handleToggleTopicComplete(activeTopic.id)
-                              : handleToggleModuleComplete(selectedReplay.id))
-                          }
-                          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold border transition-colors cursor-pointer ${
+                        <span
+                          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold border ${
                             isCurrentItemDone
-                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                              : 'border-[#00994d] bg-[#00994d] text-white hover:bg-[#007d3f]'
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                              : 'border-slate-200 bg-white text-slate-600'
                           }`}
                         >
-                          <CheckCircle2 className="w-4 h-4" />
-                          {markingComplete
-                            ? 'Updating...'
-                            : isCurrentItemDone
-                              ? `Completed (${lessonPercent}% Done)`
-                              : activeTopic
-                                ? `Mark Topic Complete (${lessonPercent}% Done)`
-                                : `Mark Lesson Complete (${lessonPercent}% Done)`}
-                        </button>
+                          <CheckCircle2
+                            className={`w-4 h-4 ${
+                              isCurrentItemDone ? 'text-[#00994d]' : 'text-slate-400'
+                            }`}
+                          />
+                          {isCurrentItemDone
+                            ? `Completed · Verified by Tutor (${lessonPercent}% Done)`
+                            : `In Progress · Managed by Tutor (${lessonPercent}% Done)`}
+                        </span>
 
                         {activeTopicAssessments.length > 0 ? (
                           activeTopicAssessments.map((ex) => {

@@ -11,11 +11,13 @@ import {
   ExternalLink,
   Eye,
   LayoutDashboard,
+  Lock,
   LogOut,
   Megaphone,
   Menu,
   PlusCircle,
   ShieldCheck,
+  Unlock,
   Upload,
   User,
   Users,
@@ -26,6 +28,7 @@ import { useAuth } from '../context/AuthContext';
 import { ApiError, apiRequest, uploadClassVideoFile, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
+import { StudentProgressionModal } from '../components/StudentProgressionModal';
 import { TopicStudioModal, type ModuleTopicItem } from '../components/TopicStudioModal';
 import {
   downloadQuizExcelTemplate,
@@ -71,6 +74,8 @@ interface TutorModule {
   replayVideoUrl: string | null;
   slideResourceUrl: string | null;
   isPublished: boolean;
+  isLocked?: boolean;
+  isCompleted?: boolean;
   cohort: { id: string; name: string; code: string };
   topics?: ModuleTopicItem[];
   _count: { assignments: number };
@@ -247,6 +252,10 @@ export const TutorDashboardPage: React.FC = () => {
   } | null>(null);
   const [importingExcel, setImportingExcel] = useState(false);
   const [showQuizPreview, setShowQuizPreview] = useState(false);
+  const [progressionStudent, setProgressionStudent] = useState<{
+    id: string;
+    fullName: string;
+  } | null>(null);
   const [qForm, setQForm] = useState({
     questionText: '',
     optionA: '',
@@ -1392,6 +1401,73 @@ export const TutorDashboardPage: React.FC = () => {
                           <span className="text-slate-500">{m._count.assignments} tasks</span>
                           <button
                             type="button"
+                            onClick={async () => {
+                              setError('');
+                              try {
+                                await apiRequest(`/tutor/modules/${m.id}/status`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ isLocked: !m.isLocked }),
+                                });
+                                setBanner(
+                                  `Week ${m.weekNumber} ${m.isLocked ? 'unlocked' : 'locked'} for ${m.cohort.code}.`
+                                );
+                                await loadData();
+                              } catch (err) {
+                                setError(
+                                  err instanceof ApiError
+                                    ? err.message
+                                    : 'Unable to update week lock.'
+                                );
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold border cursor-pointer ${
+                              m.isLocked
+                                ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                : 'border-slate-300 bg-white text-slate-700 hover:border-[#0a192f]'
+                            }`}
+                          >
+                            {m.isLocked ? (
+                              <>
+                                <Unlock className="w-3 h-3" /> Unlock
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-3 h-3" /> Lock
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setError('');
+                              try {
+                                await apiRequest(`/tutor/modules/${m.id}/status`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ isCompleted: !m.isCompleted }),
+                                });
+                                setBanner(
+                                  `Week ${m.weekNumber} marked ${m.isCompleted ? 'In Progress' : 'Completed'} for ${m.cohort.code}.`
+                                );
+                                await loadData();
+                              } catch (err) {
+                                setError(
+                                  err instanceof ApiError
+                                    ? err.message
+                                    : 'Unable to update week completion.'
+                                );
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                              m.isCompleted
+                                ? 'bg-emerald-600 text-white'
+                                : 'border border-emerald-300 bg-emerald-50 text-emerald-900'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            {m.isCompleted ? 'Completed' : 'Mark Done'}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               setTopicStudio({
                                 cohortCode: m.cohort.code,
@@ -1463,6 +1539,75 @@ export const TutorDashboardPage: React.FC = () => {
                                   </div>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setError('');
+                                      try {
+                                        await apiRequest(`/tutor/topics/${topic.id}/status`, {
+                                          method: 'PATCH',
+                                          body: JSON.stringify({ isLocked: !topic.isLocked }),
+                                        });
+                                        setBanner(
+                                          `Topic "${topic.title}" ${topic.isLocked ? 'unlocked' : 'locked'} for ${m.cohort.code}.`
+                                        );
+                                        await loadData();
+                                      } catch (err) {
+                                        setError(
+                                          err instanceof ApiError
+                                            ? err.message
+                                            : 'Unable to update topic lock.'
+                                        );
+                                      }
+                                    }}
+                                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold border cursor-pointer ${
+                                      topic.isLocked
+                                        ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                        : 'border-slate-300 bg-white text-slate-700 hover:border-[#0a192f]'
+                                    }`}
+                                  >
+                                    {topic.isLocked ? (
+                                      <>
+                                        <Unlock className="w-3 h-3" /> Unlock
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Lock className="w-3 h-3" /> Lock
+                                      </>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setError('');
+                                      try {
+                                        await apiRequest(`/tutor/topics/${topic.id}/status`, {
+                                          method: 'PATCH',
+                                          body: JSON.stringify({
+                                            isCompleted: !topic.isCompleted,
+                                          }),
+                                        });
+                                        setBanner(
+                                          `Topic "${topic.title}" marked ${topic.isCompleted ? 'In Progress' : 'Completed'} for ${m.cohort.code}.`
+                                        );
+                                        await loadData();
+                                      } catch (err) {
+                                        setError(
+                                          err instanceof ApiError
+                                            ? err.message
+                                            : 'Unable to update topic completion.'
+                                        );
+                                      }
+                                    }}
+                                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                                      topic.isCompleted
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'border border-emerald-300 bg-emerald-50 text-emerald-900'
+                                    }`}
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    {topic.isCompleted ? 'Done' : 'Mark Done'}
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1569,7 +1714,8 @@ export const TutorDashboardPage: React.FC = () => {
                     <th className="py-2.5 pr-4">Cohort</th>
                     <th className="py-2.5 pr-4">Start Date</th>
                     <th className="py-2.5 pr-4">Status</th>
-                    <th className="py-2.5">Last Sign-In</th>
+                    <th className="py-2.5 pr-4">Last Sign-In</th>
+                    <th className="py-2.5 text-right">Controls</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1601,8 +1747,20 @@ export const TutorDashboardPage: React.FC = () => {
                           {s.enrollmentStatus}
                         </span>
                       </td>
-                      <td className="py-3 text-slate-500">
+                      <td className="py-3 pr-4 text-slate-500">
                         {s.lastLoginAt ? new Date(s.lastLoginAt).toLocaleDateString() : 'Never'}
+                      </td>
+                      <td className="py-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProgressionStudent({ id: s.id, fullName: s.fullName })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#0a192f] bg-white px-2.5 py-1 text-[11px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white cursor-pointer"
+                        >
+                          <Lock className="w-3 h-3" />
+                          Progress &amp; Locks
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -2221,6 +2379,14 @@ export const TutorDashboardPage: React.FC = () => {
             setBanner(msg);
             await loadData();
           }}
+        />
+      )}
+      {progressionStudent && (
+        <StudentProgressionModal
+          role="tutor"
+          studentId={progressionStudent.id}
+          studentName={progressionStudent.fullName}
+          onClose={() => setProgressionStudent(null)}
         />
       )}
     </div>

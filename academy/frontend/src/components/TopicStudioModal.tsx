@@ -37,6 +37,8 @@ export interface ModuleTopicItem {
   videoUrl: string | null;
   videoExpiresAt?: string | null;
   isPublished: boolean;
+  isLocked?: boolean;
+  isCompleted?: boolean;
 }
 
 interface TopicStudioModalProps {

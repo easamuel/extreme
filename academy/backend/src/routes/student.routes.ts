@@ -97,7 +97,7 @@ router.get('/verify/:serialNumber', async (req: Request, res: Response) => {
  * and every Assignment so student progress is 100% honest and synchronized everywhere.
  */
 async function computeStudentOutlineProgress(userId: string, cohortId: string) {
-  const [cohortRow, modules, assessments, submissions, attempts, modCompletions, topCompletions] =
+  const [cohortRow, modules, assessments, submissions, attempts, studentControls] =
     await Promise.all([
       prisma.cohort.findUnique({
         where: { id: cohortId },
@@ -109,7 +109,12 @@ async function computeStudentOutlineProgress(userId: string, cohortId: string) {
         select: {
           id: true,
           weekNumber: true,
-          topics: { where: { isPublished: true }, select: { id: true } },
+          isLocked: true,
+          isCompleted: true,
+          topics: {
+            where: { isPublished: true },
+            select: { id: true, isLocked: true, isCompleted: true },
+          },
           assignments: { select: { id: true, isRequired: true } },
         },
       }),
@@ -125,21 +130,62 @@ async function computeStudentOutlineProgress(userId: string, cohortId: string) {
         where: { userId },
         select: { assessmentId: true, passed: true, scorePercent: true },
       }),
-      prisma.moduleCompletion.findMany({
-        where: { userId, module: { cohortId, isPublished: true } },
-        select: { moduleId: true },
-      }),
-      prisma.topicCompletion.findMany({
-        where: { userId, topic: { module: { cohortId, isPublished: true } } },
-        select: { topicId: true },
+      prisma.studentCurriculumControl.findMany({
+        where: { userId },
+        select: { targetType: true, targetId: true, isLocked: true, isCompleted: true },
       }),
     ]);
 
   const plannedWeeks = Math.max(1, cohortRow?.plannedWeeks ?? 12);
   const totalOutlineWeeks = Math.max(plannedWeeks, modules.length);
 
-  const completedModuleSet = new Set(modCompletions.map((c) => c.moduleId));
-  const completedTopicSet = new Set(topCompletions.map((c) => c.topicId));
+  const modCtrl = new Map<string, { isLocked: boolean | null; isCompleted: boolean | null }>();
+  const topCtrl = new Map<string, { isLocked: boolean | null; isCompleted: boolean | null }>();
+  for (const ctrl of studentControls) {
+    if (ctrl.targetType === 'MODULE') {
+      modCtrl.set(ctrl.targetId, { isLocked: ctrl.isLocked, isCompleted: ctrl.isCompleted });
+    } else if (ctrl.targetType === 'TOPIC') {
+      topCtrl.set(ctrl.targetId, { isLocked: ctrl.isLocked, isCompleted: ctrl.isCompleted });
+    }
+  }
+
+  // Tutor / Admin controlled completion & lock state (cohort default + individual student override)
+  const completedModuleSet = new Set<string>();
+  const completedTopicSet = new Set<string>();
+  const lockedModuleSet = new Set<string>();
+  const lockedTopicSet = new Set<string>();
+
+  for (const mod of modules) {
+    const mc = modCtrl.get(mod.id);
+    const modLocked = mc?.isLocked !== null && mc?.isLocked !== undefined ? mc.isLocked : mod.isLocked;
+    if (modLocked) lockedModuleSet.add(mod.id);
+
+    let allTopicsCompleted = mod.topics.length > 0;
+    for (const top of mod.topics) {
+      const tc = topCtrl.get(top.id);
+      const topLocked =
+        tc?.isLocked !== null && tc?.isLocked !== undefined
+          ? tc.isLocked
+          : top.isLocked || modLocked;
+      const topCompleted =
+        tc?.isCompleted !== null && tc?.isCompleted !== undefined ? tc.isCompleted : top.isCompleted;
+      if (topLocked) lockedTopicSet.add(top.id);
+      if (topCompleted) {
+        completedTopicSet.add(top.id);
+      } else {
+        allTopicsCompleted = false;
+      }
+    }
+
+    const modCompleted =
+      mc?.isCompleted !== null && mc?.isCompleted !== undefined
+        ? mc.isCompleted
+        : mod.topics.length > 0
+          ? mod.isCompleted || allTopicsCompleted
+          : mod.isCompleted;
+    if (modCompleted) completedModuleSet.add(mod.id);
+  }
+
   const approvedAssignmentSet = new Set(submissions.map((s) => s.assignmentId));
   const passedAssessmentSet = new Set(
     attempts.filter((a) => a.passed).map((a) => a.assessmentId)
@@ -237,6 +283,8 @@ async function computeStudentOutlineProgress(userId: string, cohortId: string) {
     averageAssessmentScore,
     completedModuleIds: Array.from(completedModuleSet),
     completedTopicIds: Array.from(completedTopicSet),
+    lockedModuleIds: Array.from(lockedModuleSet),
+    lockedTopicIds: Array.from(lockedTopicSet),
   };
 }
 
@@ -393,23 +441,38 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       : null,
     modules: modules.map((m) => {
       const expired = Boolean(m.replayExpiresAt && new Date(m.replayExpiresAt) <= now);
+      const isModLocked = outlineProgress.lockedModuleIds.includes(m.id);
+      const isModCompleted = outlineProgress.completedModuleIds.includes(m.id);
       return {
         ...m,
-        replayVideoUrl: expired ? null : m.replayVideoUrl,
-        replayExpiresAt: expired ? null : m.replayExpiresAt,
+        isLocked: isModLocked,
+        isCompleted: isModCompleted,
+        zoomJoinUrl: isModLocked ? null : m.zoomJoinUrl,
+        slideResourceUrl: isModLocked ? null : m.slideResourceUrl,
+        replayVideoUrl: isModLocked || expired ? null : m.replayVideoUrl,
+        replayExpiresAt: isModLocked || expired ? null : m.replayExpiresAt,
         topics: m.topics.map((t) => {
           const topicExpired = Boolean(t.videoExpiresAt && new Date(t.videoExpiresAt) <= now);
+          const isTopicLocked = outlineProgress.lockedTopicIds.includes(t.id);
+          const isTopicCompleted = outlineProgress.completedTopicIds.includes(t.id);
           return {
             ...t,
-            videoUrl: topicExpired ? null : t.videoUrl,
-            videoExpiresAt: topicExpired ? null : t.videoExpiresAt,
-            slideImages: Array.isArray(t.slideImagesJson) ? t.slideImagesJson : [],
+            isLocked: isTopicLocked,
+            isCompleted: isTopicCompleted,
+            content: isTopicLocked ? '' : t.content,
+            slideResourceUrl: isTopicLocked ? null : t.slideResourceUrl,
+            videoUrl: isTopicLocked || topicExpired ? null : t.videoUrl,
+            videoExpiresAt: isTopicLocked || topicExpired ? null : t.videoExpiresAt,
+            slideImages:
+              !isTopicLocked && Array.isArray(t.slideImagesJson) ? t.slideImagesJson : [],
           };
         }),
       };
     }),
     completedModuleIds: outlineProgress.completedModuleIds,
     completedTopicIds: outlineProgress.completedTopicIds,
+    lockedModuleIds: outlineProgress.lockedModuleIds,
+    lockedTopicIds: outlineProgress.lockedTopicIds,
     topicsProgress: {
       total: outlineProgress.topicsTotal,
       completed: outlineProgress.topicsCompleted,
@@ -421,139 +484,29 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
 });
 
 /**
- * Mark or unmark a lesson/module complete and return updated course progress percentage.
+ * Course progression is strictly Tutor / Admin controlled in the mentorship model.
  */
 router.post(
   '/student/modules/:moduleId/complete',
   requireAuth,
   requireActiveEnrollment,
-  async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    try {
-      const userId = req.user!.id;
-      const moduleId = String(req.params.moduleId);
-      const markComplete = req.body?.completed !== false;
-
-      const mod = await prisma.module.findUnique({
-        where: { id: moduleId },
-        select: { id: true, cohortId: true, isPublished: true },
-      });
-
-      if (!mod || !mod.isPublished || (req.user!.role !== UserRole.ADMIN && mod.cohortId !== req.user!.cohortId)) {
-        res.status(404).json({ error: 'Module not found for your cohort.' });
-        return;
-      }
-
-      if (markComplete) {
-        await prisma.moduleCompletion.upsert({
-          where: { userId_moduleId: { userId, moduleId } },
-          update: { completedAt: new Date() },
-          create: { userId, moduleId },
-        });
-      } else {
-        await prisma.moduleCompletion.deleteMany({
-          where: { userId, moduleId },
-        });
-      }
-
-      const prog = await computeStudentOutlineProgress(userId, mod.cohortId);
-
-      res.json({
-        completed: markComplete,
-        completedModuleIds: prog.completedModuleIds,
-        completedTopicIds: prog.completedTopicIds,
-        lessonProgressPercent: prog.publishedProgressPercent,
-        modulesCompleted: prog.modulesCompleted,
-        modulesTotal: prog.modulesTotal,
-        topicsCompleted: prog.topicsCompleted,
-        topicsTotal: prog.topicsTotal,
-        overallProgressPercent: prog.overallProgressPercent,
-      });
-    } catch (err) {
-      console.error('[student/complete] failed:', err);
-      res.status(500).json({ error: 'Unable to save lesson completion. Please try again.' });
-    }
+  async (_req: Request, res: Response) => {
+    res.status(403).json({
+      error:
+        'Course completion and unlocking are managed directly by your Tutor / Course Advisor.',
+    });
   }
 );
 
-/**
- * Mark or unmark an individual Topic complete and auto-sync parent Week (Module) completion.
- */
 router.post(
   '/student/topics/:topicId/complete',
   requireAuth,
   requireActiveEnrollment,
-  async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    try {
-      const userId = req.user!.id;
-      const topicId = String(req.params.topicId);
-      const markComplete = req.body?.completed !== false;
-
-      const topic = await prisma.moduleTopic.findUnique({
-        where: { id: topicId },
-        include: { module: { select: { id: true, cohortId: true, isPublished: true } } },
-      });
-
-      if (
-        !topic ||
-        !topic.isPublished ||
-        !topic.module.isPublished ||
-        (req.user!.role !== UserRole.ADMIN && topic.module.cohortId !== req.user!.cohortId)
-      ) {
-        res.status(404).json({ error: 'Topic not found for your cohort.' });
-        return;
-      }
-
-      if (markComplete) {
-        await prisma.topicCompletion.upsert({
-          where: { userId_topicId: { userId, topicId } },
-          update: { completedAt: new Date() },
-          create: { userId, topicId },
-        });
-      } else {
-        await prisma.topicCompletion.deleteMany({
-          where: { userId, topicId },
-        });
-      }
-
-      // Auto-sync parent module completion based on all published topics in that week
-      const siblingTopics = await prisma.moduleTopic.findMany({
-        where: { moduleId: topic.moduleId, isPublished: true },
-        select: { id: true },
-      });
-      const completedSiblingCount = await prisma.topicCompletion.count({
-        where: { userId, topicId: { in: siblingTopics.map((s) => s.id) } },
-      });
-      if (siblingTopics.length > 0 && completedSiblingCount === siblingTopics.length) {
-        await prisma.moduleCompletion.upsert({
-          where: { userId_moduleId: { userId, moduleId: topic.moduleId } },
-          update: { completedAt: new Date() },
-          create: { userId, moduleId: topic.moduleId },
-        });
-      } else {
-        await prisma.moduleCompletion.deleteMany({
-          where: { userId, moduleId: topic.moduleId },
-        });
-      }
-
-      const prog = await computeStudentOutlineProgress(userId, topic.module.cohortId);
-
-      res.json({
-        completed: markComplete,
-        completedTopicIds: prog.completedTopicIds,
-        completedModuleIds: prog.completedModuleIds,
-        topicsCompleted: prog.topicsCompleted,
-        topicsTotal: prog.topicsTotal,
-        modulesCompleted: prog.modulesCompleted,
-        modulesTotal: prog.modulesTotal,
-        lessonProgressPercent: prog.publishedProgressPercent,
-        overallProgressPercent: prog.overallProgressPercent,
-      });
-    } catch (err) {
-      console.error('[student/topic-complete] failed:', err);
-      res.status(500).json({ error: 'Unable to save topic completion. Please try again.' });
-    }
+  async (_req: Request, res: Response) => {
+    res.status(403).json({
+      error:
+        'Topic completion and unlocking are managed directly by your Tutor / Course Advisor.',
+    });
   }
 );
 

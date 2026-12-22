@@ -2282,4 +2282,238 @@ router.post('/students/:id/impersonate', async (req: Request, res: Response) => 
   });
 });
 
+/**
+ * Cohort-Wide Progression Controls (Lock / Unlock & Mark Complete / In Progress)
+ */
+const statusToggleSchema = z.object({
+  isLocked: z.boolean().optional(),
+  isCompleted: z.boolean().optional(),
+});
+
+router.patch('/modules/:id/status', async (req: Request, res: Response) => {
+  const parsed = statusToggleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid status update payload.' });
+    return;
+  }
+  const moduleId = String(req.params.id);
+  const existing = await prisma.module.findUnique({ where: { id: moduleId } });
+  if (!existing) {
+    res.status(404).json({ error: 'Week module not found.' });
+    return;
+  }
+  const updated = await prisma.module.update({
+    where: { id: moduleId },
+    data: {
+      ...(parsed.data.isLocked !== undefined ? { isLocked: parsed.data.isLocked } : {}),
+      ...(parsed.data.isCompleted !== undefined ? { isCompleted: parsed.data.isCompleted } : {}),
+    },
+  });
+  res.json({ module: updated });
+});
+
+router.patch('/topics/:id/status', async (req: Request, res: Response) => {
+  const parsed = statusToggleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid status update payload.' });
+    return;
+  }
+  const topicId = String(req.params.id);
+  const existing = await prisma.moduleTopic.findUnique({
+    where: { id: topicId },
+    select: { id: true, moduleId: true },
+  });
+  if (!existing) {
+    res.status(404).json({ error: 'Topic not found.' });
+    return;
+  }
+  const updated = await prisma.moduleTopic.update({
+    where: { id: topicId },
+    data: {
+      ...(parsed.data.isLocked !== undefined ? { isLocked: parsed.data.isLocked } : {}),
+      ...(parsed.data.isCompleted !== undefined ? { isCompleted: parsed.data.isCompleted } : {}),
+    },
+  });
+
+  if (parsed.data.isCompleted !== undefined) {
+    const siblings = await prisma.moduleTopic.findMany({
+      where: { moduleId: existing.moduleId, isPublished: true },
+      select: { isCompleted: true },
+    });
+    const allDone = siblings.length > 0 && siblings.every((s) => s.isCompleted);
+    await prisma.module.update({
+      where: { id: existing.moduleId },
+      data: { isCompleted: allDone },
+    });
+  }
+
+  res.json({ topic: updated });
+});
+
+/**
+ * Individual Student Progression Overrides (1-on-1 Pacing / Late Joiners)
+ */
+router.get('/students/:id/progression', async (req: Request, res: Response) => {
+  const studentId = String(req.params.id);
+  const student = await prisma.user.findUnique({
+    where: { id: studentId },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      role: true,
+      cohortId: true,
+      cohort: { select: { id: true, name: true, code: true, plannedWeeks: true } },
+    },
+  });
+  if (!student || student.role !== UserRole.STUDENT) {
+    res.status(404).json({ error: 'Student not found.' });
+    return;
+  }
+  if (!student.cohortId) {
+    res.json({ student, modules: [] });
+    return;
+  }
+  const [modules, controls] = await Promise.all([
+    prisma.module.findMany({
+      where: { cohortId: student.cohortId, isPublished: true },
+      orderBy: { weekNumber: 'asc' },
+      select: {
+        id: true,
+        weekNumber: true,
+        title: true,
+        isLocked: true,
+        isCompleted: true,
+        topics: {
+          where: { isPublished: true },
+          orderBy: { orderIndex: 'asc' },
+          select: { id: true, orderIndex: true, title: true, isLocked: true, isCompleted: true },
+        },
+      },
+    }),
+    prisma.studentCurriculumControl.findMany({
+      where: { userId: student.id },
+      select: { targetType: true, targetId: true, isLocked: true, isCompleted: true },
+    }),
+  ]);
+
+  const modMap = new Map(
+    controls.filter((c) => c.targetType === 'MODULE').map((c) => [c.targetId, c])
+  );
+  const topMap = new Map(
+    controls.filter((c) => c.targetType === 'TOPIC').map((c) => [c.targetId, c])
+  );
+
+  const enriched = modules.map((m) => {
+    const mc = modMap.get(m.id);
+    const effectiveLocked = mc?.isLocked ?? m.isLocked;
+    const effectiveCompleted = mc?.isCompleted ?? m.isCompleted;
+    return {
+      id: m.id,
+      weekNumber: m.weekNumber,
+      title: m.title,
+      cohortLocked: m.isLocked,
+      cohortCompleted: m.isCompleted,
+      overrideLocked: mc?.isLocked ?? null,
+      overrideCompleted: mc?.isCompleted ?? null,
+      effectiveLocked,
+      effectiveCompleted,
+      topics: m.topics.map((t) => {
+        const tc = topMap.get(t.id);
+        return {
+          id: t.id,
+          orderIndex: t.orderIndex,
+          title: t.title,
+          cohortLocked: t.isLocked,
+          cohortCompleted: t.isCompleted,
+          overrideLocked: tc?.isLocked ?? null,
+          overrideCompleted: tc?.isCompleted ?? null,
+          effectiveLocked: tc?.isLocked ?? (t.isLocked || effectiveLocked),
+          effectiveCompleted: tc?.isCompleted ?? t.isCompleted,
+        };
+      }),
+    };
+  });
+
+  res.json({ student, modules: enriched });
+});
+
+const studentControlOverrideSchema = z.object({
+  targetType: z.enum(['MODULE', 'TOPIC']),
+  targetId: z.string().min(1),
+  isLocked: z.boolean().nullable().optional(),
+  isCompleted: z.boolean().nullable().optional(),
+});
+
+router.put('/students/:id/progression', async (req: Request, res: Response) => {
+  const parsed = studentControlOverrideSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid student progression payload.' });
+    return;
+  }
+  const studentId = String(req.params.id);
+  const student = await prisma.user.findUnique({
+    where: { id: studentId },
+    select: { id: true, role: true },
+  });
+  if (!student || student.role !== UserRole.STUDENT) {
+    res.status(404).json({ error: 'Student not found.' });
+    return;
+  }
+
+  const existing = await prisma.studentCurriculumControl.findUnique({
+    where: {
+      userId_targetType_targetId: {
+        userId: studentId,
+        targetType: parsed.data.targetType,
+        targetId: parsed.data.targetId,
+      },
+    },
+  });
+
+  const nextLocked =
+    parsed.data.isLocked !== undefined ? parsed.data.isLocked : (existing?.isLocked ?? null);
+  const nextCompleted =
+    parsed.data.isCompleted !== undefined
+      ? parsed.data.isCompleted
+      : (existing?.isCompleted ?? null);
+
+  if (nextLocked === null && nextCompleted === null) {
+    await prisma.studentCurriculumControl.deleteMany({
+      where: {
+        userId: studentId,
+        targetType: parsed.data.targetType,
+        targetId: parsed.data.targetId,
+      },
+    });
+    res.json({ updated: true, inherited: true });
+    return;
+  }
+
+  const saved = await prisma.studentCurriculumControl.upsert({
+    where: {
+      userId_targetType_targetId: {
+        userId: studentId,
+        targetType: parsed.data.targetType,
+        targetId: parsed.data.targetId,
+      },
+    },
+    update: {
+      isLocked: nextLocked,
+      isCompleted: nextCompleted,
+      updatedById: req.user!.id,
+    },
+    create: {
+      userId: studentId,
+      targetType: parsed.data.targetType,
+      targetId: parsed.data.targetId,
+      isLocked: nextLocked,
+      isCompleted: nextCompleted,
+      updatedById: req.user!.id,
+    },
+  });
+
+  res.json({ updated: true, control: saved });
+});
+
 export default router;

@@ -143,6 +143,7 @@ model User {
   chatSessionsJoined      ChatSession[]           @relation("ChatAdmin")
   tutorAssignments        TutorCohortAssignment[]
   moduleCompletions       ModuleCompletion[]
+  curriculumControls      StudentCurriculumControl[]
   topicCompletions        TopicCompletion[]
   refreshTokens           RefreshToken[]
 
@@ -243,6 +244,8 @@ model Module {
   replayExpiresAt  DateTime?
   slideResourceUrl String?   @db.VarChar(1024)
   isPublished      Boolean   @default(false)
+  isLocked         Boolean   @default(false)
+  isCompleted      Boolean   @default(false)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -269,6 +272,8 @@ model ModuleTopic {
   videoUploadedAt  DateTime?
   videoExpiresAt   DateTime?
   isPublished      Boolean   @default(true)
+  isLocked         Boolean   @default(false)
+  isCompleted      Boolean   @default(false)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -293,6 +298,23 @@ model TopicCompletion {
   @@index([userId])
   @@index([topicId])
   @@map("topic_completions")
+}
+
+model StudentCurriculumControl {
+  id          String   @id @default(cuid())
+  userId      String
+  targetType  String   @db.VarChar(16) // 'MODULE' | 'TOPIC'
+  targetId    String   @db.VarChar(64)
+  isLocked    Boolean?
+  isCompleted Boolean?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetType, targetId])
+  @@index([userId, targetType])
+  @@map("student_curriculum_controls")
 }
 
 model Assignment {
