@@ -11,6 +11,7 @@ import {
   VIDEO_RETENTION_HOURS,
 } from '../utils/uploads';
 import { brandPdfWithExtremeTemplate } from '../services/pdf-branding.service';
+import { generateUniqueAssessmentSlug } from '../utils/slug';
 
 const router = Router();
 
@@ -409,6 +410,8 @@ const tutorTopicSchema = z.object({
     .max(20)
     .optional(),
   videoUrl: z.string().max(1024).optional().or(z.literal('')),
+  totalSections: z.number().int().min(1).max(50).optional(),
+  completedSections: z.number().int().min(0).max(50).optional(),
   isPublished: z.boolean().default(true),
 });
 
@@ -452,6 +455,8 @@ router.post('/modules/:moduleId/topics', async (req: Request, res: Response) => 
   const existingCount = await prisma.moduleTopic.count({ where: { moduleId } });
   const cleanVideo = parsed.data.videoUrl ? sanitizeHttpUrl(parsed.data.videoUrl) : null;
   const isLocalVideo = Boolean(cleanVideo && cleanVideo.startsWith('/api/uploads/videos/'));
+  const totalSec = Math.max(1, parsed.data.totalSections ?? 1);
+  const doneSec = Math.max(0, Math.min(totalSec, parsed.data.completedSections ?? 0));
   const now = new Date();
 
   const topic = await prisma.moduleTopic.create({
@@ -471,6 +476,9 @@ router.post('/modules/:moduleId/topics', async (req: Request, res: Response) => 
             videoExpiresAt: new Date(now.getTime() + VIDEO_RETENTION_HOURS * 60 * 60 * 1000),
           }
         : {}),
+      totalSections: totalSec,
+      completedSections: doneSec,
+      isCompleted: doneSec >= totalSec,
       isPublished: parsed.data.isPublished,
     },
   });
@@ -511,6 +519,15 @@ router.patch('/topics/:topicId', async (req: Request, res: Response) => {
   const isLocalVideo = Boolean(cleanVideo && cleanVideo.startsWith('/api/uploads/videos/'));
   const now = new Date();
 
+  const nextTotalSec =
+    parsed.data.totalSections !== undefined
+      ? Math.max(1, parsed.data.totalSections)
+      : Math.max(1, existing.totalSections ?? 1);
+  const nextDoneSec =
+    parsed.data.completedSections !== undefined
+      ? Math.max(0, Math.min(nextTotalSec, parsed.data.completedSections))
+      : Math.max(0, Math.min(nextTotalSec, existing.completedSections ?? 0));
+
   const topic = await prisma.moduleTopic.update({
     where: { id: topicId },
     data: {
@@ -524,6 +541,13 @@ router.patch('/topics/:topicId', async (req: Request, res: Response) => {
             slideResourceUrl: parsed.data.slideResourceUrl
               ? sanitizeHttpUrl(parsed.data.slideResourceUrl)
               : null,
+          }
+        : {}),
+      ...(parsed.data.totalSections !== undefined || parsed.data.completedSections !== undefined
+        ? {
+            totalSections: nextTotalSec,
+            completedSections: nextDoneSec,
+            isCompleted: nextDoneSec >= nextTotalSec,
           }
         : {}),
       ...(parsed.data.slideImages !== undefined
@@ -675,13 +699,17 @@ router.post('/assessments', async (req: Request, res: Response) => {
     if (topicRow) resolvedModuleId = topicRow.moduleId;
   }
 
+  const cleanTitle = sanitizePlainText(parsed.data.title);
+  const slug = await generateUniqueAssessmentSlug(prisma, cleanTitle);
+
   const assessment = await prisma.assessment.create({
     data: {
       cohortId: parsed.data.cohortId,
       moduleId: resolvedModuleId,
       topicId: resolvedTopicId,
       kind: parsed.data.kind,
-      title: sanitizePlainText(parsed.data.title),
+      slug,
+      title: cleanTitle,
       description: sanitizePlainText(parsed.data.description),
       durationMinutes: parsed.data.durationMinutes,
       passingScorePercent: parsed.data.passingScorePercent,
@@ -826,6 +854,8 @@ router.post('/assessments/:id/questions/bulk', async (req: Request, res: Respons
 const tutorStatusToggleSchema = z.object({
   isLocked: z.boolean().optional(),
   isCompleted: z.boolean().optional(),
+  totalSections: z.number().int().min(1).max(50).optional(),
+  completedSections: z.number().int().min(0).max(50).optional(),
 });
 
 router.patch('/modules/:id/status', async (req: Request, res: Response) => {
@@ -837,7 +867,11 @@ router.patch('/modules/:id/status', async (req: Request, res: Response) => {
   const moduleId = String(req.params.id);
   const mod = await prisma.module.findUnique({
     where: { id: moduleId },
-    select: { id: true, cohortId: true },
+    select: {
+      id: true,
+      cohortId: true,
+      topics: { select: { id: true, totalSections: true } },
+    },
   });
   if (!mod) {
     res.status(404).json({ error: 'Week module not found.' });
@@ -855,6 +889,16 @@ router.patch('/modules/:id/status', async (req: Request, res: Response) => {
       ...(parsed.data.isCompleted !== undefined ? { isCompleted: parsed.data.isCompleted } : {}),
     },
   });
+  if (parsed.data.isCompleted === true && mod.topics.length > 0) {
+    await prisma.$transaction(
+      mod.topics.map((t) =>
+        prisma.moduleTopic.update({
+          where: { id: t.id },
+          data: { isCompleted: true, completedSections: Math.max(1, t.totalSections ?? 1) },
+        })
+      )
+    );
+  }
   res.json({ module: updated });
 });
 
@@ -878,24 +922,45 @@ router.patch('/topics/:id/status', async (req: Request, res: Response) => {
     res.status(403).json({ error: 'Forbidden: topic belongs to an unassigned cohort.' });
     return;
   }
+
+  const nextTotal =
+    parsed.data.totalSections !== undefined
+      ? Math.max(1, parsed.data.totalSections)
+      : Math.max(1, topic.totalSections ?? 1);
+  let nextDone = Math.max(0, Math.min(nextTotal, topic.completedSections ?? 0));
+  let nextCompleted = topic.isCompleted;
+
+  if (parsed.data.completedSections !== undefined) {
+    nextDone = Math.max(0, Math.min(nextTotal, parsed.data.completedSections));
+    nextCompleted = nextDone >= nextTotal;
+  } else if (parsed.data.isCompleted !== undefined) {
+    nextCompleted = parsed.data.isCompleted;
+    nextDone = nextCompleted ? nextTotal : 0;
+  } else if (parsed.data.totalSections !== undefined) {
+    nextDone = Math.max(0, Math.min(nextTotal, topic.completedSections ?? 0));
+    nextCompleted = nextDone >= nextTotal;
+  }
+
   const updated = await prisma.moduleTopic.update({
     where: { id: topicId },
     data: {
       ...(parsed.data.isLocked !== undefined ? { isLocked: parsed.data.isLocked } : {}),
-      ...(parsed.data.isCompleted !== undefined ? { isCompleted: parsed.data.isCompleted } : {}),
+      totalSections: nextTotal,
+      completedSections: nextDone,
+      isCompleted: nextCompleted,
     },
   });
-  if (parsed.data.isCompleted !== undefined) {
-    const siblings = await prisma.moduleTopic.findMany({
-      where: { moduleId: topic.moduleId, isPublished: true },
-      select: { isCompleted: true },
-    });
-    const allDone = siblings.length > 0 && siblings.every((s) => s.isCompleted);
-    await prisma.module.update({
-      where: { id: topic.moduleId },
-      data: { isCompleted: allDone },
-    });
-  }
+
+  const siblings = await prisma.moduleTopic.findMany({
+    where: { moduleId: topic.moduleId, isPublished: true },
+    select: { isCompleted: true },
+  });
+  const allDone = siblings.length > 0 && siblings.every((s) => s.isCompleted);
+  await prisma.module.update({
+    where: { id: topic.moduleId },
+    data: { isCompleted: allDone },
+  });
+
   res.json({ topic: updated });
 });
 
@@ -943,13 +1008,27 @@ router.get('/students/:id/progression', async (req: Request, res: Response) => {
         topics: {
           where: { isPublished: true },
           orderBy: { orderIndex: 'asc' },
-          select: { id: true, orderIndex: true, title: true, isLocked: true, isCompleted: true },
+          select: {
+            id: true,
+            orderIndex: true,
+            title: true,
+            isLocked: true,
+            isCompleted: true,
+            totalSections: true,
+            completedSections: true,
+          },
         },
       },
     }),
     prisma.studentCurriculumControl.findMany({
       where: { userId: student.id },
-      select: { targetType: true, targetId: true, isLocked: true, isCompleted: true },
+      select: {
+        targetType: true,
+        targetId: true,
+        isLocked: true,
+        isCompleted: true,
+        completedSections: true,
+      },
     }),
   ]);
   const modMap = new Map(
@@ -962,6 +1041,43 @@ router.get('/students/:id/progression', async (req: Request, res: Response) => {
     const mc = modMap.get(m.id);
     const effectiveLocked = mc?.isLocked ?? m.isLocked;
     const effectiveCompleted = mc?.isCompleted ?? m.isCompleted;
+    let weekTotalSec = 0;
+    let weekDoneSec = 0;
+    const enrichedTopics = m.topics.map((t) => {
+      const tc = topMap.get(t.id);
+      const totalSec = Math.max(1, t.totalSections ?? 1);
+      const rawDone = tc?.completedSections ?? t.completedSections ?? 0;
+      const topDoneFlag = tc?.isCompleted ?? t.isCompleted;
+      const effDone = topDoneFlag ? totalSec : Math.max(0, Math.min(totalSec, rawDone));
+      weekTotalSec += totalSec;
+      weekDoneSec += effDone;
+      return {
+        id: t.id,
+        orderIndex: t.orderIndex,
+        title: t.title,
+        totalSections: totalSec,
+        cohortCompletedSections: Math.max(0, Math.min(totalSec, t.completedSections ?? 0)),
+        overrideCompletedSections: tc?.completedSections ?? null,
+        effectiveCompletedSections: effDone,
+        progressPercent: Math.round((effDone / totalSec) * 100),
+        cohortLocked: t.isLocked,
+        cohortCompleted: t.isCompleted,
+        overrideLocked: tc?.isLocked ?? null,
+        overrideCompleted: tc?.isCompleted ?? null,
+        effectiveLocked: tc?.isLocked ?? (t.isLocked || effectiveLocked),
+        effectiveCompleted: topDoneFlag || effDone >= totalSec,
+      };
+    });
+    const weekProgressPercent =
+      m.topics.length > 0
+        ? effectiveCompleted
+          ? 100
+          : weekTotalSec > 0
+            ? Math.round((weekDoneSec / weekTotalSec) * 100)
+            : 0
+        : effectiveCompleted
+          ? 100
+          : 0;
     return {
       id: m.id,
       weekNumber: m.weekNumber,
@@ -972,20 +1088,8 @@ router.get('/students/:id/progression', async (req: Request, res: Response) => {
       overrideCompleted: mc?.isCompleted ?? null,
       effectiveLocked,
       effectiveCompleted,
-      topics: m.topics.map((t) => {
-        const tc = topMap.get(t.id);
-        return {
-          id: t.id,
-          orderIndex: t.orderIndex,
-          title: t.title,
-          cohortLocked: t.isLocked,
-          cohortCompleted: t.isCompleted,
-          overrideLocked: tc?.isLocked ?? null,
-          overrideCompleted: tc?.isCompleted ?? null,
-          effectiveLocked: tc?.isLocked ?? (t.isLocked || effectiveLocked),
-          effectiveCompleted: tc?.isCompleted ?? t.isCompleted,
-        };
-      }),
+      weekProgressPercent,
+      topics: enrichedTopics,
     };
   });
   res.json({ student, modules: enriched });
@@ -996,6 +1100,7 @@ const tutorStudentControlSchema = z.object({
   targetId: z.string().min(1),
   isLocked: z.boolean().nullable().optional(),
   isCompleted: z.boolean().nullable().optional(),
+  completedSections: z.number().int().min(0).max(50).nullable().optional(),
 });
 
 router.put('/students/:id/progression', async (req: Request, res: Response) => {
@@ -1033,12 +1138,42 @@ router.put('/students/:id/progression', async (req: Request, res: Response) => {
   });
   const nextLocked =
     parsed.data.isLocked !== undefined ? parsed.data.isLocked : (existing?.isLocked ?? null);
-  const nextCompleted =
+  let nextCompleted =
     parsed.data.isCompleted !== undefined
       ? parsed.data.isCompleted
       : (existing?.isCompleted ?? null);
+  let nextDoneSections =
+    parsed.data.completedSections !== undefined
+      ? parsed.data.completedSections
+      : (existing?.completedSections ?? null);
 
-  if (nextLocked === null && nextCompleted === null) {
+  if (parsed.data.targetType === 'TOPIC' && parsed.data.completedSections !== undefined) {
+    if (parsed.data.completedSections === null) {
+      nextDoneSections = null;
+      nextCompleted = null;
+    } else {
+      const topicRow = await prisma.moduleTopic.findUnique({
+        where: { id: parsed.data.targetId },
+        select: { totalSections: true },
+      });
+      const maxSec = Math.max(1, topicRow?.totalSections ?? 1);
+      nextDoneSections = Math.max(0, Math.min(maxSec, parsed.data.completedSections));
+      nextCompleted = nextDoneSections >= maxSec;
+    }
+  } else if (parsed.data.targetType === 'TOPIC' && parsed.data.isCompleted !== undefined) {
+    if (parsed.data.isCompleted === null) {
+      nextDoneSections = null;
+    } else {
+      const topicRow = await prisma.moduleTopic.findUnique({
+        where: { id: parsed.data.targetId },
+        select: { totalSections: true },
+      });
+      const maxSec = Math.max(1, topicRow?.totalSections ?? 1);
+      nextDoneSections = parsed.data.isCompleted ? maxSec : 0;
+    }
+  }
+
+  if (nextLocked === null && nextCompleted === null && nextDoneSections === null) {
     await prisma.studentCurriculumControl.deleteMany({
       where: {
         userId: studentId,
@@ -1060,6 +1195,7 @@ router.put('/students/:id/progression', async (req: Request, res: Response) => {
     update: {
       isLocked: nextLocked,
       isCompleted: nextCompleted,
+      completedSections: nextDoneSections,
       updatedById: req.user!.id,
     },
     create: {
@@ -1068,6 +1204,7 @@ router.put('/students/:id/progression', async (req: Request, res: Response) => {
       targetId: parsed.data.targetId,
       isLocked: nextLocked,
       isCompleted: nextCompleted,
+      completedSections: nextDoneSections,
       updatedById: req.user!.id,
     },
   });

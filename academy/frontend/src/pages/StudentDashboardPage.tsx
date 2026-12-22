@@ -31,9 +31,10 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { TRACK_LABELS, useAuth } from '../context/AuthContext';
+import { TRACK_LABELS, type Track, useAuth } from '../context/AuthContext';
 import { TrackChangeRequestCard } from '../components/TrackChangeRequestCard';
 import { ApiError, apiRequest, formatNgn, uploadSlideImageFile } from '../lib/api';
+import { buildAssessmentPath } from '../lib/assessmentUrl';
 import { BrandLogo } from '../components/BrandLogo';
 
 interface TopicSlideImage {
@@ -53,6 +54,9 @@ interface ModuleTopicItem {
   videoExpiresAt?: string | null;
   isLocked?: boolean;
   isCompleted?: boolean;
+  totalSections?: number;
+  completedSections?: number;
+  progressPercent?: number;
 }
 
 interface ModuleItem {
@@ -67,6 +71,9 @@ interface ModuleItem {
   slideResourceUrl: string | null;
   isLocked?: boolean;
   isCompleted?: boolean;
+  totalSections?: number;
+  completedSections?: number;
+  progressPercent?: number;
   topics?: ModuleTopicItem[];
 }
 
@@ -110,6 +117,8 @@ interface OverviewResponse {
     modulesCompleted: number;
     topicsTotal?: number;
     topicsCompleted?: number;
+    sectionsTotal?: number;
+    sectionsCompleted?: number;
     assessmentsTotal?: number;
     assignmentsTotal: number;
     assignmentsApproved: number;
@@ -170,6 +179,7 @@ interface AssignmentRow {
 
 interface AssessmentRow {
   id: string;
+  slug?: string | null;
   moduleId?: string | null;
   topicId?: string | null;
   kind?: 'QUIZ' | 'TEST';
@@ -777,7 +787,9 @@ export const StudentDashboardPage: React.FC = () => {
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-500">
-                        Continue learning · {overview.cohort.track.replace(/_/g, ' ')}
+                        Continue learning ·{' '}
+                        {TRACK_LABELS[overview.cohort.track as Track] ||
+                          overview.cohort.track.replace(/_/g, ' ')}
                       </span>
                       <span className="rounded-full bg-[#00994d]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#00994d]">
                         {overview.progress.overallProgressPercent}% complete
@@ -1157,7 +1169,7 @@ export const StudentDashboardPage: React.FC = () => {
                             </span>
                           ) : (
                             <Link
-                              to={`/exams/${exam.id}`}
+                              to={buildAssessmentPath(exam, overview?.cohort.track)}
                               className="rounded-lg bg-[#0a192f] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#00994d] whitespace-nowrap"
                             >
                               {exam.attempt?.status === 'IN_PROGRESS' ? 'Resume' : 'Start'}
@@ -1362,14 +1374,19 @@ export const StudentDashboardPage: React.FC = () => {
                 : false;
 
             const lessonPercent = hasTopics
-              ? Math.round((completedTopicIds.length / allTopics.length) * 100)
+              ? (overview.progress.publishedProgressPercent ?? 0)
               : overview.modules.length > 0
                 ? Math.round((completedModuleIds.length / overview.modules.length) * 100)
                 : 0;
-            const completedCountLabel = hasTopics
-              ? `${completedTopicIds.length}/${allTopics.length}`
-              : `${completedModuleIds.length}/${overview.modules.length}`;
-            const progressUnitLabel = hasTopics ? 'topics complete' : 'lessons complete';
+            const totalSectionsAll = overview.progress.sectionsTotal ?? 0;
+            const doneSectionsAll = overview.progress.sectionsCompleted ?? 0;
+            const completedCountLabel =
+              hasTopics && totalSectionsAll > 0
+                ? `${doneSectionsAll}/${totalSectionsAll} sections`
+                : hasTopics
+                  ? `${completedTopicIds.length}/${allTopics.length}`
+                  : `${completedModuleIds.length}/${overview.modules.length}`;
+            const progressUnitLabel = hasTopics ? 'covered' : 'lessons complete';
 
             const activeTopicAssessments = activeTopic
               ? assessments.filter((ex) => ex.topicId === activeTopic.id)
@@ -1587,13 +1604,28 @@ export const StudentDashboardPage: React.FC = () => {
                                               Topic {topic.orderIndex}: {topic.title}
                                             </span>
                                           </span>
+                                          {topicUnlocked && (
+                                            <span
+                                              className={`rounded px-1.5 py-0.5 text-[9px] font-bold flex-shrink-0 ${
+                                                isTopicDone
+                                                  ? isTopicSelected
+                                                    ? 'bg-[#00ff88]/20 text-[#00ff88]'
+                                                    : 'bg-emerald-100 text-emerald-800'
+                                                  : isTopicSelected
+                                                    ? 'bg-white/15 text-white'
+                                                    : 'bg-slate-200 text-slate-600'
+                                              }`}
+                                            >
+                                              {topic.progressPercent ?? (isTopicDone ? 100 : 0)}%
+                                            </span>
+                                          )}
                                         </button>
                                         {topicUnlocked && topicAssessments.length > 0 && (
                                           <div className="pl-5 space-y-1">
                                             {topicAssessments.map((ex) => (
                                               <Link
                                                 key={ex.id}
-                                                to={`/exams/${ex.id}`}
+                                                to={buildAssessmentPath(ex, overview.cohort.track)}
                                                 className="w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[11px] text-slate-700 hover:bg-emerald-50 hover:text-[#0a192f]"
                                               >
                                                 <span className="flex items-center gap-1.5 min-w-0">
@@ -1693,7 +1725,7 @@ export const StudentDashboardPage: React.FC = () => {
                               {modQuizzes.map((ex) => (
                                 <Link
                                   key={ex.id}
-                                  to={`/exams/${ex.id}`}
+                                  to={buildAssessmentPath(ex, overview.cohort.track)}
                                   className="w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs text-slate-700 hover:bg-emerald-50 hover:text-[#0a192f]"
                                 >
                                   <span className="flex items-center gap-2.5 min-w-0">
@@ -2029,8 +2061,14 @@ export const StudentDashboardPage: React.FC = () => {
                             }`}
                           />
                           {isCurrentItemDone
-                            ? `Completed · Verified by Tutor (${lessonPercent}% Done)`
-                            : `In Progress · Managed by Tutor (${lessonPercent}% Done)`}
+                            ? `Completed · Verified by Tutor (${
+                                activeTopic
+                                  ? `${activeTopic.completedSections ?? activeTopic.totalSections ?? 1}/${activeTopic.totalSections ?? 1} sections · 100%`
+                                  : `${lessonPercent}%`
+                              })`
+                            : activeTopic
+                              ? `${activeTopic.completedSections ?? 0} of ${activeTopic.totalSections ?? 1} sections covered (${activeTopic.progressPercent ?? 0}%)`
+                              : `In Progress · Managed by Tutor (${lessonPercent}% Done)`}
                         </span>
 
                         {activeTopicAssessments.length > 0 ? (
@@ -2043,7 +2081,7 @@ export const StudentDashboardPage: React.FC = () => {
                             return (
                               <Link
                                 key={ex.id}
-                                to={`/exams/${ex.id}`}
+                                to={buildAssessmentPath(ex, overview.cohort.track)}
                                 title={ex.title}
                                 className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold ${
                                   ex.kind === 'TEST'
@@ -2061,7 +2099,7 @@ export const StudentDashboardPage: React.FC = () => {
                         ) : (
                           nextQuizForModule && (
                             <Link
-                              to={`/exams/${nextQuizForModule.id}`}
+                              to={buildAssessmentPath(nextQuizForModule, overview.cohort.track)}
                               title={nextQuizForModule.title}
                               className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-[#00ff88] hover:bg-[#1e3a5f]"
                             >
@@ -2549,7 +2587,7 @@ export const StudentDashboardPage: React.FC = () => {
                             </span>
                           </div>
                           <Link
-                            to={`/exams/${exam.id}`}
+                            to={buildAssessmentPath(exam, overview?.cohort.track)}
                             className="rounded-lg border border-[#0a192f] px-3 py-1.5 text-[11px] font-bold text-[#0a192f] hover:bg-[#0a192f] hover:text-white transition-colors"
                           >
                             Review Answers
@@ -2557,7 +2595,7 @@ export const StudentDashboardPage: React.FC = () => {
                         </div>
                       ) : (
                         <Link
-                          to={`/exams/${exam.id}`}
+                          to={buildAssessmentPath(exam, overview?.cohort.track)}
                           className="w-full text-center rounded-xl bg-[#0a192f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#00994d] transition-colors"
                         >
                           {exam.attempt?.status === 'IN_PROGRESS'
@@ -2677,7 +2715,8 @@ export const StudentDashboardPage: React.FC = () => {
                       <p className="mt-4 max-w-2xl mx-auto text-sm text-slate-600 leading-relaxed">
                         has successfully completed all cohort modules, mentor-graded deliverables, and proctored assessments in{' '}
                         <strong className="text-[#0a192f]">
-                          {certificate.user.track.replace(/_/g, ' ')}
+                          {TRACK_LABELS[certificate.user.track as Track] ||
+                            certificate.user.track.replace(/_/g, ' ')}
                         </strong>{' '}
                         ({certificate.cohort.name}).
                       </p>

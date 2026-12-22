@@ -28,6 +28,8 @@ interface StartExamResponse {
   serverNow: string;
   assessment: {
     id: string;
+    slug?: string | null;
+    kind?: 'QUIZ' | 'TEST';
     title: string;
     description: string;
     durationMinutes: number;

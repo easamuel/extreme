@@ -113,7 +113,13 @@ async function computeStudentOutlineProgress(userId: string, cohortId: string) {
           isCompleted: true,
           topics: {
             where: { isPublished: true },
-            select: { id: true, isLocked: true, isCompleted: true },
+            select: {
+              id: true,
+              isLocked: true,
+              isCompleted: true,
+              totalSections: true,
+              completedSections: true,
+            },
           },
           assignments: { select: { id: true, isRequired: true } },
         },
@@ -132,58 +138,149 @@ async function computeStudentOutlineProgress(userId: string, cohortId: string) {
       }),
       prisma.studentCurriculumControl.findMany({
         where: { userId },
-        select: { targetType: true, targetId: true, isLocked: true, isCompleted: true },
+        select: {
+          targetType: true,
+          targetId: true,
+          isLocked: true,
+          isCompleted: true,
+          completedSections: true,
+        },
       }),
     ]);
 
   const plannedWeeks = Math.max(1, cohortRow?.plannedWeeks ?? 12);
   const totalOutlineWeeks = Math.max(plannedWeeks, modules.length);
 
-  const modCtrl = new Map<string, { isLocked: boolean | null; isCompleted: boolean | null }>();
-  const topCtrl = new Map<string, { isLocked: boolean | null; isCompleted: boolean | null }>();
+  const modCtrl = new Map<
+    string,
+    { isLocked: boolean | null; isCompleted: boolean | null; completedSections: number | null }
+  >();
+  const topCtrl = new Map<
+    string,
+    { isLocked: boolean | null; isCompleted: boolean | null; completedSections: number | null }
+  >();
   for (const ctrl of studentControls) {
     if (ctrl.targetType === 'MODULE') {
-      modCtrl.set(ctrl.targetId, { isLocked: ctrl.isLocked, isCompleted: ctrl.isCompleted });
+      modCtrl.set(ctrl.targetId, {
+        isLocked: ctrl.isLocked,
+        isCompleted: ctrl.isCompleted,
+        completedSections: ctrl.completedSections,
+      });
     } else if (ctrl.targetType === 'TOPIC') {
-      topCtrl.set(ctrl.targetId, { isLocked: ctrl.isLocked, isCompleted: ctrl.isCompleted });
+      topCtrl.set(ctrl.targetId, {
+        isLocked: ctrl.isLocked,
+        isCompleted: ctrl.isCompleted,
+        completedSections: ctrl.completedSections,
+      });
     }
   }
 
-  // Tutor / Admin controlled completion & lock state (cohort default + individual student override)
+  // Strictly Admin / Tutor declared progression — zero quiz-based inflation.
+  // Progress comes ONLY from sections covered & topics/weeks marked complete by Admin/Tutor.
   const completedModuleSet = new Set<string>();
   const completedTopicSet = new Set<string>();
   const lockedModuleSet = new Set<string>();
   const lockedTopicSet = new Set<string>();
 
+  const topicProgressMap = new Map<
+    string,
+    { totalSections: number; completedSections: number; progressPercent: number }
+  >();
+  const moduleProgressMap = new Map<
+    string,
+    { totalSections: number; completedSections: number; progressPercent: number }
+  >();
+
+  let sumWeekRatios = 0;
+  let completedWeeksCount = 0;
+  let totalAllSections = 0;
+  let completedAllSections = 0;
+
   for (const mod of modules) {
     const mc = modCtrl.get(mod.id);
-    const modLocked = mc?.isLocked !== null && mc?.isLocked !== undefined ? mc.isLocked : mod.isLocked;
+    const modLocked =
+      mc?.isLocked !== null && mc?.isLocked !== undefined ? mc.isLocked : mod.isLocked;
     if (modLocked) lockedModuleSet.add(mod.id);
 
+    let weekTotalSections = 0;
+    let weekDoneSections = 0;
     let allTopicsCompleted = mod.topics.length > 0;
+
     for (const top of mod.topics) {
       const tc = topCtrl.get(top.id);
       const topLocked =
         tc?.isLocked !== null && tc?.isLocked !== undefined
           ? tc.isLocked
           : top.isLocked || modLocked;
-      const topCompleted =
-        tc?.isCompleted !== null && tc?.isCompleted !== undefined ? tc.isCompleted : top.isCompleted;
       if (topLocked) lockedTopicSet.add(top.id);
-      if (topCompleted) {
+
+      const totalSec = Math.max(1, top.totalSections ?? 1);
+      const rawDone =
+        tc?.completedSections !== null && tc?.completedSections !== undefined
+          ? tc.completedSections
+          : top.completedSections ?? 0;
+      const topExplicitCompleted =
+        tc?.isCompleted !== null && tc?.isCompleted !== undefined
+          ? tc.isCompleted
+          : top.isCompleted || mod.isCompleted;
+      const doneSec = topExplicitCompleted
+        ? totalSec
+        : Math.max(0, Math.min(totalSec, rawDone));
+      const isTopicDone = topExplicitCompleted || doneSec >= totalSec;
+      const topicPct = Math.round((doneSec / totalSec) * 100);
+
+      topicProgressMap.set(top.id, {
+        totalSections: totalSec,
+        completedSections: doneSec,
+        progressPercent: topicPct,
+      });
+
+      weekTotalSections += totalSec;
+      weekDoneSections += doneSec;
+
+      if (isTopicDone) {
         completedTopicSet.add(top.id);
       } else {
         allTopicsCompleted = false;
       }
     }
 
-    const modCompleted =
+    const modExplicitCompleted =
       mc?.isCompleted !== null && mc?.isCompleted !== undefined
         ? mc.isCompleted
         : mod.topics.length > 0
           ? mod.isCompleted || allTopicsCompleted
           : mod.isCompleted;
-    if (modCompleted) completedModuleSet.add(mod.id);
+
+    let weekRatio = 0;
+    if (mod.topics.length > 0) {
+      if (modExplicitCompleted) {
+        weekDoneSections = weekTotalSections;
+        weekRatio = 1;
+      } else {
+        weekRatio = weekTotalSections > 0 ? weekDoneSections / weekTotalSections : 0;
+      }
+    } else {
+      weekTotalSections = 1;
+      weekDoneSections = modExplicitCompleted ? 1 : 0;
+      weekRatio = modExplicitCompleted ? 1 : 0;
+    }
+
+    const weekPct = Math.round(weekRatio * 100);
+    moduleProgressMap.set(mod.id, {
+      totalSections: weekTotalSections,
+      completedSections: weekDoneSections,
+      progressPercent: weekPct,
+    });
+
+    totalAllSections += weekTotalSections;
+    completedAllSections += weekDoneSections;
+    sumWeekRatios += weekRatio;
+
+    if (modExplicitCompleted || (weekTotalSections > 0 && weekDoneSections >= weekTotalSections)) {
+      completedModuleSet.add(mod.id);
+      completedWeeksCount += 1;
+    }
   }
 
   const approvedAssignmentSet = new Set(submissions.map((s) => s.assignmentId));
@@ -204,58 +301,15 @@ async function computeStudentOutlineProgress(userId: string, cohortId: string) {
   ).length;
   const passedAssessmentsCount = assessments.filter((a) => passedAssessmentSet.has(a.id)).length;
 
-  // Calculate week-by-week completion ratio across the full course outline (e.g. 12 weeks)
-  let sumWeekRatios = 0;
-  let completedWeeksCount = 0;
-
-  for (const mod of modules) {
-    const topicIdsInWeek = new Set(mod.topics.map((t) => t.id));
-    const weekAssessments = assessments.filter(
-      (a) => a.moduleId === mod.id || (a.topicId && topicIdsInWeek.has(a.topicId))
-    );
-
-    let weekTotalUnits = 0;
-    let weekDoneUnits = 0;
-
-    if (mod.topics.length > 0) {
-      weekTotalUnits += mod.topics.length;
-      weekDoneUnits += mod.topics.filter((t) => completedTopicSet.has(t.id)).length;
-    } else {
-      weekTotalUnits += 1;
-      weekDoneUnits += completedModuleSet.has(mod.id) ? 1 : 0;
-    }
-
-    if (weekAssessments.length > 0) {
-      weekTotalUnits += weekAssessments.length;
-      weekDoneUnits += weekAssessments.filter((a) => passedAssessmentSet.has(a.id)).length;
-    }
-
-    if (mod.assignments.length > 0) {
-      weekTotalUnits += mod.assignments.length;
-      weekDoneUnits += mod.assignments.filter((a) => approvedAssignmentSet.has(a.id)).length;
-    }
-
-    const ratio = weekTotalUnits > 0 ? weekDoneUnits / weekTotalUnits : 0;
-    sumWeekRatios += ratio;
-    if (weekTotalUnits > 0 && weekDoneUnits === weekTotalUnits) {
-      completedWeeksCount += 1;
-    }
-  }
-
-  // Overall progress relative to the full course outline (e.g. 12 weeks)
+  // Overall progress strictly reflects Admin/Tutor-covered sections & completed weeks vs full outline (e.g. 12 weeks)
   const overallProgressPercent = Math.min(
     100,
     Math.round((sumWeekRatios / totalOutlineWeeks) * 100)
   );
 
-  // Published syllabus progress (topics + topic/week quizzes & tests)
-  const publishedTotalItems =
-    (allTopics.length > 0 ? allTopics.length : modules.length) + assessments.length;
-  const publishedDoneItems =
-    (allTopics.length > 0 ? completedTopicsCount : completedModuleSet.size) +
-    passedAssessmentsCount;
+  // Published syllabus progress strictly reflects sections covered across published topics/weeks
   const publishedProgressPercent =
-    publishedTotalItems > 0 ? Math.round((publishedDoneItems / publishedTotalItems) * 100) : 0;
+    totalAllSections > 0 ? Math.round((completedAllSections / totalAllSections) * 100) : 0;
 
   const scoredAttempts = attempts.filter((a) => a.scorePercent !== null);
   const averageAssessmentScore =
@@ -274,6 +328,8 @@ async function computeStudentOutlineProgress(userId: string, cohortId: string) {
     modulesCompleted: completedWeeksCount,
     topicsTotal: allTopics.length,
     topicsCompleted: completedTopicsCount,
+    sectionsTotal: totalAllSections,
+    sectionsCompleted: completedAllSections,
     assessmentsTotal: assessments.length,
     passedAssessmentsCount,
     assignmentsTotal: allAssignments.length,
@@ -285,6 +341,8 @@ async function computeStudentOutlineProgress(userId: string, cohortId: string) {
     completedTopicIds: Array.from(completedTopicSet),
     lockedModuleIds: Array.from(lockedModuleSet),
     lockedTopicIds: Array.from(lockedTopicSet),
+    topicProgressMap,
+    moduleProgressMap,
   };
 }
 
@@ -404,6 +462,8 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       modulesCompleted: outlineProgress.modulesCompleted,
       topicsTotal: outlineProgress.topicsTotal,
       topicsCompleted: outlineProgress.topicsCompleted,
+      sectionsTotal: outlineProgress.sectionsTotal,
+      sectionsCompleted: outlineProgress.sectionsCompleted,
       assessmentsTotal: outlineProgress.assessmentsTotal,
       passedAssessmentsCount: outlineProgress.passedAssessmentsCount,
       assignmentsTotal: outlineProgress.assignmentsTotal,
@@ -443,10 +503,18 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       const expired = Boolean(m.replayExpiresAt && new Date(m.replayExpiresAt) <= now);
       const isModLocked = outlineProgress.lockedModuleIds.includes(m.id);
       const isModCompleted = outlineProgress.completedModuleIds.includes(m.id);
+      const modProg = outlineProgress.moduleProgressMap.get(m.id) || {
+        totalSections: 1,
+        completedSections: isModCompleted ? 1 : 0,
+        progressPercent: isModCompleted ? 100 : 0,
+      };
       return {
         ...m,
         isLocked: isModLocked,
         isCompleted: isModCompleted,
+        totalSections: modProg.totalSections,
+        completedSections: modProg.completedSections,
+        progressPercent: modProg.progressPercent,
         zoomJoinUrl: isModLocked ? null : m.zoomJoinUrl,
         slideResourceUrl: isModLocked ? null : m.slideResourceUrl,
         replayVideoUrl: isModLocked || expired ? null : m.replayVideoUrl,
@@ -455,10 +523,18 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
           const topicExpired = Boolean(t.videoExpiresAt && new Date(t.videoExpiresAt) <= now);
           const isTopicLocked = outlineProgress.lockedTopicIds.includes(t.id);
           const isTopicCompleted = outlineProgress.completedTopicIds.includes(t.id);
+          const topProg = outlineProgress.topicProgressMap.get(t.id) || {
+            totalSections: Math.max(1, t.totalSections ?? 1),
+            completedSections: isTopicCompleted ? Math.max(1, t.totalSections ?? 1) : 0,
+            progressPercent: isTopicCompleted ? 100 : 0,
+          };
           return {
             ...t,
             isLocked: isTopicLocked,
             isCompleted: isTopicCompleted,
+            totalSections: topProg.totalSections,
+            completedSections: topProg.completedSections,
+            progressPercent: topProg.progressPercent,
             content: isTopicLocked ? '' : t.content,
             slideResourceUrl: isTopicLocked ? null : t.slideResourceUrl,
             videoUrl: isTopicLocked || topicExpired ? null : t.videoUrl,

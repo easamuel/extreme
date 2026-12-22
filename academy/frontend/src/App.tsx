@@ -191,6 +191,38 @@ export const AppShell: React.FC = () => {
               }
             />
             <Route
+              path="/quiz/:courseSlug/:id"
+              element={
+                <RequireActiveStudentRoute>
+                  <ExamRoomPage />
+                </RequireActiveStudentRoute>
+              }
+            />
+            <Route
+              path="/test/:courseSlug/:id"
+              element={
+                <RequireActiveStudentRoute>
+                  <ExamRoomPage />
+                </RequireActiveStudentRoute>
+              }
+            />
+            <Route
+              path="/quiz/:id"
+              element={
+                <RequireActiveStudentRoute>
+                  <ExamRoomPage />
+                </RequireActiveStudentRoute>
+              }
+            />
+            <Route
+              path="/test/:id"
+              element={
+                <RequireActiveStudentRoute>
+                  <ExamRoomPage />
+                </RequireActiveStudentRoute>
+              }
+            />
+            <Route
               path="/exams/:id"
               element={
                 <RequireActiveStudentRoute>

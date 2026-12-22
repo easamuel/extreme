@@ -34,6 +34,8 @@ export const SupportChatWidget: React.FC = () => {
 
   // Never show chat widget inside proctored exam room or restricted admin pages
   const isHiddenRoute =
+    pathname.startsWith('/quiz/') ||
+    pathname.startsWith('/test/') ||
     pathname.startsWith('/exams/') ||
     pathname.startsWith('/admin') ||
     pathname.startsWith('/jj/');

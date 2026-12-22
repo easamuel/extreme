@@ -4,6 +4,7 @@ import { ExamAttemptStatus, UserRole } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { requireActiveEnrollment, requireAuth } from '../middleware/auth';
 import { examRateLimiter } from '../middleware/security';
+import { findAssessmentIdByIdOrSlug, generateUniqueAssessmentSlug } from '../utils/slug';
 
 const router = Router();
 
@@ -98,6 +99,7 @@ router.get('/', requireAuth, requireActiveEnrollment, async (req: Request, res: 
     orderBy: { startWindow: 'asc' },
     select: {
       id: true,
+      slug: true,
       title: true,
       description: true,
       durationMinutes: true,
@@ -126,10 +128,27 @@ router.get('/', requireAuth, requireActiveEnrollment, async (req: Request, res: 
     },
   });
 
+  // Lazily ensure every assessment has a clean human-readable URL slug
+  const resolvedAssessments = await Promise.all(
+    assessments.map(async (a) => {
+      let slug = a.slug;
+      if (!slug) {
+        try {
+          slug = await generateUniqueAssessmentSlug(prisma, a.title, a.id);
+          await prisma.assessment.update({ where: { id: a.id }, data: { slug } });
+        } catch {
+          slug = a.id;
+        }
+      }
+      return { ...a, slug };
+    })
+  );
+
   res.json({
     serverNow: new Date().toISOString(),
-    assessments: assessments.map((a) => ({
+    assessments: resolvedAssessments.map((a) => ({
       id: a.id,
+      slug: a.slug,
       moduleId: a.moduleId,
       topicId: a.topicId,
       kind: a.kind,
@@ -156,7 +175,12 @@ router.post(
   requireActiveEnrollment,
   examRateLimiter,
   async (req: Request, res: Response) => {
-    const assessmentId = String(req.params.id);
+    const rawParam = String(req.params.id);
+    const assessmentId = await findAssessmentIdByIdOrSlug(prisma, rawParam);
+    if (!assessmentId) {
+      res.status(404).json({ error: 'Assessment not found.' });
+      return;
+    }
     const assessment = await prisma.assessment.findUnique({
       where: { id: assessmentId },
       include: {
@@ -249,6 +273,8 @@ router.post(
       serverNow: now.toISOString(),
       assessment: {
         id: assessment.id,
+        slug: assessment.slug,
+        kind: assessment.kind,
         title: assessment.title,
         description: assessment.description,
         durationMinutes: assessment.durationMinutes,
@@ -303,11 +329,17 @@ async function buildAttemptReview(assessmentId: string, answers: Record<string, 
  * IDOR-protected fetch for a specific assessment attempt (never exposes correctOptionIndex while IN_PROGRESS).
  */
 router.get('/:id', requireAuth, requireActiveEnrollment, async (req: Request, res: Response) => {
-  const assessmentId = String(req.params.id);
+  const rawParam = String(req.params.id);
+  const assessmentId = await findAssessmentIdByIdOrSlug(prisma, rawParam);
+  if (!assessmentId) {
+    res.status(404).json({ error: 'Assessment not found.' });
+    return;
+  }
   const assessment = await prisma.assessment.findUnique({
     where: { id: assessmentId },
     select: {
       id: true,
+      slug: true,
       cohortId: true,
       title: true,
       description: true,
@@ -357,6 +389,8 @@ router.get('/:id', requireAuth, requireActiveEnrollment, async (req: Request, re
     serverNow: new Date().toISOString(),
     assessment: {
       id: assessment.id,
+      slug: assessment.slug,
+      kind: assessment.kind,
       title: assessment.title,
       description: assessment.description,
       durationMinutes: assessment.durationMinutes,
@@ -385,7 +419,11 @@ router.put(
       return;
     }
 
-    const assessmentId = String(req.params.id);
+    const assessmentId = await findAssessmentIdByIdOrSlug(prisma, String(req.params.id));
+    if (!assessmentId) {
+      res.status(404).json({ error: 'Assessment not found.' });
+      return;
+    }
     const attempt = await prisma.examAttempt.findUnique({
       where: { assessmentId_userId: { assessmentId, userId: req.user!.id } },
       include: { assessment: { select: { passingScorePercent: true } } },
@@ -454,7 +492,11 @@ router.post(
       return;
     }
 
-    const assessmentId = String(req.params.id);
+    const assessmentId = await findAssessmentIdByIdOrSlug(prisma, String(req.params.id));
+    if (!assessmentId) {
+      res.status(404).json({ error: 'Assessment not found.' });
+      return;
+    }
     const attempt = await prisma.examAttempt.findUnique({
       where: { assessmentId_userId: { assessmentId, userId: req.user!.id } },
       include: {
@@ -547,7 +589,11 @@ router.post(
   requireActiveEnrollment,
   examRateLimiter,
   async (req: Request, res: Response) => {
-    const assessmentId = String(req.params.id);
+    const assessmentId = await findAssessmentIdByIdOrSlug(prisma, String(req.params.id));
+    if (!assessmentId) {
+      res.status(404).json({ error: 'Assessment not found.' });
+      return;
+    }
     const attempt = await prisma.examAttempt.findUnique({
       where: { assessmentId_userId: { assessmentId, userId: req.user!.id } },
       include: { assessment: { select: { passingScorePercent: true } } },

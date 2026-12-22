@@ -6,6 +6,11 @@ interface ProgressionTopic {
   id: string;
   orderIndex: number;
   title: string;
+  totalSections?: number;
+  cohortCompletedSections?: number;
+  overrideCompletedSections?: number | null;
+  effectiveCompletedSections?: number;
+  progressPercent?: number;
   cohortLocked: boolean;
   cohortCompleted: boolean;
   overrideLocked: boolean | null;
@@ -24,6 +29,7 @@ interface ProgressionModule {
   overrideCompleted: boolean | null;
   effectiveLocked: boolean;
   effectiveCompleted: boolean;
+  weekProgressPercent?: number;
   topics: ProgressionTopic[];
 }
 
@@ -78,7 +84,7 @@ export const StudentProgressionModal: React.FC<StudentProgressionModalProps> = (
   const updateControl = async (
     targetType: 'MODULE' | 'TOPIC',
     targetId: string,
-    patch: { isLocked?: boolean | null; isCompleted?: boolean | null }
+    patch: { isLocked?: boolean | null; isCompleted?: boolean | null; completedSections?: number | null }
   ) => {
     setSavingKey(`${targetType}:${targetId}`);
     setError('');
@@ -172,6 +178,9 @@ export const StudentProgressionModal: React.FC<StudentProgressionModalProps> = (
                         <span className="text-xs font-bold text-[#0a192f]">
                           Week {m.weekNumber}: {m.title}
                         </span>
+                        <span className="rounded-full bg-[#0a192f]/10 px-2 py-0.5 text-[10px] font-bold text-[#0a192f]">
+                          {m.weekProgressPercent ?? (m.effectiveCompleted ? 100 : 0)}%
+                        </span>
                         {m.effectiveCompleted ? (
                           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                             Completed
@@ -258,7 +267,12 @@ export const StudentProgressionModal: React.FC<StudentProgressionModalProps> = (
                       {m.topics.map((t) => {
                         const topBusy = savingKey === `TOPIC:${t.id}`;
                         const hasTopOverride =
-                          t.overrideLocked !== null || t.overrideCompleted !== null;
+                          t.overrideLocked !== null ||
+                          t.overrideCompleted !== null ||
+                          t.overrideCompletedSections !== null;
+                        const totalSec = Math.max(1, t.totalSections ?? 1);
+                        const doneSec = t.effectiveCompletedSections ?? (t.effectiveCompleted ? totalSec : 0);
+                        const pct = t.progressPercent ?? Math.round((doneSec / totalSec) * 100);
                         return (
                           <div
                             key={t.id}
@@ -267,6 +281,9 @@ export const StudentProgressionModal: React.FC<StudentProgressionModalProps> = (
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-semibold text-[#0a192f]">
                                 Topic {t.orderIndex}: {t.title}
+                              </span>
+                              <span className="rounded bg-[#00994d]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#00994d]">
+                                {doneSec}/{totalSec} sections · {pct}%
                               </span>
                               {t.effectiveCompleted && (
                                 <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
@@ -285,6 +302,37 @@ export const StudentProgressionModal: React.FC<StudentProgressionModalProps> = (
                               )}
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="inline-flex items-center rounded border border-slate-200 bg-slate-50">
+                                <button
+                                  type="button"
+                                  disabled={topBusy || doneSec <= 0}
+                                  onClick={() =>
+                                    void updateControl('TOPIC', t.id, {
+                                      completedSections: Math.max(0, doneSec - 1),
+                                    })
+                                  }
+                                  className="px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
+                                  title="Decrease covered sections"
+                                >
+                                  −
+                                </button>
+                                <span className="px-1.5 text-[10px] font-bold text-[#0a192f]">
+                                  {doneSec}/{totalSec}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={topBusy || doneSec >= totalSec}
+                                  onClick={() =>
+                                    void updateControl('TOPIC', t.id, {
+                                      completedSections: Math.min(totalSec, doneSec + 1),
+                                    })
+                                  }
+                                  className="px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
+                                  title="Increase covered sections"
+                                >
+                                  +
+                                </button>
+                              </div>
                               <button
                                 type="button"
                                 disabled={topBusy}
@@ -334,6 +382,7 @@ export const StudentProgressionModal: React.FC<StudentProgressionModalProps> = (
                                     void updateControl('TOPIC', t.id, {
                                       isLocked: null,
                                       isCompleted: null,
+                                      completedSections: null,
                                     })
                                   }
                                   className="rounded border border-slate-200 px-1.5 py-1 text-[10px] font-semibold text-slate-500 hover:text-[#0a192f] cursor-pointer"

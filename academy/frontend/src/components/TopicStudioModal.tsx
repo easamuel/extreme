@@ -39,6 +39,8 @@ export interface ModuleTopicItem {
   isPublished: boolean;
   isLocked?: boolean;
   isCompleted?: boolean;
+  totalSections?: number;
+  completedSections?: number;
 }
 
 interface TopicStudioModalProps {
@@ -86,6 +88,12 @@ export const TopicStudioModal: React.FC<TopicStudioModalProps> = ({
     normalizeImages(existingTopic)
   );
   const [videoUrl, setVideoUrl] = useState<string>(existingTopic?.videoUrl ?? '');
+  const [totalSections, setTotalSections] = useState<number>(
+    Math.max(1, existingTopic?.totalSections ?? 1)
+  );
+  const [completedSections, setCompletedSections] = useState<number>(
+    Math.max(0, Math.min(existingTopic?.totalSections ?? 1, existingTopic?.completedSections ?? 0))
+  );
   const [isPublished, setIsPublished] = useState<boolean>(existingTopic?.isPublished ?? true);
 
   const [previewTab, setPreviewTab] = useState<'notes' | 'pdf' | 'video'>(() =>
@@ -190,6 +198,8 @@ export const TopicStudioModal: React.FC<TopicStudioModalProps> = ({
         slideResourceUrl: slideResourceUrl.trim(),
         slideImages,
         videoUrl: videoUrl.trim(),
+        totalSections: Math.max(1, totalSections),
+        completedSections: Math.max(0, Math.min(Math.max(1, totalSections), completedSections)),
         isPublished,
       };
 
@@ -306,6 +316,42 @@ export const TopicStudioModal: React.FC<TopicStudioModalProps> = ({
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="e.g. REST API Design & Status Codes"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-[#f8fafc] p-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Total Sections in This Topic
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={totalSections}
+                      onChange={(e) => {
+                        const nextTotal = Math.max(1, Math.min(50, Number(e.target.value) || 1));
+                        setTotalSections(nextTotal);
+                        if (completedSections > nextTotal) setCompletedSections(nextTotal);
+                      }}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0a192f]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Sections Covered ({Math.round((Math.min(completedSections, totalSections) / Math.max(1, totalSections)) * 100)}%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={totalSections}
+                      value={completedSections}
+                      onChange={(e) =>
+                        setCompletedSections(
+                          Math.max(0, Math.min(totalSections, Number(e.target.value) || 0))
+                        )
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0a192f]"
                     />
                   </div>
                 </div>

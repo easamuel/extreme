@@ -3790,6 +3790,24 @@ export const AdminDashboardPage: React.FC = () => {
                                       <span className="font-semibold text-[#0a192f]">
                                         {topic.title}
                                       </span>
+                                      {(() => {
+                                        const totalSec = Math.max(1, topic.totalSections ?? 1);
+                                        const doneSec = topic.isCompleted
+                                          ? totalSec
+                                          : Math.max(0, Math.min(totalSec, topic.completedSections ?? 0));
+                                        const pct = Math.round((doneSec / totalSec) * 100);
+                                        return (
+                                          <span
+                                            className={`ml-2 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                              topic.isCompleted || pct >= 100
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : 'bg-[#0a192f]/10 text-[#0a192f]'
+                                            }`}
+                                          >
+                                            {doneSec}/{totalSec} sections · {pct}%
+                                          </span>
+                                        );
+                                      })()}
                                       <div className="mt-0.5 flex flex-wrap gap-1.5 text-[10px] text-slate-500">
                                         {topic.slideResourceUrl && (
                                           <span className="text-[#00994d] font-semibold">PDF Slide</span>
@@ -3815,6 +3833,89 @@ export const AdminDashboardPage: React.FC = () => {
                                       </div>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
+                                      {(() => {
+                                        const totalSec = Math.max(1, topic.totalSections ?? 1);
+                                        const doneSec = topic.isCompleted
+                                          ? totalSec
+                                          : Math.max(0, Math.min(totalSec, topic.completedSections ?? 0));
+                                        const saveSections = async (
+                                          nextTotal: number,
+                                          nextDone: number
+                                        ) => {
+                                          setError('');
+                                          try {
+                                            await apiRequest(`/admin/topics/${topic.id}/status`, {
+                                              method: 'PATCH',
+                                              body: JSON.stringify({
+                                                totalSections: nextTotal,
+                                                completedSections: nextDone,
+                                              }),
+                                            });
+                                            const nextPct = Math.round((nextDone / nextTotal) * 100);
+                                            setBanner(
+                                              `Topic "${topic.title}": ${nextDone}/${nextTotal} sections covered (${nextPct}%).`
+                                            );
+                                            await loadCore();
+                                          } catch (err) {
+                                            setError(
+                                              err instanceof ApiError
+                                                ? err.message
+                                                : 'Unable to update topic sections.'
+                                            );
+                                          }
+                                        };
+                                        return (
+                                          <div
+                                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-[#f8fafc] px-1.5 py-0.5 text-[10px]"
+                                            title="Set sections covered / total sections"
+                                          >
+                                            <button
+                                              type="button"
+                                              disabled={doneSec <= 0}
+                                              onClick={() =>
+                                                void saveSections(totalSec, Math.max(0, doneSec - 1))
+                                              }
+                                              className="px-1 font-bold text-[#0a192f] hover:bg-slate-200 rounded disabled:opacity-40 cursor-pointer"
+                                            >
+                                              −
+                                            </button>
+                                            <span className="font-bold text-[#0a192f]">
+                                              {doneSec}
+                                            </span>
+                                            <span className="text-slate-400">/</span>
+                                            <select
+                                              aria-label="Total sections"
+                                              value={totalSec}
+                                              onChange={(e) => {
+                                                const nt = Math.max(1, Number(e.target.value) || 1);
+                                                void saveSections(nt, Math.min(doneSec, nt));
+                                              }}
+                                              className="bg-transparent font-bold text-[#0a192f] focus:outline-none cursor-pointer"
+                                            >
+                                              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20].map(
+                                                (n) => (
+                                                  <option key={n} value={n}>
+                                                    {n}
+                                                  </option>
+                                                )
+                                              )}
+                                            </select>
+                                            <button
+                                              type="button"
+                                              disabled={doneSec >= totalSec}
+                                              onClick={() =>
+                                                void saveSections(
+                                                  totalSec,
+                                                  Math.min(totalSec, doneSec + 1)
+                                                )
+                                              }
+                                              className="px-1 font-bold text-[#0a192f] hover:bg-slate-200 rounded disabled:opacity-40 cursor-pointer"
+                                            >
+                                              +
+                                            </button>
+                                          </div>
+                                        );
+                                      })()}
                                       <button
                                         type="button"
                                         onClick={async () => {

@@ -271,10 +271,12 @@ model ModuleTopic {
   videoUrl         String?   @db.VarChar(1024)
   videoUploadedAt  DateTime?
   videoExpiresAt   DateTime?
-  isPublished      Boolean   @default(true)
-  isLocked         Boolean   @default(false)
-  isCompleted      Boolean   @default(false)
-  createdAt        DateTime  @default(now())
+  isPublished       Boolean   @default(true)
+  isLocked          Boolean   @default(false)
+  isCompleted       Boolean   @default(false)
+  totalSections     Int       @default(1)
+  completedSections Int       @default(0)
+  createdAt         DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   module      Module            @relation(fields: [moduleId], references: [id], onDelete: Cascade)
@@ -305,9 +307,10 @@ model StudentCurriculumControl {
   userId      String
   targetType  String   @db.VarChar(16) // 'MODULE' | 'TOPIC'
   targetId    String   @db.VarChar(64)
-  isLocked    Boolean?
-  isCompleted Boolean?
-  updatedById String?
+  isLocked          Boolean?
+  isCompleted       Boolean?
+  completedSections Int?
+  updatedById       String?
   updatedAt   DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -368,6 +371,7 @@ model Assessment {
   moduleId            String?
   topicId             String?
   kind                AssessmentKind @default(QUIZ)
+  slug                String?        @unique @db.VarChar(180)
   title               String         @db.VarChar(200)
   description         String         @db.Text
   durationMinutes     Int
