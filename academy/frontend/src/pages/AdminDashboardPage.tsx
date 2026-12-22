@@ -2075,7 +2075,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         {/* TAB: LIVE SUPPORT CHATS (REAL-TIME MONITOR + ADMIN TAKEOVER) */}
         {tab === 'chats' && (
-          <div className="grid lg:grid-cols-[340px_1fr] gap-6">
+          <div className="space-y-6">
             <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
               <div className="px-4 py-3.5 border-b border-slate-200 bg-[#f8fafc]">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-[#0a192f]">
@@ -2304,7 +2304,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         {/* TAB: COUPONS & SCHOLARSHIPS */}
         {tab === 'coupons' && (
-          <div className="grid lg:grid-cols-[1fr_1.4fr] gap-6">
+          <div className="space-y-6">
             <form
               onSubmit={handleCreateCoupon}
               className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"
@@ -2480,13 +2480,32 @@ export const AdminDashboardPage: React.FC = () => {
           const activeCohort = cohorts.find((c) => c.id === selectedCohortId) || cohorts[0] || null;
           return (
           <div className="space-y-5">
-            {/* Clean Top Bar: Select ONE Cohort + Tool Switcher */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex items-center gap-3 flex-1 min-w-0">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
-                  Active Cohort
-                </label>
+            {/* Clean Top Bar: Stacked Active Cohort Selector + Equal-Width Tool Tabs */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="admin-active-cohort-select"
+                    className="text-[11px] font-bold uppercase tracking-wider text-slate-500"
+                  >
+                    Active Cohort
+                  </label>
+                  {activeCohort && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[#0a192f]">
+                        {activeCohort._count?.students ?? 0} students
+                      </span>
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[#0a192f]">
+                        {activeCohort.modules.length} modules
+                      </span>
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[#0a192f]">
+                        {activeCohort._count?.assessments ?? 0} quizzes
+                      </span>
+                    </div>
+                  )}
+                </div>
                 <select
+                  id="admin-active-cohort-select"
                   value={activeCohort?.id || ''}
                   onChange={(e) => {
                     const nextId = e.target.value;
@@ -2506,7 +2525,7 @@ export const AdminDashboardPage: React.FC = () => {
                     setQuizForm((f) => ({ ...f, cohortId: nextId }));
                     setAnnForm((f) => ({ ...f, cohortId: nextId }));
                   }}
-                  className="flex-1 max-w-md rounded-xl border border-slate-300 bg-[#f8fafc] px-3.5 py-2 text-xs font-bold text-[#0a192f] focus:border-[#00994d] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-[#f8fafc] px-4 py-2.5 text-sm font-bold text-[#0a192f] focus:border-[#00994d] focus:bg-white focus:outline-none transition-colors"
                 >
                   {cohorts.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -2516,7 +2535,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </select>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
+              <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {(
                   [
                     { key: 'module', label: 'Class Module' },
@@ -2529,10 +2548,10 @@ export const AdminDashboardPage: React.FC = () => {
                     key={tool.key}
                     type="button"
                     onClick={() => setCompilerTool(tool.key)}
-                    className={`rounded-lg px-3 py-2 text-xs font-bold border transition-colors cursor-pointer ${
+                    className={`w-full rounded-xl px-3.5 py-2.5 text-xs font-bold border text-center transition-all cursor-pointer ${
                       compilerTool === tool.key
-                        ? 'bg-[#0a192f] text-white border-[#0a192f]'
-                        : 'bg-white text-[#0a192f] border-slate-200 hover:border-[#0a192f]'
+                        ? 'bg-[#0a192f] text-white border-[#0a192f] shadow-xs'
+                        : 'bg-[#f8fafc] text-slate-700 border-slate-200 hover:border-[#0a192f] hover:text-[#0a192f] hover:bg-white'
                     }`}
                   >
                     {tool.label}
@@ -4011,7 +4030,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         {/* TAB 4: PROCTORING AUDIT & CERTIFICATES */}
         {tab === 'exams' && (
-          <div className="grid lg:grid-cols-2 gap-6">
+          <div className="space-y-6">
             <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
               <h2 className="text-sm font-bold uppercase tracking-wider text-[#0a192f]">
                 Proctored Assessments &amp; Violation Audit
@@ -4157,7 +4176,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         {/* TAB 5: STUDENT FOLLOW-UP ENGINE (EMAIL & WHATSAPP) */}
         {tab === 'followup' && (
-          <div className="grid lg:grid-cols-[1.4fr_1fr] gap-6">
+          <div className="space-y-6">
             <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap gap-1.5">
@@ -4638,7 +4657,7 @@ export const AdminDashboardPage: React.FC = () => {
 
           {/* TAB: TUTORS & COURSE ASSIGNMENTS (ADMIN-ONLY INVITE) */}
           {tab === 'tutors' && (
-            <div className="grid lg:grid-cols-[1fr_1.45fr] gap-6">
+            <div className="space-y-6">
               <form
                 onSubmit={handleInviteTutor}
                 className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 h-fit"
