@@ -119,7 +119,7 @@ export const TopicStudioModal: React.FC<TopicStudioModalProps> = ({
       setPreviewTab('pdf');
       setUploadNotice(
         res.branded
-          ? `PDF uploaded & branded with ExtremeSolutions template: ${res.originalName}`
+          ? `PDF uploaded with ExtremeSolutions watermark: ${res.originalName}`
           : `Slide uploaded: ${res.originalName}`
       );
     } catch (err) {
