@@ -168,6 +168,9 @@ export const AppShell: React.FC = () => {
             <Route path="/guides/:slug" element={<GuideDetailPage />} />
             <Route path="/partners" element={<PartnersPage />} />
             <Route path="/scholarship" element={<ScholarshipPage />} />
+            <Route path="/scholarships" element={<Navigate to="/scholarship" replace />} />
+            <Route path="/schorlarship" element={<Navigate to="/scholarship" replace />} />
+            <Route path="/schloarship" element={<Navigate to="/scholarship" replace />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
