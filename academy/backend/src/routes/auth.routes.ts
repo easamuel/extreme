@@ -39,6 +39,8 @@ const registerSchema = z.object({
     .regex(/[a-z]/, 'Password must include a lowercase letter')
     .regex(/[0-9]/, 'Password must include a number'),
   track: z.nativeEnum(Track),
+  cohortId: z.string().min(1).optional(),
+  scholarship: z.boolean().optional(),
 });
 
 const loginSchema = z.object({
@@ -73,6 +75,83 @@ router.get('/csrf', (req: Request, res: Response) => {
   res.json({ csrfToken: req.cookies?.[CSRF_COOKIE_NAME] || '' });
 });
 
+/**
+ * Public Scholarship Intake Availability (Real DB paid-seat counter, never faked).
+ */
+router.get('/scholarship/status', async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const activeCohorts = await prisma.cohort.findMany({
+    where: { isActive: true },
+    orderBy: [{ startDate: 'asc' }, { code: 'asc' }],
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      track: true,
+      tuitionAmountNgn: true,
+      scholarshipSeatLimit: true,
+      scholarshipFeeNgn: true,
+      scholarshipOpen: true,
+      startDate: true,
+      endDate: true,
+    },
+  });
+
+  // Group cohorts by intake wave suffix (e.g. C01, C02) or start month so the 50-seat cap works across all 6 tracks per intake
+  const waveKeyOf = (c: { code: string; startDate: Date }) => {
+    const match = c.code.match(/(C\d{2}|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/i);
+    return match ? match[1].toUpperCase() : c.startDate.toISOString().slice(0, 7);
+  };
+
+  const paidScholarshipUsers = await prisma.user.findMany({
+    where: {
+      isScholarshipSeat: true,
+      enrollmentStatus: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.GRADUATED] },
+      cohortId: { not: null },
+    },
+    select: { cohortId: true },
+  });
+
+  const cohortById = new Map(activeCohorts.map((c) => [c.id, c]));
+  const wavePaidCounts = new Map<string, number>();
+  for (const u of paidScholarshipUsers) {
+    if (!u.cohortId) continue;
+    const c = cohortById.get(u.cohortId);
+    if (!c) continue;
+    const wk = waveKeyOf(c);
+    wavePaidCounts.set(wk, (wavePaidCounts.get(wk) ?? 0) + 1);
+  }
+
+  const cohortsWithAvailability = activeCohorts.map((c) => {
+    const wk = waveKeyOf(c);
+    const limit = Math.max(1, c.scholarshipSeatLimit || 50);
+    const paid = wavePaidCounts.get(wk) ?? 0;
+    const remaining = Math.max(0, limit - paid);
+    return {
+      ...c,
+      intakeWave: wk,
+      seatLimit: limit,
+      paidSeats: paid,
+      remainingSeats: remaining,
+      isFull: !c.scholarshipOpen || remaining <= 0,
+    };
+  });
+
+  const primary = cohortsWithAvailability.find((c) => !c.isFull) || cohortsWithAvailability[0] || null;
+
+  res.json({
+    feeNgn: primary?.scholarshipFeeNgn ?? 26000,
+    commitmentFeeNgn: 25000,
+    processingFeeNgn: 1000,
+    standardTuitionNgn: primary?.tuitionAmountNgn ?? 150000,
+    seatLimit: primary?.seatLimit ?? 50,
+    paidSeats: primary?.paidSeats ?? 0,
+    remainingSeats: primary?.remainingSeats ?? 0,
+    isCurrentIntakeFull: primary ? primary.isFull : true,
+    cohorts: cohortsWithAvailability,
+  });
+});
+
 router.post('/register', authRateLimiter, async (req: Request, res: Response) => {
   try {
     const parsed = registerSchema.safeParse(req.body);
@@ -95,10 +174,56 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
       return;
     }
 
-    const activeCohort = await prisma.cohort.findFirst({
-      where: { track: parsed.data.track, isActive: true },
-      orderBy: { startDate: 'desc' },
-    });
+    const isScholarship = Boolean(parsed.data.scholarship);
+    let activeCohort = parsed.data.cohortId
+      ? await prisma.cohort.findFirst({
+          where: { id: parsed.data.cohortId, track: parsed.data.track, isActive: true },
+        })
+      : null;
+
+    if (!activeCohort) {
+      activeCohort = await prisma.cohort.findFirst({
+        where: { track: parsed.data.track, isActive: true },
+        orderBy: { startDate: 'asc' },
+      });
+    }
+
+    // If registering for scholarship and the chosen cohort's intake wave is already full (50/50 paid),
+    // automatically roll to the next open cohort for that track if available.
+    if (isScholarship && activeCohort) {
+      const waveMatch = activeCohort.code.match(/(C\d{2}|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/i);
+      const waveSuffix = waveMatch ? waveMatch[1].toUpperCase() : null;
+      const sameWaveCohorts = await prisma.cohort.findMany({
+        where: {
+          isActive: true,
+          ...(waveSuffix ? { code: { endsWith: waveSuffix } } : { id: activeCohort.id }),
+        },
+        select: { id: true },
+      });
+      const paidInWave = await prisma.user.count({
+        where: {
+          isScholarshipSeat: true,
+          enrollmentStatus: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.GRADUATED] },
+          cohortId: { in: sameWaveCohorts.map((c) => c.id) },
+        },
+      });
+      const cap = Math.max(1, activeCohort.scholarshipSeatLimit || 50);
+      if (!activeCohort.scholarshipOpen || paidInWave >= cap) {
+        const nextCohort = await prisma.cohort.findFirst({
+          where: {
+            track: parsed.data.track,
+            isActive: true,
+            scholarshipOpen: true,
+            id: { not: activeCohort.id },
+            startDate: { gt: activeCohort.startDate },
+          },
+          orderBy: { startDate: 'asc' },
+        });
+        if (nextCohort) {
+          activeCohort = nextCohort;
+        }
+      }
+    }
 
     const passwordHash = await hashPassword(parsed.data.password);
     const cleanName = sanitizePlainText(parsed.data.fullName);
@@ -121,6 +246,8 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
         track: parsed.data.track,
         enrollmentStatus: EnrollmentStatus.PENDING_PAYMENT,
         cohortId: activeCohort?.id ?? null,
+        isScholarshipSeat: isScholarship,
+        scholarshipFeeNgn: isScholarship ? (activeCohort?.scholarshipFeeNgn ?? 26000) : null,
         emailVerifiedAt: null,
         emailVerifyTokenHash,
         emailVerifyExpiresAt,

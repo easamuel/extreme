@@ -19,6 +19,7 @@ import { PrivacyPage } from './pages/PrivacyPage';
 import { GuidesHubPage } from './pages/GuidesHubPage';
 import { GuideDetailPage } from './pages/GuideDetailPage';
 import { PartnersPage } from './pages/PartnersPage';
+import { ScholarshipPage } from './pages/ScholarshipPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 // Lazy-load authenticated & heavy portals for 100/100 public Core Web Vitals
@@ -166,6 +167,7 @@ export const AppShell: React.FC = () => {
             <Route path="/guides" element={<GuidesHubPage />} />
             <Route path="/guides/:slug" element={<GuideDetailPage />} />
             <Route path="/partners" element={<PartnersPage />} />
+            <Route path="/scholarship" element={<ScholarshipPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />

@@ -36,6 +36,7 @@ import { ApiError, apiRequest, formatNgn, uploadClassVideoFile, uploadSlideFile 
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
 import { StudentProgressionModal } from '../components/StudentProgressionModal';
+import { AdminClassGroupsCard, type ClassGroupItem } from '../components/AdminClassGroupsCard';
 import { TopicStudioModal, type ModuleTopicItem } from '../components/TopicStudioModal';
 import {
   downloadQuizExcelTemplate,
@@ -101,6 +102,17 @@ interface StudentRow {
   track: string;
   enrollmentStatus: string;
   cohortId: string | null;
+  classGroupId?: string | null;
+  isScholarshipSeat?: boolean;
+  scholarshipFeeNgn?: number | null;
+  classGroup?: {
+    id: string;
+    name: string;
+    scheduleDays: string;
+    scheduleTime: string;
+    zoomJoinUrl: string | null;
+    tutor: { id: string; fullName: string; email: string } | null;
+  } | null;
   courseStartDate?: string | null;
   assignedAdvisorId?: string | null;
   assignedAdvisor?: AdvisorOption | null;
@@ -116,6 +128,11 @@ interface CohortRow {
   track: string;
   tuitionAmountNgn: number;
   plannedWeeks?: number;
+  scholarshipSeatLimit?: number;
+  scholarshipFeeNgn?: number;
+  scholarshipOpen?: boolean;
+  paidScholarshipSeats?: number;
+  classGroups?: ClassGroupItem[];
   courseOutlineUrl?: string | null;
   modules: Array<{
     id: string;
@@ -314,6 +331,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [onboardingForm, setOnboardingForm] = useState({
     courseStartDate: '',
     assignedAdvisorId: '',
+    classGroupId: '',
     toTrack: '' as Track | '',
     note: '',
     notifyStudent: true,
@@ -521,6 +539,7 @@ export const AdminDashboardPage: React.FC = () => {
     setOnboardingForm({
       courseStartDate: toLocalInput(st.courseStartDate),
       assignedAdvisorId: st.assignedAdvisorId || '',
+      classGroupId: st.classGroupId || '',
       toTrack: st.track as Track,
       note: '',
       notifyStudent: true,
@@ -554,6 +573,7 @@ export const AdminDashboardPage: React.FC = () => {
             ? new Date(onboardingForm.courseStartDate).toISOString()
             : null,
           assignedAdvisorId: onboardingForm.assignedAdvisorId || null,
+          classGroupId: onboardingForm.classGroupId || null,
           note: onboardingForm.note.trim() || undefined,
           notifyStudent: trackChanged ? false : onboardingForm.notifyStudent,
         }),
@@ -3603,6 +3623,17 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </div>
 
+                    <div className="mt-4">
+                      <AdminClassGroupsCard
+                        key={activeCohort.id}
+                        cohort={activeCohort}
+                        advisors={advisors}
+                        onRefresh={loadCore}
+                        onNotice={(msg) => setBanner(msg)}
+                        onError={(msg) => setError(msg)}
+                      />
+                    </div>
+
                     <div className="mt-3 space-y-2.5">
                       {activeCohort.modules.map((m) => (
                         <div
@@ -4532,7 +4563,14 @@ export const AdminDashboardPage: React.FC = () => {
                           />
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="font-bold text-[#0a192f]">{st.fullName}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-[#0a192f]">{st.fullName}</span>
+                            {st.isScholarshipSeat && (
+                              <span className="rounded bg-[#00994d]/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#00994d]">
+                                Scholarship
+                              </span>
+                            )}
+                          </div>
                           <div className="text-slate-500">{st.email}</div>
                           <div className="font-mono text-[10px] text-slate-400">{st.whatsappNumber}</div>
                         </td>
@@ -4546,6 +4584,11 @@ export const AdminDashboardPage: React.FC = () => {
                                 })
                               : 'Not scheduled'}
                           </div>
+                          {st.classGroup && (
+                            <div className="text-[10px] font-semibold text-[#00994d]">
+                              {st.classGroup.name} · {st.classGroup.scheduleDays} ({st.classGroup.scheduleTime})
+                            </div>
+                          )}
                           <div className="text-[11px] text-slate-500">
                             {st.assignedAdvisor ? `Advisor: ${st.assignedAdvisor.fullName}` : 'No advisor yet'}
                           </div>
@@ -4724,23 +4767,60 @@ export const AdminDashboardPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div>
-                        <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
-                          Programme Track (only changeable before student starts coursework)
-                        </label>
-                        <select
-                          value={onboardingForm.toTrack}
-                          onChange={(e) =>
-                            setOnboardingForm((f) => ({ ...f, toTrack: e.target.value as Track }))
-                          }
-                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#0a192f]"
-                        >
-                          {(Object.keys(TRACK_LABELS) as Track[]).map((t) => (
-                            <option key={t} value={t}>
-                              {TRACK_LABELS[t]}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="grid sm:grid-cols-2 gap-5">
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                            Assign Class Stream (Days &amp; Time)
+                          </label>
+                          <select
+                            value={onboardingForm.classGroupId}
+                            onChange={(e) => {
+                              const pickedId = e.target.value;
+                              const studentCohort = cohorts.find(
+                                (c) => c.id === onboardingModalStudent.cohortId
+                              );
+                              const grp = studentCohort?.classGroups?.find((g) => g.id === pickedId);
+                              setOnboardingForm((f) => ({
+                                ...f,
+                                classGroupId: pickedId,
+                                assignedAdvisorId:
+                                  !f.assignedAdvisorId && grp?.tutorId
+                                    ? grp.tutorId
+                                    : f.assignedAdvisorId,
+                              }));
+                            }}
+                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#0a192f]"
+                          >
+                            <option value="">-- No Stream Assigned --</option>
+                            {(
+                              cohorts.find((c) => c.id === onboardingModalStudent.cohortId)
+                                ?.classGroups || []
+                            ).map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.name} ({g.scheduleDays} · {g.scheduleTime})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                            Programme Track (only changeable before coursework starts)
+                          </label>
+                          <select
+                            value={onboardingForm.toTrack}
+                            onChange={(e) =>
+                              setOnboardingForm((f) => ({ ...f, toTrack: e.target.value as Track }))
+                            }
+                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#0a192f]"
+                          >
+                            {(Object.keys(TRACK_LABELS) as Track[]).map((t) => (
+                              <option key={t} value={t}>
+                                {TRACK_LABELS[t]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
 
                       <div>

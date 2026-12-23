@@ -58,6 +58,8 @@ interface AuthContextValue {
     whatsappNumber?: string;
     password: string;
     track: Track;
+    cohortId?: string;
+    scholarship?: boolean;
   }) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
@@ -118,6 +120,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     whatsappNumber?: string;
     password: string;
     track: Track;
+    cohortId?: string;
+    scholarship?: boolean;
   }) => {
     const res = await apiRequest<{ user: AuthUser }>('/auth/register', {
       method: 'POST',

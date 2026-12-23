@@ -63,7 +63,11 @@ export async function getStudentBillingSummary(userId: string) {
     }
   }
 
-  const baseTuitionNgn = cohort?.tuitionAmountNgn || env.TUITION_AMOUNT_NGN;
+  const isScholarshipSeat = Boolean(user.isScholarshipSeat);
+  const standardTuitionNgn = cohort?.tuitionAmountNgn || env.TUITION_AMOUNT_NGN;
+  const baseTuitionNgn = isScholarshipSeat
+    ? (user.scholarshipFeeNgn ?? cohort?.scholarshipFeeNgn ?? 26000)
+    : standardTuitionNgn;
 
   const paidTransactions = await prisma.transaction.findMany({
     where: { userId, status: TransactionStatus.PAID },
@@ -98,6 +102,8 @@ export async function getStudentBillingSummary(userId: string) {
   return {
     user,
     cohort,
+    isScholarshipSeat,
+    standardTuitionNgn,
     baseTuitionNgn,
     totalDiscountNgn,
     netTuitionNgn,
@@ -107,9 +113,9 @@ export async function getStudentBillingSummary(userId: string) {
     paidRegularInstallmentsCount,
     hasPaidSpecialRequest,
     splitHalfAmountNgn,
-    canRequestSpecialPayment: !hasPaidSpecialRequest && paidTransactions.length === 0,
-    maxInstallments: MAX_INSTALLMENTS,
-    minFirstPaymentNgn: MIN_FIRST_PAYMENT_NGN,
+    canRequestSpecialPayment: !isScholarshipSeat && !hasPaidSpecialRequest && paidTransactions.length === 0,
+    maxInstallments: isScholarshipSeat ? 1 : MAX_INSTALLMENTS,
+    minFirstPaymentNgn: isScholarshipSeat ? baseTuitionNgn : MIN_FIRST_PAYMENT_NGN,
     isFullyPaid: remainingBalanceNgn === 0 && (totalPaidNgn > 0 || totalDiscountNgn >= baseTuitionNgn),
     specialRequests,
   };
@@ -179,6 +185,8 @@ router.get('/summary', requireAuth, async (req: Request, res: Response) => {
     enrollmentStatus: summary.user.enrollmentStatus,
     courseStartDate: summary.user.courseStartDate,
     accessBlockedReason: summary.user.accessBlockedReason,
+    isScholarshipSeat: summary.isScholarshipSeat,
+    standardTuitionNgn: summary.standardTuitionNgn,
     baseTuitionNgn: summary.baseTuitionNgn,
     totalDiscountNgn: summary.totalDiscountNgn,
     netTuitionNgn: summary.netTuitionNgn,
@@ -346,6 +354,86 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
     }
 
     const { user, cohort } = summary;
+
+    // Case S: Direct One-Time Scholarship Seat Checkout (No Installments, No Coupons, No Special Requests)
+    if (summary.isScholarshipSeat) {
+      let targetCohort = cohort;
+      const waveMatch = targetCohort.code.match(/(C\d{2}|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/i);
+      const waveSuffix = waveMatch ? waveMatch[1].toUpperCase() : null;
+      const sameWaveCohorts = await prisma.cohort.findMany({
+        where: {
+          isActive: true,
+          ...(waveSuffix ? { code: { endsWith: waveSuffix } } : { id: targetCohort.id }),
+        },
+        select: { id: true },
+      });
+      const paidInWave = await prisma.user.count({
+        where: {
+          isScholarshipSeat: true,
+          enrollmentStatus: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.GRADUATED] },
+          cohortId: { in: sameWaveCohorts.map((c) => c.id) },
+        },
+      });
+      const cap = Math.max(1, targetCohort.scholarshipSeatLimit || 50);
+      if (!targetCohort.scholarshipOpen || paidInWave >= cap) {
+        const nextCohort = await prisma.cohort.findFirst({
+          where: {
+            track: user.track,
+            isActive: true,
+            scholarshipOpen: true,
+            id: { not: targetCohort.id },
+            startDate: { gt: targetCohort.startDate },
+          },
+          orderBy: { startDate: 'asc' },
+        });
+        if (nextCohort) {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { cohortId: nextCohort.id },
+          });
+          targetCohort = nextCohort;
+        }
+      }
+
+      const scholarshipAmount = summary.remainingBalanceNgn;
+      const paymentReference = generatePaymentReference();
+      const monnifyResult = await initializeMonnifyTransaction({
+        amount: scholarshipAmount,
+        customerName: user.fullName,
+        customerEmail: user.email,
+        paymentReference,
+        paymentDescription: `ExtremeSolutions Academy Scholarship Seat — ${targetCohort.name}`,
+        redirectUrl: `${env.APP_URL}/checkout`,
+        metadata: {
+          userId: user.id,
+          cohortId: targetCohort.id,
+          scholarshipSeat: 'true',
+        },
+      });
+
+      const tx = await prisma.transaction.create({
+        data: {
+          userId: user.id,
+          cohortId: targetCohort.id,
+          paymentReference,
+          monnifyTransactionRef: monnifyResult.transactionReference,
+          expectedAmountNgn: scholarshipAmount,
+          discountAmountNgn: 0,
+          status: TransactionStatus.INITIALIZED,
+          adminAuditNote: 'Partial Scholarship Seat (One-Time Payment)',
+        },
+      });
+
+      res.status(201).json({
+        transactionId: tx.id,
+        paymentReference: tx.paymentReference,
+        monnifyTransactionRef: monnifyResult.transactionReference,
+        checkoutUrl: monnifyResult.checkoutUrl,
+        amountNgn: scholarshipAmount,
+        discountNgn: 0,
+      });
+      return;
+    }
 
     // Case A: Paying an Admin-Approved Special Payment Request (auto-generated transaction)
     if (parsed.data.specialRequestId) {

@@ -30,6 +30,7 @@ const PUBLIC_ROUTES = [
   '/guides/switch-to-tech-without-cs-degree-nigeria',
   '/guides/1-on-1-mentorship-vs-self-learning-tutorials',
   '/partners',
+  '/scholarship',
   '/404',
 ];
 

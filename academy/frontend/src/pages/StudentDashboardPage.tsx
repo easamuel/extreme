@@ -91,11 +91,20 @@ interface OverviewResponse {
     courseStartDate: string | null;
     hasStarted: boolean;
     hoursUntilStart: number;
+    isScholarshipSeat?: boolean;
     assignedAdvisor: {
       id: string;
       fullName: string;
       email: string;
       role: string;
+    } | null;
+    classGroup?: {
+      id: string;
+      name: string;
+      scheduleDays: string;
+      scheduleTime: string;
+      zoomJoinUrl: string | null;
+      tutor: { id: string; fullName: string; email: string } | null;
     } | null;
   };
   cohort: {
@@ -766,10 +775,37 @@ export const StudentDashboardPage: React.FC = () => {
                   <h2 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0a192f]">
                     {getGreeting()}, {firstName}
                   </h2>
-                  {overview.nextLiveClass && (
-                    <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                      Next live class: Week {overview.nextLiveClass.weekNumber} ({overview.nextLiveClass.title}).
-                    </p>
+                  {overview.onboarding?.classGroup ? (
+                    <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs text-[#0a192f]">
+                      <span className="font-bold text-[#00994d]">
+                        {overview.onboarding.classGroup.name}
+                      </span>
+                      <span className="text-slate-600">
+                        {overview.onboarding.classGroup.scheduleDays} ·{' '}
+                        {overview.onboarding.classGroup.scheduleTime}
+                      </span>
+                      {overview.onboarding.classGroup.tutor && (
+                        <span className="text-slate-600">
+                          · Tutor: <strong>{overview.onboarding.classGroup.tutor.fullName}</strong>
+                        </span>
+                      )}
+                      {overview.onboarding.classGroup.zoomJoinUrl && (
+                        <a
+                          href={overview.onboarding.classGroup.zoomJoinUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-md bg-[#0a192f] px-2.5 py-0.5 text-[11px] font-bold text-[#00ff88] hover:bg-[#00994d] hover:text-white"
+                        >
+                          Join Live Class
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    overview.nextLiveClass && (
+                      <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                        Next live class: Week {overview.nextLiveClass.weekNumber} ({overview.nextLiveClass.title}).
+                      </p>
+                    )
                   )}
                 </div>
                 {overview.billing && overview.billing.remainingBalanceNgn > 0 && (

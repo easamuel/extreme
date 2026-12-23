@@ -190,27 +190,51 @@ router.post('/transactions/:id/manual-approve', async (req: Request, res: Respon
  * Cohort & Module (Zoom + Replay) Manager
  */
 router.get('/cohorts', async (_req: Request, res: Response) => {
-  const cohorts = await prisma.cohort.findMany({
-    orderBy: { startDate: 'desc' },
-    include: {
-      modules: {
-        orderBy: { weekNumber: 'asc' },
-        include: {
-          assignments: true,
-          topics: {
-            orderBy: { orderIndex: 'asc' },
-            include: {
-              assessments: {
-                select: { id: true, title: true, kind: true, durationMinutes: true, passingScorePercent: true },
+  const [cohorts, paidScholarshipCounts] = await Promise.all([
+    prisma.cohort.findMany({
+      orderBy: { startDate: 'desc' },
+      include: {
+        classGroups: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            tutor: { select: { id: true, fullName: true, email: true } },
+            _count: { select: { students: true } },
+          },
+        },
+        modules: {
+          orderBy: { weekNumber: 'asc' },
+          include: {
+            assignments: true,
+            topics: {
+              orderBy: { orderIndex: 'asc' },
+              include: {
+                assessments: {
+                  select: { id: true, title: true, kind: true, durationMinutes: true, passingScorePercent: true },
+                },
               },
             },
           },
         },
+        _count: { select: { students: true, assessments: true } },
       },
-      _count: { select: { students: true, assessments: true } },
-    },
+    }),
+    prisma.user.groupBy({
+      by: ['cohortId'],
+      where: {
+        isScholarshipSeat: true,
+        enrollmentStatus: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.GRADUATED] },
+        cohortId: { not: null },
+      },
+      _count: { _all: true },
+    }),
+  ]);
+  const paidMap = new Map(paidScholarshipCounts.map((r) => [r.cohortId, r._count._all]));
+  res.json({
+    cohorts: cohorts.map((c) => ({
+      ...c,
+      paidScholarshipSeats: paidMap.get(c.id) ?? 0,
+    })),
   });
-  res.json({ cohorts });
 });
 
 const cohortSchema = z.object({
@@ -1073,11 +1097,24 @@ router.get('/students', async (req: Request, res: Response) => {
         accessBlockedReason: true,
         emailVerifiedAt: true,
         cohortId: true,
+        classGroupId: true,
+        isScholarshipSeat: true,
+        scholarshipFeeNgn: true,
         courseStartDate: true,
         assignedAdvisorId: true,
         lastLoginAt: true,
         createdAt: true,
         cohort: { select: { name: true, code: true } },
+        classGroup: {
+          select: {
+            id: true,
+            name: true,
+            scheduleDays: true,
+            scheduleTime: true,
+            zoomJoinUrl: true,
+            tutor: { select: { id: true, fullName: true, email: true } },
+          },
+        },
         assignedAdvisor: { select: { id: true, fullName: true, email: true, role: true } },
         submissions: { select: { assignmentId: true, status: true } },
         _count: { select: { communicationsRecv: true } },
@@ -1498,12 +1535,13 @@ router.post('/students/:id/unblock', async (req: Request, res: Response) => {
 const studentOnboardingSchema = z.object({
   courseStartDate: z.string().datetime().nullable().optional(),
   assignedAdvisorId: z.string().min(1).max(64).nullable().optional(),
+  classGroupId: z.string().min(1).max(64).nullable().optional(),
   note: z.string().max(1000).optional(),
   notifyStudent: z.boolean().optional(),
 });
 
 /**
- * Update a student's custom course start date and/or assign a dedicated 1-on-1 Tutor / Course Advisor.
+ * Update a student's custom course start date, Class Group / Stream, and/or dedicated 1-on-1 Tutor / Course Advisor.
  * Automatically notifies the student via email when notifyStudent !== false.
  */
 router.patch('/students/:id/onboarding', async (req: Request, res: Response) => {
@@ -1523,6 +1561,7 @@ router.patch('/students/:id/onboarding', async (req: Request, res: Response) => 
       email: true,
       courseStartDate: true,
       assignedAdvisorId: true,
+      classGroupId: true,
       cohort: { select: { name: true } },
     },
   });
@@ -1547,16 +1586,40 @@ router.patch('/students/:id/onboarding', async (req: Request, res: Response) => 
     }
   }
 
+  let groupRecord: {
+    id: string;
+    name: string;
+    scheduleDays: string;
+    scheduleTime: string;
+    tutorId: string | null;
+  } | null = null;
+  if (parsed.data.classGroupId) {
+    groupRecord = await prisma.classGroup.findUnique({
+      where: { id: parsed.data.classGroupId },
+      select: { id: true, name: true, scheduleDays: true, scheduleTime: true, tutorId: true },
+    });
+    if (!groupRecord) {
+      res.status(404).json({ error: 'Selected class group not found.' });
+      return;
+    }
+  }
+
   const updateData: {
     courseStartDate?: Date | null;
     assignedAdvisorId?: string | null;
+    classGroupId?: string | null;
   } = {};
 
   if (parsed.data.courseStartDate !== undefined) {
     updateData.courseStartDate = parsed.data.courseStartDate ? new Date(parsed.data.courseStartDate) : null;
   }
+  if (parsed.data.classGroupId !== undefined) {
+    updateData.classGroupId = parsed.data.classGroupId || null;
+  }
   if (parsed.data.assignedAdvisorId !== undefined) {
     updateData.assignedAdvisorId = parsed.data.assignedAdvisorId || null;
+  } else if (groupRecord?.tutorId && !existing.assignedAdvisorId) {
+    updateData.assignedAdvisorId = groupRecord.tutorId;
   }
 
   const updated = await prisma.user.update({
@@ -1568,21 +1631,36 @@ router.patch('/students/:id/onboarding', async (req: Request, res: Response) => 
       email: true,
       courseStartDate: true,
       assignedAdvisorId: true,
+      classGroupId: true,
+      classGroup: {
+        select: {
+          id: true,
+          name: true,
+          scheduleDays: true,
+          scheduleTime: true,
+          zoomJoinUrl: true,
+          tutor: { select: { id: true, fullName: true, email: true } },
+        },
+      },
       assignedAdvisor: { select: { id: true, fullName: true, email: true, role: true } },
       cohort: { select: { name: true, code: true } },
     },
   });
 
   const shouldNotify = parsed.data.notifyStudent !== false;
-  const cleanNote = sanitizePlainText(parsed.data.note || '');
-  if (shouldNotify && (updated.courseStartDate || updated.assignedAdvisor)) {
+  const rawNote = sanitizePlainText(parsed.data.note || '');
+  const groupScheduleLine = updated.classGroup
+    ? `Assigned Class Stream: ${updated.classGroup.name} (${updated.classGroup.scheduleDays} · ${updated.classGroup.scheduleTime}).`
+    : '';
+  const cleanNote = [groupScheduleLine, rawNote].filter(Boolean).join(' ');
+  if (shouldNotify && (updated.courseStartDate || updated.assignedAdvisor || updated.classGroup)) {
     sendOnboardingScheduleUpdateEmail({
       to: updated.email,
       fullName: updated.fullName,
       cohortName: updated.cohort?.name || 'ExtremeSolutions Academy',
       courseStartDate: updated.courseStartDate,
-      advisorName: updated.assignedAdvisor?.fullName ?? null,
-      advisorEmail: updated.assignedAdvisor?.email ?? null,
+      advisorName: updated.assignedAdvisor?.fullName ?? updated.classGroup?.tutor?.fullName ?? null,
+      advisorEmail: updated.assignedAdvisor?.email ?? updated.classGroup?.tutor?.email ?? null,
       note: cleanNote || null,
     }).catch((e) => console.error('[Onboarding Update Email Error]', e));
 
@@ -2656,6 +2734,120 @@ router.put('/students/:id/progression', async (req: Request, res: Response) => {
   });
 
   res.json({ updated: true, control: saved });
+});
+
+/**
+ * Class Groups / Tutor Streams & Scholarship Seat Settings
+ */
+const classGroupSchema = z.object({
+  name: z.string().min(2).max(120),
+  scheduleDays: z.string().min(2).max(120),
+  scheduleTime: z.string().min(2).max(80),
+  zoomJoinUrl: z.string().max(1024).optional().or(z.literal('')),
+  maxStudents: z.number().int().min(1).max(200).default(15),
+  tutorId: z.string().min(1).max(64).nullable().optional(),
+});
+
+router.post('/cohorts/:cohortId/groups', async (req: Request, res: Response) => {
+  const parsed = classGroupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please provide valid stream name, days, and time.' });
+    return;
+  }
+  const cohortId = String(req.params.cohortId);
+  const cohort = await prisma.cohort.findUnique({ where: { id: cohortId }, select: { id: true } });
+  if (!cohort) {
+    res.status(404).json({ error: 'Cohort not found.' });
+    return;
+  }
+  const group = await prisma.classGroup.create({
+    data: {
+      cohortId,
+      name: sanitizePlainText(parsed.data.name),
+      scheduleDays: sanitizePlainText(parsed.data.scheduleDays),
+      scheduleTime: sanitizePlainText(parsed.data.scheduleTime),
+      zoomJoinUrl: parsed.data.zoomJoinUrl ? sanitizeHttpUrl(parsed.data.zoomJoinUrl) : null,
+      maxStudents: parsed.data.maxStudents,
+      tutorId: parsed.data.tutorId || null,
+    },
+    include: {
+      tutor: { select: { id: true, fullName: true, email: true } },
+      _count: { select: { students: true } },
+    },
+  });
+  res.status(201).json({ group });
+});
+
+router.patch('/groups/:id', async (req: Request, res: Response) => {
+  const parsed = classGroupSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid class group update payload.' });
+    return;
+  }
+  const id = String(req.params.id);
+  const updated = await prisma.classGroup.update({
+    where: { id },
+    data: {
+      ...(parsed.data.name !== undefined ? { name: sanitizePlainText(parsed.data.name) } : {}),
+      ...(parsed.data.scheduleDays !== undefined
+        ? { scheduleDays: sanitizePlainText(parsed.data.scheduleDays) }
+        : {}),
+      ...(parsed.data.scheduleTime !== undefined
+        ? { scheduleTime: sanitizePlainText(parsed.data.scheduleTime) }
+        : {}),
+      ...(parsed.data.zoomJoinUrl !== undefined
+        ? { zoomJoinUrl: parsed.data.zoomJoinUrl ? sanitizeHttpUrl(parsed.data.zoomJoinUrl) : null }
+        : {}),
+      ...(parsed.data.maxStudents !== undefined ? { maxStudents: parsed.data.maxStudents } : {}),
+      ...(parsed.data.tutorId !== undefined ? { tutorId: parsed.data.tutorId || null } : {}),
+    },
+    include: {
+      tutor: { select: { id: true, fullName: true, email: true } },
+      _count: { select: { students: true } },
+    },
+  });
+  res.json({ group: updated });
+});
+
+router.delete('/groups/:id', async (req: Request, res: Response) => {
+  await prisma.classGroup.delete({ where: { id: String(req.params.id) } });
+  res.json({ deleted: true });
+});
+
+const cohortScholarshipSchema = z.object({
+  scholarshipSeatLimit: z.number().int().min(1).max(5000).optional(),
+  scholarshipFeeNgn: z.number().int().min(1000).max(500000).optional(),
+  scholarshipOpen: z.boolean().optional(),
+});
+
+router.patch('/cohorts/:id/scholarship', async (req: Request, res: Response) => {
+  const parsed = cohortScholarshipSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid scholarship settings.' });
+    return;
+  }
+  const updated = await prisma.cohort.update({
+    where: { id: String(req.params.id) },
+    data: {
+      ...(parsed.data.scholarshipSeatLimit !== undefined
+        ? { scholarshipSeatLimit: parsed.data.scholarshipSeatLimit }
+        : {}),
+      ...(parsed.data.scholarshipFeeNgn !== undefined
+        ? { scholarshipFeeNgn: parsed.data.scholarshipFeeNgn }
+        : {}),
+      ...(parsed.data.scholarshipOpen !== undefined
+        ? { scholarshipOpen: parsed.data.scholarshipOpen }
+        : {}),
+    },
+    select: {
+      id: true,
+      code: true,
+      scholarshipSeatLimit: true,
+      scholarshipFeeNgn: true,
+      scholarshipOpen: true,
+    },
+  });
+  res.json({ cohort: updated });
 });
 
 export default router;

@@ -364,8 +364,19 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       where: { id: userId },
       select: {
         courseStartDate: true,
+        isScholarshipSeat: true,
         assignedAdvisor: {
           select: { id: true, fullName: true, email: true, role: true },
+        },
+        classGroup: {
+          select: {
+            id: true,
+            name: true,
+            scheduleDays: true,
+            scheduleTime: true,
+            zoomJoinUrl: true,
+            tutor: { select: { id: true, fullName: true, email: true } },
+          },
         },
       },
     }),
@@ -451,7 +462,9 @@ router.get('/student/overview', requireAuth, requireActiveEnrollment, async (req
       courseStartDate: startDate,
       hasStarted: !startDate || msUntilStart <= 0,
       hoursUntilStart: startDate && msUntilStart > 0 ? Math.ceil(msUntilStart / (1000 * 60 * 60)) : 0,
+      isScholarshipSeat: Boolean(studentProfile?.isScholarshipSeat),
       assignedAdvisor: studentProfile?.assignedAdvisor ?? null,
+      classGroup: studentProfile?.classGroup ?? null,
     },
     progress: {
       overallProgressPercent: outlineProgress.overallProgressPercent,

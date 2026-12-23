@@ -48,6 +48,8 @@ interface BillingSummary {
   enrollmentStatus: string;
   courseStartDate?: string | null;
   accessBlockedReason: string | null;
+  isScholarshipSeat?: boolean;
+  standardTuitionNgn?: number;
   baseTuitionNgn: number;
   totalDiscountNgn: number;
   netTuitionNgn: number;
@@ -124,7 +126,9 @@ export const CheckoutPage: React.FC = () => {
         }
       }
 
-      if (paidRegular >= 1) {
+      if (sumRes.isScholarshipSeat) {
+        setCustomAmount(String(sumRes.remainingBalanceNgn));
+      } else if (paidRegular >= 1) {
         setCustomAmount(String(sumRes.remainingBalanceNgn));
       } else if (isPostSpecialFirst) {
         const half = sumRes.splitHalfAmountNgn ?? Math.ceil(sumRes.remainingBalanceNgn / 2);
@@ -557,8 +561,55 @@ export const CheckoutPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* Payment Option Selector: loads ONLY the selected screen */}
-                {!isFullyPaid && (
+                {/* Payment Option Selector: Scholarship = Direct One-Time Payment; Standard = Installment / Coupon / Special */}
+                {!isFullyPaid && summary?.isScholarshipSeat && (
+                  <div className="rounded-2xl border border-emerald-200 bg-white p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="inline-block rounded-full bg-[#00994d]/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#00994d]">
+                          Partial Scholarship Seat · One-Time Payment
+                        </span>
+                        <h3 className="mt-1.5 text-base font-bold text-[#0a192f]">
+                          Pay {formatNgn(remainingBalanceNgn)} Once to Confirm Your Seat
+                        </h3>
+                      </div>
+                      <div className="text-right">
+                        {summary.standardTuitionNgn && (
+                          <div className="text-xs text-slate-400 line-through">
+                            {formatNgn(summary.standardTuitionNgn)}
+                          </div>
+                        )}
+                        <div className="text-xl font-extrabold text-[#00994d]">
+                          {formatNgn(remainingBalanceNgn)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Includes your ₦25,000 scholarship commitment fee and ₦1,000 Monnify payment
+                      processing fee. Paid once in full — no instalments required.
+                    </p>
+
+                    <button
+                      type="button"
+                      disabled={loadingInit}
+                      onClick={() => handlePayNow()}
+                      className="w-full rounded-xl bg-[#0a192f] py-3.5 text-sm font-bold text-white hover:bg-[#00994d] disabled:opacity-60 transition-colors cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <CreditCard className="w-4 h-4 text-[#00ff88]" />
+                      {loadingInit
+                        ? 'Opening Monnify Checkout...'
+                        : `Pay ${formatNgn(remainingBalanceNgn)} Once via Monnify`}
+                    </button>
+
+                    <p className="text-[11px] text-slate-500">
+                      Pay only via Monnify on this platform. Never transfer money into any personal
+                      bank account.
+                    </p>
+                  </div>
+                )}
+
+                {!isFullyPaid && !summary?.isScholarshipSeat && (
                   <div className="space-y-4">
                     <div
                       className={`grid grid-cols-1 gap-2 ${
