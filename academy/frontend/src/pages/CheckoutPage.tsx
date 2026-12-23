@@ -586,8 +586,8 @@ export const CheckoutPage: React.FC = () => {
                     </div>
 
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Includes your ₦25,000 scholarship commitment fee and ₦1,000 Monnify payment
-                      processing fee. Paid once in full — no instalments required.
+                      One-time scholarship fee paid in full to confirm your seat and unlock your
+                      student dashboard.
                     </p>
 
                     <button

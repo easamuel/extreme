@@ -4,8 +4,8 @@ import {
   AlertCircle,
   Calendar,
   CheckCircle2,
-  Clock,
-  ShieldCheck,
+  Eye,
+  EyeOff,
   Users,
 } from 'lucide-react';
 import { TRACK_LABELS, type Track, useAuth } from '../context/AuthContext';
@@ -57,7 +57,6 @@ export const ScholarshipPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [status, setStatus] = useState<ScholarshipStatusResponse | null>(null);
-  const [loadingStatus, setLoadingStatus] = useState(true);
 
   const [track, setTrack] = useState<Track>('FRONTEND_WEB_DEVELOPMENT');
   const [cohortId, setCohortId] = useState<string>('');
@@ -66,14 +65,14 @@ export const ScholarshipPage: React.FC = () => {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     apiRequest<ScholarshipStatusResponse>('/auth/scholarship/status', { skipAuthRefresh: true })
       .then((res) => setStatus(res))
-      .catch(() => {})
-      .finally(() => setLoadingStatus(false));
+      .catch(() => {});
   }, []);
 
   const cohortsForTrack = useMemo(() => {
@@ -95,13 +94,10 @@ export const ScholarshipPage: React.FC = () => {
     [cohortsForTrack, cohortId]
   );
 
-  const feeNgn = selectedCohort?.scholarshipFeeNgn ?? status?.feeNgn ?? 26000;
+  const feeNgn = selectedCohort?.scholarshipFeeNgn ?? status?.feeNgn ?? 30000;
   const standardNgn = selectedCohort?.tuitionAmountNgn ?? status?.standardTuitionNgn ?? 150000;
-  const scholarshipCoverNgn = Math.max(0, standardNgn - 25000);
+  const scholarshipCoverNgn = Math.max(0, standardNgn - feeNgn);
   const seatLimit = selectedCohort?.seatLimit ?? status?.seatLimit ?? 50;
-  const paidSeats = selectedCohort?.paidSeats ?? status?.paidSeats ?? 0;
-  const remainingSeats = selectedCohort?.remainingSeats ?? status?.remainingSeats ?? seatLimit;
-  const seatPct = Math.min(100, Math.round((paidSeats / Math.max(1, seatLimit)) * 100));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,18 +130,15 @@ export const ScholarshipPage: React.FC = () => {
   return (
     <div className="bg-white min-h-screen">
       <SeoHead
-        title="Partial Tuition Scholarship (₦26,000) | ExtremeSolutions Academy"
-        description="Apply for one of 50 subsidised scholarship seats at ExtremeSolutions Academy. Live classes 3 days a week, 1-on-1 mentorship, and real-world projects for ₦26,000 one-time."
+        title="Partial Tuition Scholarship (₦30,000) | ExtremeSolutions Academy"
+        description="Apply for a subsidised scholarship seat at ExtremeSolutions Academy. Live classes 3 days a week, 1-on-1 mentorship, and real-world projects for ₦30,000 one-time."
         path="/scholarship"
       />
       {/* Compact Navy Header */}
       <section className="bg-[#0a192f] text-white py-12 sm:py-16 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#00ff88]/15 border border-[#00ff88]/40 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#00ff88]">
-            Partial Tuition Scholarship · Limited to {seatLimit} Paid Seats
-          </div>
-          <h1 className="mt-4 text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight max-w-3xl">
-            Learn and Become a Solution — For ₦26,000 One-Time.
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight max-w-3xl">
+            Learn and Become a Solution — For ₦{feeNgn.toLocaleString('en-NG')} One-Time.
           </h1>
           <p className="mt-4 text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
             Standard cohort tuition is {formatNgn(standardNgn)}. For this intake, ExtremeSolutions
@@ -153,32 +146,6 @@ export const ScholarshipPage: React.FC = () => {
             who complete payment. Once all {seatLimit} seats are filled, new applicants move
             automatically to the next cohort.
           </p>
-
-          {/* Live Real Seat Counter */}
-          <div className="mt-6 max-w-xl rounded-2xl border border-white/15 bg-white/5 p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-              <span className="text-[#00ff88]">
-                {loadingStatus
-                  ? 'Checking live seat availability...'
-                  : remainingSeats > 0
-                    ? `${paidSeats} of ${seatLimit} Scholarship Seats Claimed`
-                    : `Current Intake Full (${seatLimit}/${seatLimit}) — Next Cohort Open`}
-              </span>
-              <span className="text-white">
-                {!loadingStatus && remainingSeats > 0 ? `${remainingSeats} seats left` : ''}
-              </span>
-            </div>
-            <div className="mt-2.5 h-2 w-full rounded-full bg-white/15 overflow-hidden">
-              <div
-                className="h-full bg-[#00ff88] transition-all duration-300"
-                style={{ width: `${seatPct}%` }}
-              />
-            </div>
-            <p className="mt-2 text-[11px] text-slate-300">
-              A seat is confirmed only after your ₦26,000 one-time payment is verified on this
-              platform.
-            </p>
-          </div>
         </div>
       </section>
 
@@ -197,23 +164,11 @@ export const ScholarshipPage: React.FC = () => {
                 <span>ExtremeSolutions Scholarship Award</span>
                 <span>− {formatNgn(scholarshipCoverNgn)}</span>
               </div>
-              <div className="flex items-center justify-between text-slate-600">
-                <span>Commitment &amp; Platform Fee</span>
-                <span className="font-semibold text-[#0a192f]">₦25,000</span>
-              </div>
-              <div className="flex items-center justify-between text-slate-600">
-                <span>Payment Processing (Monnify)</span>
-                <span className="font-semibold text-[#0a192f]">₦1,000</span>
-              </div>
               <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-base font-extrabold text-[#0a192f]">
                 <span>Total Payable Once</span>
                 <span className="text-[#00994d]">{formatNgn(feeNgn)}</span>
               </div>
             </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Scholarship seats are paid once in full ({formatNgn(feeNgn)}). Instalments and
-              discount coupons do not apply to scholarship seats.
-            </p>
           </div>
 
           <div className="space-y-3.5">
@@ -234,23 +189,6 @@ export const ScholarshipPage: React.FC = () => {
                 Every student is placed in a small class group with a Tutor who tracks your section
                 progress, reviews your weekly projects, and answers questions when you get stuck.
               </div>
-            </div>
-            <div className="flex items-start gap-3 rounded-xl border border-slate-200 p-4">
-              <Clock className="w-4 h-4 text-[#00994d] mt-0.5 flex-shrink-0" />
-              <div className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                <strong className="text-[#0a192f] block">Built for Real Schedules &amp; Mobile Data</strong>
-                Downloadable PDF slides for offline reading, 48-hour class replays if power goes
-                out, and a mobile-friendly dashboard.
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3 text-xs text-amber-950 leading-relaxed">
-            <ShieldCheck className="w-4 h-4 text-amber-700 mt-0.5 flex-shrink-0" />
-            <div>
-              <strong>Payment Safety Notice:</strong> Pay ONLY on{' '}
-              <strong>academy.extremesolutions.com.ng</strong> via Monnify after creating your
-              account. Never transfer money into any personal or private bank account.
             </div>
           </div>
         </div>
@@ -373,15 +311,25 @@ export const ScholarshipPage: React.FC = () => {
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
               Create Password
             </label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Min 8 chars (uppercase, lowercase, number)"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#0a192f] focus:border-[#00994d] focus:outline-none"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min 8 chars (uppercase, lowercase, number)"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 pr-10 text-sm text-[#0a192f] focus:border-[#00994d] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           <button

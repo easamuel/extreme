@@ -140,9 +140,9 @@ router.get('/scholarship/status', async (_req: Request, res: Response) => {
   const primary = cohortsWithAvailability.find((c) => !c.isFull) || cohortsWithAvailability[0] || null;
 
   res.json({
-    feeNgn: primary?.scholarshipFeeNgn ?? 26000,
-    commitmentFeeNgn: 25000,
-    processingFeeNgn: 1000,
+    feeNgn: primary?.scholarshipFeeNgn ?? 30000,
+    commitmentFeeNgn: primary?.scholarshipFeeNgn ?? 30000,
+    processingFeeNgn: 0,
     standardTuitionNgn: primary?.tuitionAmountNgn ?? 150000,
     seatLimit: primary?.seatLimit ?? 50,
     paidSeats: primary?.paidSeats ?? 0,
@@ -247,7 +247,7 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
         enrollmentStatus: EnrollmentStatus.PENDING_PAYMENT,
         cohortId: activeCohort?.id ?? null,
         isScholarshipSeat: isScholarship,
-        scholarshipFeeNgn: isScholarship ? (activeCohort?.scholarshipFeeNgn ?? 26000) : null,
+        scholarshipFeeNgn: isScholarship ? (activeCohort?.scholarshipFeeNgn ?? 30000) : null,
         emailVerifiedAt: null,
         emailVerifyTokenHash,
         emailVerifyExpiresAt,

@@ -189,7 +189,7 @@ model Cohort {
   tuitionAmountNgn     Int      @default(150000)
   plannedWeeks         Int      @default(12)
   scholarshipSeatLimit Int      @default(50)
-  scholarshipFeeNgn    Int      @default(26000)
+  scholarshipFeeNgn    Int      @default(30000)
   scholarshipOpen      Boolean  @default(true)
   startDate            DateTime
   endDate              DateTime

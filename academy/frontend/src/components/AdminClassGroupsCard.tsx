@@ -55,7 +55,7 @@ export const AdminClassGroupsCard: React.FC<AdminClassGroupsCardProps> = ({
   const [creating, setCreating] = useState(false);
 
   const [seatLimit, setSeatLimit] = useState(String(cohort.scholarshipSeatLimit ?? 50));
-  const [feeNgn, setFeeNgn] = useState(String(cohort.scholarshipFeeNgn ?? 26000));
+  const [feeNgn, setFeeNgn] = useState(String(cohort.scholarshipFeeNgn ?? 30000));
   const [schOpen, setSchOpen] = useState(cohort.scholarshipOpen ?? true);
   const [savingSch, setSavingSch] = useState(false);
 
@@ -69,7 +69,7 @@ export const AdminClassGroupsCard: React.FC<AdminClassGroupsCardProps> = ({
         method: 'PATCH',
         body: JSON.stringify({
           scholarshipSeatLimit: Math.max(1, Number(seatLimit) || 50),
-          scholarshipFeeNgn: Math.max(1000, Number(feeNgn) || 26000),
+          scholarshipFeeNgn: Math.max(1000, Number(feeNgn) || 30000),
           scholarshipOpen: schOpen,
         }),
       });
@@ -182,7 +182,7 @@ export const AdminClassGroupsCard: React.FC<AdminClassGroupsCardProps> = ({
             onClick={handleSaveScholarship}
             className="rounded-lg bg-[#0a192f] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#00994d] disabled:opacity-50 cursor-pointer"
           >
-            {savingSch ? 'Saving...' : `Save (${formatNgn(Number(feeNgn) || 26000)})`}
+            {savingSch ? 'Saving...' : `Save (${formatNgn(Number(feeNgn) || 30000)})`}
           </button>
         </div>
       </div>

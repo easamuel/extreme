@@ -66,7 +66,7 @@ export async function getStudentBillingSummary(userId: string) {
   const isScholarshipSeat = Boolean(user.isScholarshipSeat);
   const standardTuitionNgn = cohort?.tuitionAmountNgn || env.TUITION_AMOUNT_NGN;
   const baseTuitionNgn = isScholarshipSeat
-    ? (user.scholarshipFeeNgn ?? cohort?.scholarshipFeeNgn ?? 26000)
+    ? (user.scholarshipFeeNgn ?? cohort?.scholarshipFeeNgn ?? 30000)
     : standardTuitionNgn;
 
   const paidTransactions = await prisma.transaction.findMany({
