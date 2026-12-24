@@ -54,7 +54,7 @@ export const Footer: React.FC = () => {
                 <span>Facebook</span>
               </a>
               <a
-                href="https://www.linkedin.com/company/104255593"
+                href="https://www.linkedin.com/company/extremesolutions-ng"
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="ExtremeSolutions on LinkedIn"
