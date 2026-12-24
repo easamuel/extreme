@@ -324,10 +324,14 @@ export const CheckoutPage: React.FC = () => {
     setMessage('');
     setLoadingInit(true);
     try {
+      const parsedAmount = Number(customAmount);
+      const hasValidAmount = customAmount.trim() !== '' && Number.isFinite(parsedAmount) && parsedAmount >= 0;
       const payload: Record<string, unknown> = specialRequestId
         ? { specialRequestId }
         : {
-            customAmountNgn: Number(customAmount),
+            ...(hasValidAmount && !(appliedCoupon && appliedCoupon.finalPayableNgn === 0)
+              ? { customAmountNgn: Math.round(parsedAmount) }
+              : {}),
             ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
           };
 

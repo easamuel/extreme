@@ -36,7 +36,13 @@ const couponValidateSchema = z.object({
 
 const initPaymentSchema = z.object({
   couponCode: z.string().max(64).optional().or(z.literal('')),
-  customAmountNgn: z.number().int().positive().optional(),
+  customAmountNgn: z
+    .coerce
+    .number()
+    .finite()
+    .min(0)
+    .transform((n) => Math.round(n))
+    .optional(),
   specialRequestId: z.string().min(1).optional(),
 });
 
@@ -559,8 +565,11 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
       return;
     }
 
-    // Determine exact installment amount
-    let chargeAmountNgn = parsed.data.customAmountNgn ?? maxPayableNgn;
+    // Determine exact installment amount (if customAmountNgn is omitted or 0 when a balance remains, default to maxPayableNgn)
+    let chargeAmountNgn =
+      parsed.data.customAmountNgn && parsed.data.customAmountNgn > 0
+        ? parsed.data.customAmountNgn
+        : maxPayableNgn;
 
     if (summary.hasPaidSpecialRequest) {
       // After initial special payment: remaining balance can be split into 2 equal installments
