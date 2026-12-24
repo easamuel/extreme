@@ -106,28 +106,28 @@ export const PartnersPage: React.FC = () => {
 
       <section className="bg-white py-14 sm:py-16">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-          <div className="rounded-2xl bg-[#0a192f] p-8 sm:p-10 text-white">
+          <div className="rounded-2xl bg-[#0a192f] p-5 sm:p-10 text-white overflow-hidden">
             <h2 className="text-2xl sm:text-3xl font-bold">Start a Partnership Conversation</h2>
             <p className="mt-3 text-sm sm:text-base text-white/80 max-w-2xl">
               Tell us which partnership type fits your organisation and what you would like to
               achieve together.
             </p>
-            <div className="mt-6 flex flex-wrap gap-3">
+            <div className="mt-6 flex flex-col sm:flex-row sm:flex-wrap gap-3">
               <a
                 href="mailto:academy@extremesolutions.com.ng?subject=Partnership%20Enquiry%20-%20ExtremeSolutions%20Academy"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#00994d] px-6 py-3 text-sm font-bold text-white hover:bg-[#007a3d] transition-colors"
+                className="w-full sm:w-auto max-w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00994d] px-4 sm:px-6 py-3 text-xs sm:text-sm font-bold text-white hover:bg-[#007a3d] transition-colors break-all sm:break-normal"
               >
-                <Mail className="w-4 h-4" />
-                academy@extremesolutions.com.ng
+                <Mail className="w-4 h-4 shrink-0" />
+                <span>academy@extremesolutions.com.ng</span>
               </a>
               <a
                 href="https://wa.me/2349052585622"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-6 py-3 text-sm font-bold text-white hover:bg-white/20 transition-colors"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 sm:px-6 py-3 text-xs sm:text-sm font-bold text-white hover:bg-white/20 transition-colors whitespace-nowrap"
               >
-                <MessageCircle className="w-4 h-4 text-[#00ff88]" />
-                WhatsApp: +234 905 258 5622
+                <MessageCircle className="w-4 h-4 text-[#00ff88] shrink-0" />
+                <span>WhatsApp: +234 905 258 5622</span>
               </a>
             </div>
             <p className="mt-6 pt-5 border-t border-white/10 text-xs text-white/75">

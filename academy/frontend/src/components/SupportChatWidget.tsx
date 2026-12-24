@@ -147,44 +147,44 @@ export const SupportChatWidget: React.FC = () => {
         : 'Academy Assistant';
 
   return (
-    <div className="no-print fixed bottom-5 right-5 z-50">
+    <div className="no-print fixed bottom-4 right-3 sm:bottom-5 sm:right-5 z-50">
       {!open ? (
         isDockedRoute ? null : (
           <button
             type="button"
             onClick={() => setOpen(true)}
             aria-label="Open Support Chat"
-            className="inline-flex items-center gap-2.5 rounded-full bg-[#0a192f] text-white px-5 py-3.5 text-xs font-bold shadow-[0_12px_35px_rgba(10,25,47,0.28)] hover:bg-[#00994d] transition-all cursor-pointer"
+            className="inline-flex items-center gap-2.5 rounded-full bg-[#0a192f] text-white px-5 py-3.5 text-xs font-bold shadow-[0_12px_35px_rgba(10,25,47,0.28)] hover:bg-[#00994d] transition-all cursor-pointer whitespace-nowrap"
           >
-            <MessageSquare className="w-4 h-4 text-[#00ff88]" />
+            <MessageSquare className="w-4 h-4 text-[#00ff88] shrink-0" />
             <span>Need Help?</span>
           </button>
         )
       ) : (
-        <div className="w-[340px] sm:w-[380px] h-[520px] max-h-[82vh] rounded-2xl border border-slate-200 bg-white shadow-[0_24px_65px_rgba(10,25,47,0.22)] flex flex-col overflow-hidden">
+        <div className="w-[calc(100vw-1.5rem)] max-w-[380px] h-[520px] max-h-[82vh] rounded-2xl border border-slate-200 bg-white shadow-[0_24px_65px_rgba(10,25,47,0.22)] flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="bg-[#0a192f] px-4 py-3.5 text-white flex items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold text-white">ExtremeSolutions Support</div>
-              <div className="text-[11px] text-[#00ff88] font-medium">{statusLabel}</div>
+          <div className="bg-[#0a192f] px-3.5 sm:px-4 py-3 text-white flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold text-white truncate">ExtremeSolutions Support</div>
+              <div className="text-[11px] text-[#00ff88] font-medium truncate">{statusLabel}</div>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               {session && session.status !== 'ADMIN_JOINED' && (
                 <button
                   type="button"
                   onClick={handleRequestAdmin}
                   disabled={requestingAdmin || session.status === 'ADMIN_REQUESTED'}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#00ff88]/40 bg-[#00ff88]/10 px-2.5 py-1 text-[10px] font-bold text-[#00ff88] hover:bg-[#00ff88]/20 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-full border border-[#00ff88]/40 bg-[#00ff88]/10 px-2.5 py-1 text-[10px] font-bold text-[#00ff88] hover:bg-[#00ff88]/20 disabled:opacity-60 cursor-pointer"
                 >
-                  <UserCheck className="w-3 h-3" />
-                  {session.status === 'ADMIN_REQUESTED' ? 'Requested' : 'Request Admin'}
+                  <UserCheck className="w-3 h-3 shrink-0" />
+                  <span>{session.status === 'ADMIN_REQUESTED' ? 'Requested' : 'Request Admin'}</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Close Support Chat"
-                className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
+                className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -192,13 +192,13 @@ export const SupportChatWidget: React.FC = () => {
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#f8fafc]">
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 bg-[#f8fafc]">
             {(session?.messages || []).map((msg) => {
               if (msg.senderType === 'SYSTEM') {
                 return (
                   <div
                     key={msg.id}
-                    className="text-center text-[11px] text-slate-500 bg-white border border-slate-200 rounded-lg px-3 py-2"
+                    className="text-center text-[11px] text-slate-500 bg-white border border-slate-200 rounded-lg px-3 py-2 break-words"
                   >
                     {msg.body}
                   </div>
@@ -212,7 +212,7 @@ export const SupportChatWidget: React.FC = () => {
                     {msg.senderName}
                   </span>
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words ${
                       isUser
                         ? 'bg-[#0a192f] text-white rounded-br-sm'
                         : isAdmin

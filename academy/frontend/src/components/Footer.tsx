@@ -15,7 +15,7 @@ export const Footer: React.FC = () => {
             <div className="mt-5 flex flex-wrap gap-2.5 text-xs">
               <a
                 href="mailto:academy@extremesolutions.com.ng"
-                className="rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-white/85 hover:border-[#00ff88]/50 hover:text-[#00ff88] transition-colors"
+                className="rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-white/85 hover:border-[#00ff88]/50 hover:text-[#00ff88] transition-colors break-all sm:break-normal"
               >
                 academy@extremesolutions.com.ng
               </a>
@@ -23,7 +23,7 @@ export const Footer: React.FC = () => {
                 href="https://wa.me/2349052585622"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-full border border-[#00ff88]/30 bg-[#00ff88]/10 px-3.5 py-1.5 text-[#00ff88] hover:bg-[#00ff88]/20 transition-colors"
+                className="rounded-full border border-[#00ff88]/30 bg-[#00ff88]/10 px-3.5 py-1.5 text-[#00ff88] hover:bg-[#00ff88]/20 transition-colors whitespace-nowrap"
               >
                 WhatsApp: 09052585622
               </a>

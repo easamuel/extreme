@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { EnrollmentStatus, Track, UserRole } from '@prisma/client';
+import { EnrollmentStatus, ScholarshipApplicationStatus, Track, UserRole } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import {
@@ -22,7 +22,11 @@ import {
   verifyAdminReturnCookie,
 } from '../middleware/auth';
 import { authRateLimiter, CSRF_COOKIE_NAME } from '../middleware/security';
-import { sendEmailVerificationEmail } from '../services/email.service';
+import {
+  sendEmailVerificationEmail,
+  sendNextCohortScholarshipAckEmail,
+  sendNextCohortScholarshipAdminAlertEmail,
+} from '../services/email.service';
 
 const router = Router();
 
@@ -122,6 +126,17 @@ router.get('/scholarship/status', async (_req: Request, res: Response) => {
     wavePaidCounts.set(wk, (wavePaidCounts.get(wk) ?? 0) + 1);
   }
 
+  // Determine the current (earliest) active intake wave — strictly 50 paid scholarship seats total across ALL programmes combined
+  const currentWave = activeCohorts.length > 0 ? waveKeyOf(activeCohorts[0]) : null;
+  const currentWaveCohorts = currentWave
+    ? activeCohorts.filter((c) => waveKeyOf(c) === currentWave)
+    : activeCohorts;
+  const globalSeatLimit = Math.max(1, currentWaveCohorts[0]?.scholarshipSeatLimit || 50);
+  const globalPaidSeats = currentWave ? (wavePaidCounts.get(currentWave) ?? 0) : 0;
+  const globalRemainingSeats = Math.max(0, globalSeatLimit - globalPaidSeats);
+  const anyCurrentWaveOpen = currentWaveCohorts.some((c) => c.scholarshipOpen);
+  const isCurrentIntakeFull = !anyCurrentWaveOpen || globalRemainingSeats <= 0;
+
   const cohortsWithAvailability = activeCohorts.map((c) => {
     const wk = waveKeyOf(c);
     const limit = Math.max(1, c.scholarshipSeatLimit || 50);
@@ -137,19 +152,145 @@ router.get('/scholarship/status', async (_req: Request, res: Response) => {
     };
   });
 
-  const primary = cohortsWithAvailability.find((c) => !c.isFull) || cohortsWithAvailability[0] || null;
+  const primary = currentWaveCohorts[0] || activeCohorts[0] || null;
 
   res.json({
     feeNgn: primary?.scholarshipFeeNgn ?? 30000,
     commitmentFeeNgn: primary?.scholarshipFeeNgn ?? 30000,
     processingFeeNgn: 0,
     standardTuitionNgn: primary?.tuitionAmountNgn ?? 150000,
-    seatLimit: primary?.seatLimit ?? 50,
-    paidSeats: primary?.paidSeats ?? 0,
-    remainingSeats: primary?.remainingSeats ?? 0,
-    isCurrentIntakeFull: primary ? primary.isFull : true,
+    seatLimit: globalSeatLimit,
+    paidSeats: globalPaidSeats,
+    remainingSeats: globalRemainingSeats,
+    isCurrentIntakeFull,
     cohorts: cohortsWithAvailability,
   });
+});
+
+const nextCohortScholarshipSchema = z.object({
+  fullName: z.string().min(3).max(160),
+  email: z.string().email().max(255),
+  phoneNumber: z.string().min(10).max(25),
+  whatsappNumber: z.string().min(10).max(25).optional(),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(128)
+    .regex(/[A-Z]/, 'Password must include an uppercase letter')
+    .regex(/[a-z]/, 'Password must include a lowercase letter')
+    .regex(/[0-9]/, 'Password must include a number'),
+  track: z.nativeEnum(Track),
+  motivation: z.string().max(1200).optional(),
+});
+
+const SCHOLARSHIP_TRACK_LABELS: Record<Track, string> = {
+  AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+  AI_AUTOMATION: 'AI Automation',
+  PRODUCT_MANAGEMENT: 'Product Management',
+  NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
+  FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
+  BACKEND_WEB_DEVELOPMENT: 'Backend Development',
+};
+
+/**
+ * Public: Apply for Next Cohort Scholarship once all 50 current-cohort seats are filled.
+ * Requires Admin approval before account/checkout access is granted.
+ */
+router.post('/scholarship/apply-next-cohort', authRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = nextCohortScholarshipSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const fieldErrors = parsed.error.flatten().fieldErrors;
+      const firstError =
+        Object.values(fieldErrors).flat().find(Boolean) ||
+        'Please check your application details and try again.';
+      res.status(400).json({ error: firstError, details: fieldErrors });
+      return;
+    }
+
+    const email = parsed.data.email.trim().toLowerCase();
+    const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (existingUser) {
+      res.status(409).json({
+        error: 'An account with this email already exists. Please sign in to continue.',
+      });
+      return;
+    }
+
+    const existingPending = await prisma.scholarshipApplication.findFirst({
+      where: { email, status: ScholarshipApplicationStatus.PENDING },
+      select: { id: true },
+    });
+    if (existingPending) {
+      res.status(409).json({
+        error: 'You already have a pending next-cohort scholarship application. Our team will email you once reviewed.',
+      });
+      return;
+    }
+
+    const cleanName = sanitizePlainText(parsed.data.fullName);
+    const cleanPhone = parsed.data.phoneNumber.trim();
+    const cleanWhatsApp = formatNigerianWhatsAppNumber(
+      parsed.data.whatsappNumber || parsed.data.phoneNumber
+    );
+    const cleanMotivation = parsed.data.motivation
+      ? sanitizePlainText(parsed.data.motivation)
+      : null;
+    const passwordHash = await hashPassword(parsed.data.password);
+
+    const application = await prisma.scholarshipApplication.create({
+      data: {
+        fullName: cleanName,
+        email,
+        phoneNumber: cleanPhone,
+        whatsappNumber: `+${cleanWhatsApp}`,
+        passwordHash,
+        track: parsed.data.track,
+        motivation: cleanMotivation,
+        status: ScholarshipApplicationStatus.PENDING,
+      },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        track: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+
+    const trackLabel = SCHOLARSHIP_TRACK_LABELS[parsed.data.track] || parsed.data.track;
+
+    await sendNextCohortScholarshipAckEmail({
+      to: email,
+      fullName: cleanName,
+      trackLabel,
+    }).catch((err) => console.error('[Next Cohort Scholarship Ack Email]', err));
+
+    const admins = await prisma.user.findMany({
+      where: { role: UserRole.ADMIN },
+      select: { email: true },
+    });
+    for (const admin of admins) {
+      sendNextCohortScholarshipAdminAlertEmail({
+        to: admin.email,
+        applicantName: cleanName,
+        applicantEmail: email,
+        applicantPhone: cleanPhone,
+        trackLabel,
+        motivation: cleanMotivation,
+      }).catch(() => {});
+    }
+
+    res.status(201).json({
+      application,
+      message:
+        'Your next-cohort scholarship application has been received. Our admissions team will review it and email you once a decision is made.',
+    });
+  } catch (err) {
+    console.error('[Next Cohort Scholarship Apply Error]', err);
+    res.status(500).json({ error: 'Unable to submit application right now. Please try again.' });
+  }
 });
 
 router.post('/register', authRateLimiter, async (req: Request, res: Response) => {
@@ -188,8 +329,8 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
       });
     }
 
-    // If registering for scholarship and the chosen cohort's intake wave is already full (50/50 paid),
-    // automatically roll to the next open cohort for that track if available.
+    // Enforce strict global 50-seat scholarship cap across all programmes in the current intake wave.
+    // Once all 50 paid seats are filled, applicants must submit a Next Cohort Scholarship Application for Admin approval.
     if (isScholarship && activeCohort) {
       const waveMatch = activeCohort.code.match(/(C\d{2}|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/i);
       const waveSuffix = waveMatch ? waveMatch[1].toUpperCase() : null;
@@ -209,19 +350,12 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
       });
       const cap = Math.max(1, activeCohort.scholarshipSeatLimit || 50);
       if (!activeCohort.scholarshipOpen || paidInWave >= cap) {
-        const nextCohort = await prisma.cohort.findFirst({
-          where: {
-            track: parsed.data.track,
-            isActive: true,
-            scholarshipOpen: true,
-            id: { not: activeCohort.id },
-            startDate: { gt: activeCohort.startDate },
-          },
-          orderBy: { startDate: 'asc' },
+        res.status(409).json({
+          error:
+            'All 50 scholarship seats for the current cohort have been filled. Please apply for the next cohort scholarship on this page for Admin review.',
+          code: 'SCHOLARSHIP_INTAKE_FULL',
         });
-        if (nextCohort) {
-          activeCohort = nextCohort;
-        }
+        return;
       }
     }
 

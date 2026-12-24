@@ -9,6 +9,7 @@ import {
   CommunicationChannel,
   DiscountType,
   EnrollmentStatus,
+  ScholarshipApplicationStatus,
   SpecialRequestStatus,
   SubmissionStatus,
   Track,
@@ -41,6 +42,7 @@ import {
   sendAcademyEmail,
   sendAccessStatusEmail,
   sendEnrollmentActivationEmail,
+  sendNextCohortScholarshipDecisionEmail,
   sendOnboardingScheduleUpdateEmail,
   sendSpecialRequestDecisionEmail,
   sendTrackChangeDecisionEmail,
@@ -2848,6 +2850,204 @@ router.patch('/cohorts/:id/scholarship', async (req: Request, res: Response) => 
     },
   });
   res.json({ cohort: updated });
+});
+
+/**
+ * List next-cohort scholarship applications + global 50-seat counter for the current intake.
+ */
+router.get('/scholarship-applications', async (_req: Request, res: Response) => {
+  const [applications, activeCohorts, paidScholarshipUsers] = await Promise.all([
+    prisma.scholarshipApplication.findMany({
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phoneNumber: true,
+        whatsappNumber: true,
+        track: true,
+        motivation: true,
+        status: true,
+        adminNote: true,
+        assignedCohortId: true,
+        approvedUserId: true,
+        reviewedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.cohort.findMany({
+      where: { isActive: true },
+      orderBy: [{ startDate: 'asc' }, { name: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        track: true,
+        scholarshipSeatLimit: true,
+        scholarshipFeeNgn: true,
+        scholarshipOpen: true,
+        startDate: true,
+      },
+    }),
+    prisma.user.findMany({
+      where: {
+        isScholarshipSeat: true,
+        enrollmentStatus: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.GRADUATED] },
+        cohortId: { not: null },
+      },
+      select: { cohortId: true },
+    }),
+  ]);
+
+  const waveKeyOf = (c: { code: string; startDate: Date }) => {
+    const match = c.code.match(/(C\d{2}|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/i);
+    return match ? match[1].toUpperCase() : c.startDate.toISOString().slice(0, 7);
+  };
+  const currentWave = activeCohorts.length > 0 ? waveKeyOf(activeCohorts[0]) : null;
+  const currentWaveIds = new Set(
+    currentWave
+      ? activeCohorts.filter((c) => waveKeyOf(c) === currentWave).map((c) => c.id)
+      : activeCohorts.map((c) => c.id)
+  );
+  const globalSeatLimit = Math.max(1, activeCohorts[0]?.scholarshipSeatLimit || 50);
+  const globalPaidSeats = paidScholarshipUsers.filter(
+    (u) => u.cohortId && currentWaveIds.has(u.cohortId)
+  ).length;
+
+  res.json({
+    globalSeatLimit,
+    globalPaidSeats,
+    globalRemainingSeats: Math.max(0, globalSeatLimit - globalPaidSeats),
+    applications,
+    cohorts: activeCohorts,
+  });
+});
+
+const reviewScholarshipAppSchema = z.object({
+  decision: z.enum(['APPROVED', 'DECLINED']),
+  cohortId: z.string().min(1).optional(),
+  adminNote: z.string().max(1000).optional(),
+});
+
+/**
+ * Approve or decline a Next Cohort Scholarship application.
+ * On APPROVED: creates the student account (verified, ready for one-time scholarship checkout) and emails admission approval.
+ */
+router.post('/scholarship-applications/:id/review', async (req: Request, res: Response) => {
+  const parsed = reviewScholarshipAppSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid review payload.' });
+    return;
+  }
+
+  const app = await prisma.scholarshipApplication.findUnique({
+    where: { id: String(req.params.id) },
+  });
+  if (!app) {
+    res.status(404).json({ error: 'Scholarship application not found.' });
+    return;
+  }
+  if (app.status !== ScholarshipApplicationStatus.PENDING) {
+    res.status(409).json({ error: `This application has already been ${app.status.toLowerCase()}.` });
+    return;
+  }
+
+  const cleanNote = parsed.data.adminNote ? sanitizePlainText(parsed.data.adminNote) : null;
+  const trackLabel = ADMIN_TRACK_LABELS[app.track] || app.track;
+
+  if (parsed.data.decision === 'DECLINED') {
+    const updated = await prisma.scholarshipApplication.update({
+      where: { id: app.id },
+      data: {
+        status: ScholarshipApplicationStatus.DECLINED,
+        adminNote: cleanNote,
+        reviewedByAdminId: req.user?.id ?? null,
+        reviewedAt: new Date(),
+      },
+    });
+
+    await sendNextCohortScholarshipDecisionEmail({
+      to: app.email,
+      fullName: app.fullName,
+      approved: false,
+      trackLabel,
+      scholarshipFeeNgn: 30000,
+      adminNote: cleanNote,
+    }).catch((err) => console.error('[Scholarship Decline Email]', err));
+
+    res.json({ application: updated });
+    return;
+  }
+
+  // APPROVED: Resolve target cohort (explicitly selected by admin or latest active cohort for track)
+  let targetCohort = parsed.data.cohortId
+    ? await prisma.cohort.findUnique({ where: { id: parsed.data.cohortId } })
+    : null;
+  if (!targetCohort) {
+    targetCohort = await prisma.cohort.findFirst({
+      where: { track: app.track, isActive: true },
+      orderBy: { startDate: 'desc' },
+    });
+  }
+
+  const feeNgn = targetCohort?.scholarshipFeeNgn ?? 30000;
+  let existingUser = await prisma.user.findUnique({ where: { email: app.email } });
+  let approvedUserId = existingUser?.id ?? null;
+
+  if (!existingUser) {
+    const createdUser = await prisma.user.create({
+      data: {
+        fullName: app.fullName,
+        email: app.email,
+        phoneNumber: app.phoneNumber,
+        whatsappNumber: app.whatsappNumber || app.phoneNumber,
+        passwordHash: app.passwordHash,
+        role: UserRole.STUDENT,
+        track: targetCohort?.track ?? app.track,
+        cohortId: targetCohort?.id ?? null,
+        enrollmentStatus: EnrollmentStatus.PENDING_PAYMENT,
+        isScholarshipSeat: true,
+        scholarshipFeeNgn: feeNgn,
+        emailVerifiedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    approvedUserId = createdUser.id;
+  } else {
+    await prisma.user.update({
+      where: { id: existingUser.id },
+      data: {
+        isScholarshipSeat: true,
+        scholarshipFeeNgn: feeNgn,
+        ...(targetCohort ? { cohortId: targetCohort.id, track: targetCohort.track } : {}),
+        ...(existingUser.emailVerifiedAt ? {} : { emailVerifiedAt: new Date() }),
+      },
+    });
+  }
+
+  const updated = await prisma.scholarshipApplication.update({
+    where: { id: app.id },
+    data: {
+      status: ScholarshipApplicationStatus.APPROVED,
+      adminNote: cleanNote,
+      assignedCohortId: targetCohort?.id ?? null,
+      approvedUserId,
+      reviewedByAdminId: req.user?.id ?? null,
+      reviewedAt: new Date(),
+    },
+  });
+
+  await sendNextCohortScholarshipDecisionEmail({
+    to: app.email,
+    fullName: app.fullName,
+    approved: true,
+    trackLabel,
+    cohortName: targetCohort?.name ?? null,
+    scholarshipFeeNgn: feeNgn,
+    adminNote: cleanNote,
+  }).catch((err) => console.error('[Scholarship Approval Email]', err));
+
+  res.json({ application: updated, approvedUserId });
 });
 
 export default router;

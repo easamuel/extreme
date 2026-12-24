@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { TRACK_LABELS, Track, useAuth } from '../context/AuthContext';
 import { AdminTrackChangePanel } from '../components/AdminTrackChangePanel';
+import { AdminScholarshipApplicationsPanel } from '../components/AdminScholarshipApplicationsPanel';
 import { ApiError, apiRequest, formatNgn, uploadClassVideoFile, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
@@ -4873,6 +4874,7 @@ export const AdminDashboardPage: React.FC = () => {
 
             {/* Direct Follow-Up Drawer */}
             <div className="space-y-5">
+              <AdminScholarshipApplicationsPanel onReviewed={() => void loadStudents(studentFilter)} />
               <AdminTrackChangePanel onReviewed={() => void loadStudents(studentFilter)} />
               <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0a192f] flex items-center gap-2">

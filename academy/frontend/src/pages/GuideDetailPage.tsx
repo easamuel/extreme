@@ -147,14 +147,14 @@ export const GuideDetailPage: React.FC = () => {
             </Link>
           </div>
           <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap gap-4 text-xs text-white/75">
-            <a href="mailto:academy@extremesolutions.com.ng" className="hover:text-[#00ff88]">
+            <a href="mailto:academy@extremesolutions.com.ng" className="hover:text-[#00ff88] break-all sm:break-normal">
               academy@extremesolutions.com.ng
             </a>
             <a
               href="https://wa.me/2349052585622"
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:text-[#00ff88]"
+              className="hover:text-[#00ff88] whitespace-nowrap"
             >
               WhatsApp: +234 905 258 5622
             </a>

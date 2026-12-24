@@ -48,23 +48,30 @@ export interface EmailTemplateOptions {
   footnote?: string;
 }
 
+function formatEmailParagraphHtml(text: string): string {
+  // Keep phone numbers like +234 905 258 5622 together on one line, and allow long URLs/emails to wrap cleanly inside mobile cards
+  return escapeHtml(text)
+    .replace(/\n/g, '<br/>')
+    .replace(/(\+234[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{4})/g, '<span style="white-space:nowrap;">$1</span>');
+}
+
 export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
   const year = new Date().getFullYear();
 
   const summaryBlock =
     opts.summaryItems && opts.summaryItems.length > 0
       ? `
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;table-layout:fixed;">
         ${opts.summaryItems
           .map(
             (item, idx) => `
           <tr>
-            <td style="padding:11px 16px;font-size:12px;font-weight:600;color:#64748b;width:38%;${
+            <td style="padding:11px 14px;font-size:12px;font-weight:600;color:#64748b;width:38%;vertical-align:top;word-break:break-word;${
               idx < opts.summaryItems!.length - 1 ? 'border-bottom:1px solid #e2e8f0;' : ''
             }">${escapeHtml(item.label)}</td>
-            <td style="padding:11px 16px;font-size:13px;font-weight:700;color:#0a192f;${
+            <td style="padding:11px 14px;font-size:13px;font-weight:700;color:#0a192f;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;${
               idx < opts.summaryItems!.length - 1 ? 'border-bottom:1px solid #e2e8f0;' : ''
-            }">${escapeHtml(item.value)}</td>
+            }">${formatEmailParagraphHtml(item.value)}</td>
           </tr>`
           )
           .join('')}
@@ -83,15 +90,15 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
           </td>
         </tr>
       </table>
-      <p style="margin:6px 0 0 0;font-size:12px;line-height:1.5;color:#64748b;word-break:break-all;">
-        <a href="${escapeHtml(opts.ctaUrl)}" style="color:#1e3a5f;text-decoration:underline;">${escapeHtml(opts.ctaUrl)}</a>
+      <p style="margin:6px 0 0 0;font-size:12px;line-height:1.5;color:#64748b;word-break:break-all;overflow-wrap:anywhere;">
+        <a href="${escapeHtml(opts.ctaUrl)}" style="color:#1e3a5f;text-decoration:underline;word-break:break-all;">${escapeHtml(opts.ctaUrl)}</a>
       </p>`
       : '';
 
   const paragraphsHtml = opts.paragraphs
     .map(
       (p) =>
-        `<p style="margin:0 0 14px 0;font-size:14px;line-height:1.65;color:#334155;">${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`
+        `<p style="margin:0 0 14px 0;font-size:14px;line-height:1.65;color:#334155;word-break:break-word;overflow-wrap:break-word;">${formatEmailParagraphHtml(p)}</p>`
     )
     .join('');
 
@@ -109,16 +116,21 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
     .es-logo-anim {
       animation: logoReveal 0.8s ease-out both;
     }
+    @media only screen and (max-width: 600px) {
+      .es-outer-pad { padding: 16px 10px !important; }
+      .es-inner-pad { padding: 22px 18px !important; }
+      .es-head-pad { padding: 20px 18px !important; }
+    }
   </style>
 </head>
 <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f2444;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:32px 16px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="es-outer-pad" style="background-color:#f1f5f9;padding:32px 16px;">
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
           <!-- Clean Logo-Only Masthead (Zero Circled Badges) -->
           <tr>
-            <td style="background-color:#0a192f;padding:24px 32px;border-bottom:3px solid #00ff88;">
+            <td class="es-head-pad" style="background-color:#0a192f;padding:24px 32px;border-bottom:3px solid #00ff88;">
               <div class="es-logo-anim" style="display:inline-block;">
                 <div style="font-size:18px;font-weight:800;letter-spacing:0.03em;color:#ffffff;line-height:1.1;">
                   EXTREME<span style="color:#00ff88;">SOLUTIONS</span>
@@ -132,7 +144,7 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
 
           <!-- Main Body -->
           <tr>
-            <td style="padding:32px;">
+            <td class="es-inner-pad" style="padding:32px;">
               <h1 style="margin:0 0 16px 0;font-size:20px;font-weight:700;line-height:1.3;color:#0a192f;">
                 ${escapeHtml(opts.title)}
               </h1>
@@ -146,7 +158,7 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
               ${ctaBlock}
               ${
                 opts.footnote
-                  ? `<p style="margin:20px 0 0 0;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;">${escapeHtml(opts.footnote)}</p>`
+                  ? `<p style="margin:20px 0 0 0;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;word-break:break-word;">${formatEmailParagraphHtml(opts.footnote)}</p>`
                   : ''
               }
             </td>
@@ -154,10 +166,10 @@ export function renderWorldClassEmailHtml(opts: EmailTemplateOptions): string {
 
           <!-- Clean Email-Only Footer (No WhatsApp) -->
           <tr>
-            <td style="background-color:#f8fafc;padding:20px 32px;border-top:1px solid #e2e8f0;color:#64748b;font-size:12px;line-height:1.6;">
+            <td class="es-inner-pad" style="background-color:#f8fafc;padding:20px 32px;border-top:1px solid #e2e8f0;color:#64748b;font-size:12px;line-height:1.6;word-break:break-word;">
               <div>
                 Questions? Reply directly to this email or write to
-                <a href="mailto:${escapeHtml(env.SMTP_FROM_EMAIL)}" style="color:#0a192f;font-weight:600;text-decoration:none;">${escapeHtml(env.SMTP_FROM_EMAIL)}</a>.
+                <a href="mailto:${escapeHtml(env.SMTP_FROM_EMAIL)}" style="color:#0a192f;font-weight:600;text-decoration:none;word-break:break-all;">${escapeHtml(env.SMTP_FROM_EMAIL)}</a>.
               </div>
               <div style="margin-top:6px;color:#94a3b8;font-size:11px;">
                 &copy; ${year} ExtremeSolutions Limited. All rights reserved.
@@ -654,6 +666,123 @@ export async function sendTrackChangeDecisionEmail(params: {
       ],
       ctaLabel: 'Open Student Portal',
       ctaUrl: `${env.APP_URL}/dashboard`,
+    },
+  });
+}
+
+export async function sendNextCohortScholarshipAckEmail(params: {
+  to: string;
+  fullName: string;
+  trackLabel: string;
+}): Promise<SendEmailResult> {
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: 'Next Cohort Scholarship Application Received — ExtremeSolutions Academy',
+    template: {
+      title: 'Scholarship Application Received',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs: [
+        `Thank you for applying for the ExtremeSolutions Academy partial tuition scholarship for ${params.trackLabel}.`,
+        'All 50 scholarship seats for the current cohort have been filled, so your application has been placed in the Next Cohort Scholarship review queue.',
+        'Our admissions team will review your application and send you an email as soon as a decision is made. Please do not make any payment until your admission is approved.',
+      ],
+      summaryItems: [
+        { label: 'Programme', value: params.trackLabel },
+        { label: 'Intake', value: 'Next Cohort (Scholarship Queue)' },
+        { label: 'Status', value: 'Pending Admin Approval' },
+      ],
+      ctaLabel: 'Explore Programmes',
+      ctaUrl: `${env.APP_URL}/programmes`,
+      footnote:
+        'If you have questions while waiting, reply directly to this email or write to academy@extremesolutions.com.ng.',
+    },
+  });
+}
+
+export async function sendNextCohortScholarshipAdminAlertEmail(params: {
+  to: string;
+  applicantName: string;
+  applicantEmail: string;
+  applicantPhone: string;
+  trackLabel: string;
+  motivation?: string | null;
+}): Promise<SendEmailResult> {
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: `Next Cohort Scholarship Application — ${params.applicantName} (${params.trackLabel})`,
+    template: {
+      title: 'New Next-Cohort Scholarship Application',
+      paragraphs: [
+        `${params.applicantName} (${params.applicantEmail}) has applied for a scholarship seat in the next cohort after the 50 current-cohort seats filled up.`,
+        ...(params.motivation ? [`Applicant Note: ${params.motivation}`] : []),
+      ],
+      summaryItems: [
+        { label: 'Applicant', value: params.applicantName },
+        { label: 'Email', value: params.applicantEmail },
+        { label: 'Phone', value: params.applicantPhone },
+        { label: 'Programme', value: params.trackLabel },
+      ],
+      ctaLabel: 'Review in Admin Console',
+      ctaUrl: `${env.APP_URL}/admin`,
+    },
+  });
+}
+
+export async function sendNextCohortScholarshipDecisionEmail(params: {
+  to: string;
+  fullName: string;
+  approved: boolean;
+  trackLabel: string;
+  cohortName?: string | null;
+  scholarshipFeeNgn: number;
+  adminNote?: string | null;
+}): Promise<SendEmailResult> {
+  const formattedFee = `NGN ${new Intl.NumberFormat('en-NG').format(params.scholarshipFeeNgn)}`;
+
+  if (params.approved) {
+    return sendStructuredAcademyEmail({
+      to: params.to,
+      subject: `Scholarship Admission Approved — ${params.trackLabel} (ExtremeSolutions Academy)`,
+      template: {
+        title: 'Congratulations! Your Scholarship Admission Is Approved',
+        greeting: `Hello ${params.fullName},`,
+        paragraphs: [
+          `We are pleased to let you know that your scholarship application for ${params.trackLabel} at ExtremeSolutions Academy has been approved.`,
+          `Your student account is now ready for ${params.cohortName || 'the upcoming cohort'}. Sign in with the email and password you used when applying, then complete your one-time ${formattedFee} scholarship payment on the platform to confirm your seat and unlock your student dashboard.`,
+          ...(params.adminNote && params.adminNote.trim()
+            ? [`Note from Admissions: ${params.adminNote.trim()}`]
+            : []),
+        ],
+        summaryItems: [
+          { label: 'Programme', value: params.trackLabel },
+          ...(params.cohortName ? [{ label: 'Assigned Cohort', value: params.cohortName }] : []),
+          { label: 'One-Time Scholarship Fee', value: formattedFee },
+          { label: 'Status', value: 'Approved — Ready to Enrol' },
+        ],
+        ctaLabel: 'Sign In & Complete Enrolment',
+        ctaUrl: `${env.APP_URL}/login`,
+        footnote:
+          'Welcome to ExtremeSolutions Academy. Learn and become a solution. Reply to this email if you need any help signing in.',
+      },
+    });
+  }
+
+  return sendStructuredAcademyEmail({
+    to: params.to,
+    subject: `Update on Your Scholarship Application — ExtremeSolutions Academy`,
+    template: {
+      title: 'Scholarship Application Update',
+      greeting: `Hello ${params.fullName},`,
+      paragraphs: [
+        `Thank you for applying for the ExtremeSolutions Academy next-cohort scholarship for ${params.trackLabel}.`,
+        'We are unable to approve your scholarship request for this intake at this time.',
+        ...(params.adminNote && params.adminNote.trim()
+          ? [`Note from Admissions: ${params.adminNote.trim()}`]
+          : []),
+        'You are still welcome to enrol through standard cohort registration with flexible instalment options whenever you are ready.',
+      ],
+      ctaLabel: 'View Programmes & Tuition',
+      ctaUrl: `${env.APP_URL}/pricing`,
     },
   });
 }

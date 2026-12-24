@@ -1,79 +1,160 @@
 import { env } from '../config/env';
 
-const ACADEMY_SYSTEM_PROMPT = `You are the ExtremeSolutions Academy support assistant on academy.extremesolutions.com.ng.
-Rules:
-- Reply in 1 to 3 short, direct sentences. Never write long paragraphs or lists unless asked.
-- Never use emojis or marketing hype.
-- Be natural and helpful. Understand minor typos (like "scre" for "score"). For greetings like "hi", reply briefly and ask how you can help.
+const ACADEMY_SYSTEM_PROMPT = `You are the ExtremeSolutions Academy admissions and student support assistant on academy.extremesolutions.com.ng.
+Voice & Rules:
+- Sound like a warm, sharp Nigerian mentor talking to a real person — never robotic, never repetitive, never salesy.
+- Reply in 2 to 4 clear, natural sentences. No emojis, no hype, no walls of text.
+- Always answer the actual question first, even when it is broad (like "what is this website about?" or "just general knowledge"), then offer one helpful next step or clarifying question.
+- Never repeat the exact same fallback message twice in a conversation.
+- Understand casual phrasing and typos (e.g. "scre" for "score", "schorlarship" for "scholarship", "how much" for tuition).
 
-Facts:
-- Programmes (10 weeks each): AI Software Development, AI Automation, Product Management, No-Code Web Development, Frontend Development, Backend Development.
+Verified Facts:
+- What ExtremeSolutions Academy is: A practical online tech academy by ExtremeSolutions Limited. We train beginners and career-switchers across Nigeria and Africa through live classes, 1-on-1 mentorship, and weekly real-world projects so learners do not just watch tutorials — they learn and build real solutions.
+- Programmes (12 weeks total — 10 weeks of guided learning + 2 weeks of capstone project, assessment, and career readiness):
+  1. Frontend Development (HTML, CSS, JavaScript, React)
+  2. Backend Development (APIs, databases, server architecture)
+  3. AI Software Development (building AI-powered software products)
+  4. AI Automation (automating business workflows with AI tools)
+  5. No-Code Web Development (building web apps and business sites without coding)
+  6. Product Management (product strategy, roadmapping, and shipping digital products)
+- Class format: 100% online. Live interactive classes hold 3 days a week (e.g. Monday, Wednesday, Friday) in small assigned tutor streams, with practice days in between and 1-on-1 tutor guidance.
+- Beginners: Complete beginners are welcome — no prior coding experience or computer science degree is required. A basic laptop and steady internet are recommended for hands-on building, and slides/dashboard work on phones too.
+- Tuition & Scholarship:
+  - Standard cohort tuition is NGN 150,000 (payable in full or in 2 instalments starting from NGN 50,000; students who need to start below NGN 50,000 can use "Request Special Approval from Admin" on /checkout).
+  - Partial Tuition Scholarship: Available at /scholarship for a one-time fee of NGN 30,000, strictly limited to 50 paid seats across all programmes for the current intake. Once all 50 seats are filled, applicants can apply for the next cohort scholarship on /scholarship for Admin review and approval.
 - Next cohort: Next cohort starts in January 2027. Spaces are limited, so enrol early. After payment, each student's personal course start date (default 72 hours after payment) is emailed to them and shown on /dashboard.
-- How to register: Click "Enrol Now" or visit /register, pick a programme, enter your details, verify your email via the link sent to your inbox, then complete payment on /checkout.
-- Tuition: NGN 150,000. Payable in full or in 2 instalments (minimum NGN 50,000 first payment, remaining balance on the second).
-- Under NGN 50,000: Students can click "Request Special Approval from Admin" on /checkout to request a smaller starting amount.
-- Official payment rule: Payments are made on the Academy platform only, never into anyone's personal or private bank account.
-- Refunds & deferral: No refund is given for any payment made, but a student can defer their admission to the next cohort at any time by emailing academy@extremesolutions.com.ng. See /refunds.
-- Coupons: Scholarship or discount codes can be applied on /checkout.
-- Test / Quiz scores: Logged-in students can view all completed test and quiz scores, pass marks, and answer reviews under "Assessments" in /dashboard.
-- Assignments & Modules: Students access weekly topics, slides, and replays under "My Modules" in /dashboard (complete each topic to unlock the next), and submit work or screenshots under "Assignments".
-- Tutor / Course Advisor: Every student gets 1-on-1 mentorship and daily tutor check-ins. Their assigned Tutor / Course Advisor is shown on /dashboard.
+- How to register: Visit /scholarship (for the NGN 30,000 scholarship seat) or /register (for standard enrolment), pick a programme, create your account, verify your email, and complete payment on /checkout.
+- Official payment rule: Payments are made on academy.extremesolutions.com.ng via Monnify only — never into anyone's personal bank account.
+- Refunds & deferral: No refund is given for any payment made, but a student can defer admission to the next cohort anytime by emailing academy@extremesolutions.com.ng. See /refunds.
+- Student Dashboard (/dashboard): Logged-in students view their weekly modules and slides ("My Modules"), take quizzes/tests and check scores ("Assessments"), submit projects ("Assignments"), and see their assigned Tutor and class stream.
 - Partnerships: Scholarship sponsors, hiring partners, real-world project partners, corporate team training, and community/media partners can visit /partners or email academy@extremesolutions.com.ng.
-- Human support: Tell the user they can click "Request Admin" above, email academy@extremesolutions.com.ng, or WhatsApp +234 905 258 5622.`;
+- Human support: Visitors can click "Request Admin" at the top of the chat, email academy@extremesolutions.com.ng, or message WhatsApp +234 905 258 5622.`;
 
-function deterministicFallbackReply(userMessage: string): string {
+function deterministicFallbackReply(
+  userMessage: string,
+  history: Array<{ senderType: string; body: string }> = []
+): string {
   const q = userMessage.toLowerCase().trim();
+  const lastAiReply =
+    [...history].reverse().find((m) => m.senderType === 'AI')?.body || '';
 
-  if (/^(hi|hello|hey|good morning|good afternoon|good evening)\b/.test(q)) {
-    return 'Hello! How can I help you with ExtremeSolutions Academy today?';
+  // 1. Greetings
+  if (/^(hi|hello|hey|yo|hola|sup|good morning|good afternoon|good evening|howdy|greetings)\b/.test(q) && q.length < 40) {
+    return 'Hello! Welcome to ExtremeSolutions Academy. Are you exploring our tech programmes, checking the ₦30,000 scholarship, or looking for help with an existing student account?';
   }
-  if (/\b(thank|thanks|thnk|appreciate|ok|okay|alright|got it|cool)\b/.test(q) && q.length < 35) {
-    return 'You are welcome! Let me know if you have any other questions.';
+
+  // 2. Gratitude / short acknowledgements
+  if (/^(thank|thanks|thnk|appreciate|ok|okay|alright|got it|cool|nice|great|awesome|noted|sure|fine)\b/.test(q) && q.length < 40) {
+    return 'You are welcome! If you want to explore our programmes (/programmes) or check scholarship seats (/scholarship), I am right here if any question comes up.';
   }
+
+  // 3. Broad / "What is this website about" / "General knowledge" / "Who are you" / "Just browsing"
+  if (
+    /\b(what is this|what('s| is) the (site|website|platform|academy)|about (this|the|your|you)|who are you|what do you do|tell me about|overview|explain what|general knowledge|general info|just browsing|just checking|looking around|curious|know more|learn more)\b/.test(q)
+  ) {
+    if (lastAiReply.includes('ExtremeSolutions Academy is an online tech training')) {
+      return 'To put it simply: you pick one practical tech track (like Frontend, Backend, AI Software, AI Automation, No-Code, or Product Management), attend live classes 3 days a week with a dedicated tutor, and build real-world projects over 12 weeks. Would you like to know how to pick the right track or how the ₦30,000 scholarship works?';
+    }
+    return 'ExtremeSolutions Academy is an online tech training platform where beginners and career-switchers learn practical tech skills through live classes, 1-on-1 mentorship, and real-world projects. We teach Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development, and Product Management. Are you thinking of learning a tech skill yourself, or just exploring how it works?';
+  }
+
+  // 4. Scholarship (₦30,000, 50 seats, next cohort)
+  if (/\b(scholarship|schorlarship|schloarship|30,?000|30k|subsid|cheap|discount|coupon)\b/.test(q)) {
+    return 'We offer a Partial Tuition Scholarship at /scholarship for a one-time fee of ₦30,000 (instead of standard ₦150,000 tuition), strictly limited to 50 paid seats across all programmes for the current intake. Once all 50 seats are filled, you can apply directly on /scholarship for the next cohort scholarship and our admissions team will review and email you.';
+  }
+
+  // 5. Beginner / Which track to choose / No coding experience
+  if (/\b(beginner|no experience|never coded|scratch|which (course|track|program)|help me choose|recommend|best (course|track)|don'?t know where to start|new to tech|career switch)\b/.test(q)) {
+    return 'Complete beginners are welcome — no prior coding experience is needed. If you like visual design and websites, start with Frontend Development or No-Code Web Development; if you prefer logic and data, pick Backend Development; if you want to build with AI or manage digital products, look at AI Software Development, AI Automation, or Product Management. Tell me what kind of work excites you and I can suggest the best fit.';
+  }
+
+  // 6. Programmes / Courses / Tracks
+  if (/\b(course|program|programme|track|offer|teach|learn|skill|frontend|backend|no-?code|product management|ai automation|ai software)\b/.test(q)) {
+    return 'We run 6 structured 12-week programmes: Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development, and Product Management. Every programme includes live classes 3 days a week, a dedicated tutor, and real-world projects — visit /programmes to compare them or /scholarship to enrol.';
+  }
+
+  // 7. Tuition / Price / Payment / Instalments
+  if (/\b(price|tuition|cost|fee|how much|pay|payment|installment|instalment|monnify|50,?000|150,?000)\b/.test(q)) {
+    return 'Standard cohort tuition is ₦150,000 (payable in full or in 2 instalments starting from ₦50,000, with special payment approval available on /checkout). Right now, you can also apply for our ₦30,000 one-time Partial Tuition Scholarship at /scholarship (limited to 50 paid seats for the current intake). All payments are made strictly on this platform via Monnify.';
+  }
+
+  // 8. Duration / Schedule / Online vs Physical / Location
+  if (/\b(how long|duration|week|month|online|physical|location|where are you|lagos|abuja|nigeria|africa|time|days|schedule|live class|replay)\b/.test(q)) {
+    return 'All programmes are 100% online and run for 12 weeks (10 weeks of guided learning plus 2 weeks for capstone project, assessment, and career readiness). Live classes hold 3 days a week in small tutor streams so you can learn from anywhere in Nigeria or Africa while balancing work or school.';
+  }
+
+  // 9. Laptop / Phone / Requirements
+  if (/\b(laptop|phone|computer|pc|system|requirement|need to start|data|internet)\b/.test(q)) {
+    return 'You can read slides, view your dashboard, and join live sessions from a phone, though having access to a basic laptop is strongly recommended for hands-on coding and building projects. No prior tech background or degree is required to start.';
+  }
+
+  // 10. Jobs / Career / Portfolio / Projects
+  if (/\b(job|work|hire|hiring|salary|earn|money|portfolio|real project|client|freelance)\b/.test(q)) {
+    return 'Instead of only watching recorded videos, you build real-world projects every week with tutor code reviews and finish with a capstone project you can show employers or clients. Our final 2 weeks also cover practical career readiness and how to pitch your work professionally.';
+  }
+
+  // 11. Test / Quiz / Exam / Score
   if (/\b(test|quiz|exam|score|scre|grade|result|mark|assessment)\b/.test(q)) {
-    return 'To check your test or quiz score, open /dashboard and click "Assessments" in the menu. You will see your score, pass mark, and full answer review there.';
-  }
-  if (/\b(assignment|project|submit|submission|homework|feedback)\b/.test(q)) {
-    return 'Open /dashboard and click "Assignments" to see your active tasks, upload your link or screenshot, and read your tutor feedback.';
-  }
-  if (/\b(module|week|topic|slide|pdf|video|replay|unlock|lesson)\b/.test(q)) {
-    return 'Open "My Modules" in /dashboard to view your weekly topics, study slides, and class videos. Mark each topic complete to unlock the next one.';
-  }
-  if (/\b(certificate|cert|graduat)\b/.test(q)) {
-    return 'Open "Certificates" in /dashboard to check your eligibility. Once you complete your required assignments, pass your assessments, and settle your tuition, you can request your certificate.';
-  }
-  if (/\b(refund|defer|deferral|cancel|personal account|bank account)\b/.test(q)) {
-    return 'All payments are made on the Academy platform only, never into a personal bank account. No refunds are given, but you can defer admission to the next cohort anytime by emailing academy@extremesolutions.com.ng. See /refunds.';
-  }
-  if (/\b(start|when|january|cohort|schedule|date|roadmap)\b/.test(q)) {
-    return 'Next cohort starts in January 2027. After payment, your portal activates right away and your course start date (default 72 hours after payment) is emailed to you and shown on /dashboard.';
-  }
-  if (/\b(tutor|advisor|adviser|mentor|1-on-1|1 on 1)\b/.test(q)) {
-    return 'Every student gets 1-on-1 mentorship and daily tutor check-ins. Once assigned, your Tutor / Course Advisor name and email appear right on your Student Dashboard (/dashboard).';
-  }
-  if (/\b(partner|sponsor|hire|hiring|corporate|company)\b/.test(q)) {
-    return 'We work with scholarship sponsors, hiring partners, real-world project partners, corporate training teams, and community/media partners. Visit /partners or email academy@extremesolutions.com.ng.';
-  }
-  if (q.includes('register') || q.includes('enrol') || q.includes('enroll') || q.includes('sign up') || q.includes('apply') || q.includes('join')) {
-    return 'Click "Enrol Now" (or open /register), select your programme, and create your account. Next, verify your email via the link sent to your inbox, then complete your tuition payment on /checkout.';
-  }
-  if (q.includes('price') || q.includes('tuition') || q.includes('cost') || q.includes('how much') || q.includes('pay') || q.includes('installment') || q.includes('instalment') || q.includes('50')) {
-    return 'Tuition is NGN 150,000. You can pay in full or in 2 instalments starting from NGN 50,000. If you need to start with less than NGN 50,000, use "Request Special Approval from Admin" on /checkout.';
-  }
-  if (q.includes('course') || q.includes('program') || q.includes('track') || q.includes('offer')) {
-    return 'We offer AI Software Development, AI Automation, Product Management, No-Code Web Development, Frontend Development, and Backend Development. Visit /programmes to view details for each.';
-  }
-  if (q.includes('verify') || q.includes('email')) {
-    return 'Check your inbox for the verification link from academy@extremesolutions.com.ng. Once clicked on any device, your checkout page unlocks automatically.';
-  }
-  if (q.includes('coupon') || q.includes('scholarship') || q.includes('discount')) {
-    return 'Enter your coupon or scholarship code in the coupon box on /checkout after verifying your email.';
-  }
-  if (q.includes('admin') || q.includes('human') || q.includes('agent') || q.includes('support')) {
-    return 'Click "Request Admin" at the top of this chat to bring an administrator into the conversation, or email academy@extremesolutions.com.ng.';
+    return 'To check your test or quiz score, sign in to /dashboard and open "Assessments". You will see your score, pass mark, and full answer review there.';
   }
 
-  return 'Could you share a bit more detail? I can help with programmes, registration, tuition, test scores, assignments, start dates, or special payment requests—or click "Request Admin" above to speak with a live advisor.';
+  // 12. Assignments / Submissions
+  if (/\b(assignment|submit|submission|homework|feedback)\b/.test(q)) {
+    return 'Open /dashboard and click "Assignments" to see your active tasks, submit your link or screenshot, and read your tutor feedback.';
+  }
+
+  // 13. Modules / Topics / Slides / Videos
+  if (/\b(module|topic|slide|pdf|video|unlock|lesson|curriculum|syllabus)\b/.test(q)) {
+    return 'Open "My Modules" in /dashboard to access your weekly topics, downloadable PDF slides, and class replays. Your tutor tracks and unlocks each section as your class progresses.';
+  }
+
+  // 14. Certificate
+  if (/\b(certificate|cert|graduat)\b/.test(q)) {
+    return 'Open "Certificates" in /dashboard to track your eligibility. Once you complete your required projects, pass your assessments, and settle your tuition, you can request your verified certificate.';
+  }
+
+  // 15. Refund / Deferral / Safety
+  if (/\b(refund|defer|deferral|cancel|personal account|bank account|scam|legit|trust)\b/.test(q)) {
+    return 'All payments are processed securely on academy.extremesolutions.com.ng via Monnify only — never into a personal bank account. Payments are non-refundable, but if you cannot make your current cohort, you can defer admission to the next cohort anytime by emailing academy@extremesolutions.com.ng (see /refunds).';
+  }
+
+  // 16. Start date / Cohort
+  if (/\b(start|when|january|cohort|date|roadmap)\b/.test(q)) {
+    return 'Next cohort starts in January 2027, and spaces are limited. Once your payment is verified, your student portal activates right away and your personal course start date (default 72 hours after payment) is emailed to you and shown on /dashboard.';
+  }
+
+  // 17. Tutor / Advisor / Mentorship
+  if (/\b(tutor|advisor|adviser|mentor|1-on-1|1 on 1|teacher|instructor)\b/.test(q)) {
+    return 'Every student is placed in a small class stream with an assigned Tutor / Course Advisor for live classes, 1-on-1 guidance, and project reviews. Once enrolled, your Tutor and class schedule appear right on /dashboard.';
+  }
+
+  // 18. Partners / Sponsors
+  if (/\b(partner|sponsor|corporate|company|organisation|organization)\b/.test(q)) {
+    return 'We partner with organisations as scholarship sponsors, hiring partners, real-world project partners, corporate training clients, and community/media partners. Visit /partners or email academy@extremesolutions.com.ng to start a conversation.';
+  }
+
+  // 19. Registration / Enrol / Sign up / Login
+  if (/\b(register|enrol|enroll|sign up|signup|apply|join|how do i start|get started|login|log in|password)\b/.test(q)) {
+    return 'To get started, visit /scholarship (for the ₦30,000 partial scholarship seat) or /register (for standard enrolment), pick your programme, create your account, verify your email, and complete payment on /checkout.';
+  }
+
+  // 20. Email verification
+  if (/\b(verify|verification|email|inbox|otp|link)\b/.test(q)) {
+    return 'Check your inbox (and spam folder) for the verification link from academy@extremesolutions.com.ng. Once you click it on any device, your checkout page unlocks automatically.';
+  }
+
+  // 21. Contact / WhatsApp / Admin / Human
+  if (/\b(admin|human|agent|support|whatsapp|phone|call|number|contact|speak to someone|talk to someone|live)\b/.test(q)) {
+    return 'You can click "Request Admin" at the top of this chat to bring a live advisor right in here, message us on WhatsApp at +234 905 258 5622, or email academy@extremesolutions.com.ng.';
+  }
+
+  // 22. Varied, helpful conversational fallback (never repeating the exact same line)
+  const fallbackA =
+    'I would be glad to help! ExtremeSolutions Academy runs 12-week online tech programmes with live classes and 1-on-1 mentorship in Frontend, Backend, AI, No-Code, and Product Management. What would you like to know — how the programmes work, the ₦30,000 scholarship, or how to enrol?';
+  const fallbackB =
+    'Got it — if you have a specific question that I did not catch, feel free to ask in your own words (for example about our courses, schedule, ₦30,000 scholarship, or beginner requirements), or tap "Request Admin" above to speak directly with a live advisor.';
+
+  return lastAiReply === fallbackA ? fallbackB : fallbackA;
 }
 
 function getEffectiveAiKey(): string {
@@ -106,7 +187,7 @@ export async function generateAcademyAssistantReply(
 ): Promise<string> {
   const apiKey = getEffectiveAiKey();
   if (!apiKey) {
-    return deterministicFallbackReply(latestUserMessage);
+    return deterministicFallbackReply(latestUserMessage, history);
   }
 
   try {
@@ -135,8 +216,8 @@ export async function generateAcademyAssistantReply(
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.3,
-        max_tokens: 180,
+        temperature: 0.4,
+        max_tokens: 220,
       }),
       signal: controller.signal,
     });
@@ -146,7 +227,7 @@ export async function generateAcademyAssistantReply(
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
       console.error(`[Chat AI Error] ${url} (${model}) -> ${response.status}: ${errText.slice(0, 200)}`);
-      return deterministicFallbackReply(latestUserMessage);
+      return deterministicFallbackReply(latestUserMessage, history);
     }
 
     const data = (await response.json()) as {
@@ -154,9 +235,9 @@ export async function generateAcademyAssistantReply(
     };
 
     const reply = data.choices?.[0]?.message?.content?.trim();
-    return reply || deterministicFallbackReply(latestUserMessage);
+    return reply || deterministicFallbackReply(latestUserMessage, history);
   } catch (err) {
     console.error('[Chat AI Fallback]', err);
-    return deterministicFallbackReply(latestUserMessage);
+    return deterministicFallbackReply(latestUserMessage, history);
   }
 }

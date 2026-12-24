@@ -221,7 +221,7 @@ export const AboutPage: React.FC = () => {
             <div className="mt-6 pt-5 border-t border-white/10 flex flex-wrap gap-4 text-xs text-white/75">
               <a
                 href="mailto:academy@extremesolutions.com.ng"
-                className="hover:text-[#00ff88] transition-colors"
+                className="hover:text-[#00ff88] transition-colors break-all sm:break-normal"
               >
                 Email: academy@extremesolutions.com.ng
               </a>
@@ -229,7 +229,7 @@ export const AboutPage: React.FC = () => {
                 href="https://wa.me/2349052585622"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-[#00ff88] transition-colors"
+                className="hover:text-[#00ff88] transition-colors whitespace-nowrap"
               >
                 WhatsApp: +234 905 258 5622
               </a>

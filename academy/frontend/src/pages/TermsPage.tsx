@@ -112,7 +112,7 @@ export const TermsPage: React.FC = () => {
                 href="https://wa.me/2349052585622"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-semibold text-[#0a192f] hover:text-[#00994d]"
+                className="font-semibold text-[#0a192f] hover:text-[#00994d] whitespace-nowrap"
               >
                 +234 905 258 5622
               </a>
