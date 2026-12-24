@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Eye,
   EyeOff,
   Users,
@@ -51,6 +53,93 @@ const ALL_TRACKS: Track[] = [
   'NO_CODE_WEB_DEVELOPMENT',
   'PRODUCT_MANAGEMENT',
 ];
+
+interface BrandSelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+const BrandSelect: React.FC<{
+  value: string;
+  options: BrandSelectOption[];
+  onChange: (value: string) => void;
+  ariaLabel: string;
+}> = ({ value, options, onChange, ariaLabel }) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const selected = options.find((o) => o.value === value) || options[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`w-full flex items-center justify-between gap-2 rounded-xl border bg-white px-3.5 py-2.5 text-left text-sm font-semibold text-[#0a192f] transition-colors cursor-pointer ${
+          open ? 'border-[#00994d] ring-2 ring-[#00994d]/15' : 'border-slate-300 hover:border-[#0a192f]/50'
+        }`}
+      >
+        <span className="truncate">{selected?.label || 'Select an option'}</span>
+        <ChevronDown
+          className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${open ? 'rotate-180 text-[#00994d]' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_14px_34px_rgba(10,25,47,0.14)]"
+        >
+          {options.map((opt) => {
+            const isSelected = opt.value === value;
+            return (
+              <li key={opt.value} role="option" aria-selected={isSelected}>
+                <button
+                  type="button"
+                  disabled={opt.disabled}
+                  onClick={() => {
+                    if (opt.disabled) return;
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    isSelected
+                      ? 'bg-[#0a192f] text-white font-semibold'
+                      : 'text-[#0a192f] font-medium hover:bg-[#e4f6ed] hover:text-[#007a3d]'
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {isSelected && <Check className="w-4 h-4 text-[#00ff88] shrink-0" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 export const ScholarshipPage: React.FC = () => {
   const { register } = useAuth();
@@ -292,17 +381,12 @@ export const ScholarshipPage: React.FC = () => {
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
               Programme
             </label>
-            <select
+            <BrandSelect
+              ariaLabel="Select Programme"
               value={track}
-              onChange={(e) => setTrack(e.target.value as Track)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-[#0a192f] focus:border-[#00994d] focus:outline-none"
-            >
-              {ALL_TRACKS.map((t) => (
-                <option key={t} value={t}>
-                  {TRACK_LABELS[t]}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setTrack(val as Track)}
+              options={ALL_TRACKS.map((t) => ({ value: t, label: TRACK_LABELS[t] }))}
+            />
           </div>
 
           {!isIntakeFull && cohortsForTrack.length > 0 && (
@@ -310,17 +394,16 @@ export const ScholarshipPage: React.FC = () => {
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Preferred Cohort
               </label>
-              <select
+              <BrandSelect
+                ariaLabel="Select Preferred Cohort"
                 value={cohortId}
-                onChange={(e) => setCohortId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-[#0a192f] focus:border-[#00994d] focus:outline-none"
-              >
-                {cohortsForTrack.map((c) => (
-                  <option key={c.id} value={c.id} disabled={c.isFull && cohortsForTrack.some((x) => !x.isFull)}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setCohortId(val)}
+                options={cohortsForTrack.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                  disabled: c.isFull && cohortsForTrack.some((x) => !x.isFull),
+                }))}
+              />
             </div>
           )}
 
