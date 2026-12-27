@@ -30,6 +30,7 @@ const ALL_TRACKS: Track[] = [
   'NO_CODE_WEB_DEVELOPMENT',
   'FRONTEND_WEB_DEVELOPMENT',
   'BACKEND_WEB_DEVELOPMENT',
+  'SOCIAL_MEDIA_MANAGEMENT',
 ];
 
 export const TrackChangeRequestCard: React.FC = () => {

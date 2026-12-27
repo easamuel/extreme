@@ -1012,6 +1012,7 @@ router.post('/certificates/issue', async (req: Request, res: Response) => {
     NO_CODE_WEB_DEVELOPMENT: 'NC',
     FRONTEND_WEB_DEVELOPMENT: 'FE',
     BACKEND_WEB_DEVELOPMENT: 'BE',
+    SOCIAL_MEDIA_MANAGEMENT: 'SM',
   };
   const trackPrefix = trackPrefixMap[student.track] || 'ES';
   const year = new Date().getFullYear();
@@ -2053,6 +2054,7 @@ const ADMIN_TRACK_LABELS: Record<Track, string> = {
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
   FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
   BACKEND_WEB_DEVELOPMENT: 'Backend Development',
+  SOCIAL_MEDIA_MANAGEMENT: 'Social Media Management',
 };
 
 async function checkStudentStarted(userId: string): Promise<boolean> {

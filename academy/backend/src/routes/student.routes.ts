@@ -20,6 +20,7 @@ const TRACK_LABELS_MAP: Record<Track, string> = {
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
   FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
   BACKEND_WEB_DEVELOPMENT: 'Backend Development',
+  SOCIAL_MEDIA_MANAGEMENT: 'Social Media Management',
 };
 
 export async function hasStudentStartedCoursework(userId: string): Promise<boolean> {

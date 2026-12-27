@@ -17,6 +17,7 @@ Verified Facts:
   4. AI Automation (automating business workflows with AI tools)
   5. No-Code Web Development (building web apps and business sites without coding)
   6. Product Management (product strategy, roadmapping, and shipping digital products)
+  7. Social Media Management (content strategy, hooks, growth analytics, paid campaigns, and client reporting)
 - Class format: 100% online. Live interactive classes hold 3 days a week (e.g. Monday, Wednesday, Friday) in small assigned tutor streams, with practice days in between and 1-on-1 tutor guidance.
 - Beginners: Complete beginners are welcome — no prior coding experience or computer science degree is required. A basic laptop and steady internet are recommended for hands-on building, and slides/dashboard work on phones too.
 - Tuition & Scholarship:
@@ -53,9 +54,9 @@ function deterministicFallbackReply(
     /\b(what is this|what('s| is) the (site|website|platform|academy)|about (this|the|your|you)|who are you|what do you do|tell me about|overview|explain what|general knowledge|general info|just browsing|just checking|looking around|curious|know more|learn more)\b/.test(q)
   ) {
     if (lastAiReply.includes('ExtremeSolutions Academy is an online tech training')) {
-      return 'To put it simply: you pick one practical tech track (like Frontend, Backend, AI Software, AI Automation, No-Code, or Product Management), attend live classes 3 days a week with a dedicated tutor, and build real-world projects over 12 weeks. Would you like to know how to pick the right track or how the ₦30,000 scholarship works?';
+      return 'To put it simply: you pick one practical track (like Frontend, Backend, AI Software, AI Automation, No-Code, Product Management, or Social Media Management), attend live classes 3 days a week with a dedicated tutor, and build real-world projects over 12 weeks. Would you like to know how to pick the right track or how the ₦30,000 scholarship works?';
     }
-    return 'ExtremeSolutions Academy is an online tech training platform where beginners and career-switchers learn practical tech skills through live classes, 1-on-1 mentorship, and real-world projects. We teach Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development, and Product Management. Are you thinking of learning a tech skill yourself, or just exploring how it works?';
+    return 'ExtremeSolutions Academy is an online tech training platform where beginners and career-switchers learn practical digital skills through live classes, 1-on-1 mentorship, and real-world projects. We teach Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development, Product Management, and Social Media Management. Are you thinking of learning a skill yourself, or just exploring how it works?';
   }
 
   // 4. Scholarship (₦30,000, 50 seats, next cohort)
@@ -69,8 +70,8 @@ function deterministicFallbackReply(
   }
 
   // 6. Programmes / Courses / Tracks
-  if (/\b(course|program|programme|track|offer|teach|learn|skill|frontend|backend|no-?code|product management|ai automation|ai software)\b/.test(q)) {
-    return 'We run 6 structured 12-week programmes: Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development, and Product Management. Every programme includes live classes 3 days a week, a dedicated tutor, and real-world projects — visit /programmes to compare them or /scholarship to enrol.';
+  if (/\b(course|program|programme|track|offer|teach|learn|skill|frontend|backend|no-?code|product management|social media|ai automation|ai software)\b/.test(q)) {
+    return 'We run 7 structured 12-week programmes: Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development, Product Management, and Social Media Management. Every programme includes live classes 3 days a week, a dedicated tutor, and real-world projects. Visit /programmes to compare them or /scholarship to enrol.';
   }
 
   // 7. Tuition / Price / Payment / Instalments

@@ -190,6 +190,7 @@ const SCHOLARSHIP_TRACK_LABELS: Record<Track, string> = {
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
   FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
   BACKEND_WEB_DEVELOPMENT: 'Backend Development',
+  SOCIAL_MEDIA_MANAGEMENT: 'Social Media Management',
 };
 
 /**
@@ -413,6 +414,7 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
       NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
       FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
       BACKEND_WEB_DEVELOPMENT: 'Backend Development',
+      SOCIAL_MEDIA_MANAGEMENT: 'Social Media Management',
     };
     const trackLabel = trackLabels[parsed.data.track];
     const verifyUrl = `${env.APP_URL}/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;

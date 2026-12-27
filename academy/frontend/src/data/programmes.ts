@@ -1,4 +1,4 @@
-import { Blocks, Code2, Cpu, Database, Layers, Workflow } from 'lucide-react';
+import { Blocks, Code2, Cpu, Database, Layers, Megaphone, Workflow } from 'lucide-react';
 import { Track } from '../context/AuthContext';
 
 export interface CourseReview {
@@ -166,6 +166,30 @@ export const PROGRAMMES_DATA: ProgrammeDetail[] = [
     ],
     reviews: [],
     icon: Database,
+  },
+  {
+    id: 'SOCIAL_MEDIA_MANAGEMENT',
+    slug: 'social-media-management',
+    title: 'Social Media Management',
+    level: 'Beginner Friendly',
+    duration: '10 Weeks Intensive',
+    tutorSupport: 'Daily Tutor Check-Ins & Campaign Reviews',
+    overview:
+      'Learn how to run real brand accounts across X, LinkedIn, Instagram, Facebook, TikTok, and WhatsApp Channels. Move beyond posting flyers into audience positioning, platform-native hooks, content systems, paid campaigns, analytics, and client reporting.',
+    whoCanTake: [
+      'Beginners looking to build a high-demand digital career without writing code',
+      'Creators and brand managers who want structured content systems and measurable growth',
+      'Business owners growing their own products and services across social platforms',
+      'Freelancers preparing to manage retainer accounts for local and international clients',
+    ],
+    curriculum: [
+      'Brand positioning, audience research, and platform-native hooks for X, LinkedIn, Instagram, and TikTok',
+      '30-day content calendars, short-form video scripting, and AI-assisted production workflows',
+      'Community management, WhatsApp Channel growth, and lead conversion funnels',
+      'Meta Ads fundamentals, performance analytics, client reporting, and retainer pitching',
+    ],
+    reviews: [],
+    icon: Megaphone,
   },
 ];
 

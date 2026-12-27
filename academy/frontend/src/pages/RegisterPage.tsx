@@ -13,6 +13,7 @@ const VALID_TRACKS: Track[] = [
   'NO_CODE_WEB_DEVELOPMENT',
   'FRONTEND_WEB_DEVELOPMENT',
   'BACKEND_WEB_DEVELOPMENT',
+  'SOCIAL_MEDIA_MANAGEMENT',
 ];
 
 const TRACK_OPTIONS: Array<{ value: Track; title: string }> = [
@@ -22,6 +23,7 @@ const TRACK_OPTIONS: Array<{ value: Track; title: string }> = [
   { value: 'NO_CODE_WEB_DEVELOPMENT', title: 'No-Code Web Development' },
   { value: 'FRONTEND_WEB_DEVELOPMENT', title: 'Frontend Development' },
   { value: 'BACKEND_WEB_DEVELOPMENT', title: 'Backend Development' },
+  { value: 'SOCIAL_MEDIA_MANAGEMENT', title: 'Social Media Management' },
 ];
 
 export const RegisterPage: React.FC = () => {

@@ -16,6 +16,7 @@ const PUBLIC_ROUTES = [
   '/programmes/no-code-web-development',
   '/programmes/frontend-development',
   '/programmes/backend-development',
+  '/programmes/social-media-management',
   '/platform',
   '/how-it-works',
   '/pricing',

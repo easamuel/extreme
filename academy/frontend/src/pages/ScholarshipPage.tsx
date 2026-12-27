@@ -52,6 +52,7 @@ const ALL_TRACKS: Track[] = [
   'AI_AUTOMATION',
   'NO_CODE_WEB_DEVELOPMENT',
   'PRODUCT_MANAGEMENT',
+  'SOCIAL_MEDIA_MANAGEMENT',
 ];
 
 interface BrandSelectOption {

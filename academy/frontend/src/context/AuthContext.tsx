@@ -8,7 +8,8 @@ export type Track =
   | 'PRODUCT_MANAGEMENT'
   | 'NO_CODE_WEB_DEVELOPMENT'
   | 'FRONTEND_WEB_DEVELOPMENT'
-  | 'BACKEND_WEB_DEVELOPMENT';
+  | 'BACKEND_WEB_DEVELOPMENT'
+  | 'SOCIAL_MEDIA_MANAGEMENT';
 export type EnrollmentStatus = 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED' | 'GRADUATED';
 
 export const TRACK_LABELS: Record<Track, string> = {
@@ -18,6 +19,7 @@ export const TRACK_LABELS: Record<Track, string> = {
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
   FRONTEND_WEB_DEVELOPMENT: 'Frontend Development',
   BACKEND_WEB_DEVELOPMENT: 'Backend Development',
+  SOCIAL_MEDIA_MANAGEMENT: 'Social Media Management',
 };
 
 export interface AuthUser {

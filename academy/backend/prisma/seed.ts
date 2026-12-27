@@ -34,7 +34,7 @@ async function main() {
   const startDate = new Date('2027-01-18T09:00:00Z');
   const endDate = new Date('2027-03-29T18:00:00Z');
 
-  // Exactly 6 canonical cohorts — one for each official ExtremeSolutions Academy programme
+  // Canonical cohorts — one for each official ExtremeSolutions Academy programme
   const cohortDefs: Array<{ code: string; name: string; track: Track }> = [
     {
       code: 'ES-AI-2027-C01',
@@ -65,6 +65,11 @@ async function main() {
       code: 'ES-BE-2027-C01',
       name: 'Cohort 01 — Backend Development',
       track: Track.BACKEND_WEB_DEVELOPMENT,
+    },
+    {
+      code: 'ES-SM-2027-C01',
+      name: 'Cohort 01 — Social Media Management',
+      track: Track.SOCIAL_MEDIA_MANAGEMENT,
     },
   ];
 
