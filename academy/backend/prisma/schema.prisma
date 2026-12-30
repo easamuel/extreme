@@ -36,6 +36,11 @@ enum TransactionStatus {
   FAILED
 }
 
+enum PaymentGateway {
+  MONNIFY
+  FLUTTERWAVE
+}
+
 enum SubmissionStatus {
   SUBMITTED
   REVISION_REQUIRED
@@ -239,8 +244,10 @@ model Transaction {
   id                    String            @id @default(cuid())
   userId                String
   cohortId              String
+  provider              PaymentGateway    @default(MONNIFY)
   paymentReference      String            @unique @db.VarChar(100)
   monnifyTransactionRef String?           @unique @db.VarChar(120)
+  gatewayTransactionId  String?           @db.VarChar(120)
   expectedAmountNgn     Int               @default(150000)
   discountAmountNgn     Int               @default(0)
   couponId              String?
@@ -686,4 +693,21 @@ model ScholarshipApplication {
   @@index([status, createdAt])
   @@index([email])
   @@map("scholarship_applications")
+}
+
+model PaymentGatewayConfig {
+  id                        String         @id @default("default")
+  activeGateway             PaymentGateway @default(MONNIFY)
+  flutterwavePublicKeyEnc   String?        @db.Text
+  flutterwaveSecretKeyEnc   String?        @db.Text
+  flutterwaveWebhookHashEnc String?        @db.Text
+  monnifyApiKeyEnc          String?        @db.Text
+  monnifySecretKeyEnc       String?        @db.Text
+  monnifyContractCode       String?        @db.VarChar(80)
+  monnifyBaseUrl            String?        @db.VarChar(255)
+  updatedByAdminId          String?
+  createdAt                 DateTime       @default(now())
+  updatedAt                 DateTime       @updatedAt
+
+  @@map("payment_gateway_config")
 }

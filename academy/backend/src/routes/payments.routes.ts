@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   DiscountType,
   EnrollmentStatus,
+  PaymentGateway,
   SpecialRequestStatus,
   Track,
   TransactionStatus,
@@ -18,6 +19,12 @@ import {
   verifyMonnifyTransaction,
 } from '../services/monnify.service';
 import {
+  initializeFlutterwaveTransaction,
+  verifyFlutterwaveById,
+  verifyFlutterwaveByReference,
+} from '../services/flutterwave.service';
+import { getRuntimePaymentConfig } from '../services/payment-config.service';
+import {
   sendEnrollmentActivationEmail,
   sendPaymentAdminAlertEmail,
   sendSpecialRequestAdminAlertEmail,
@@ -29,6 +36,50 @@ const router = Router();
 
 const MIN_FIRST_PAYMENT_NGN = 50_000;
 const MAX_INSTALLMENTS = 2;
+
+async function initializeActiveGatewayCheckout(params: {
+  amount: number;
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string;
+  paymentReference: string;
+  paymentDescription: string;
+  redirectUrl: string;
+  metadata?: Record<string, string>;
+}): Promise<{
+  provider: PaymentGateway;
+  checkoutUrl: string;
+  monnifyTransactionRef: string | null;
+  enabledPaymentMethods?: string[];
+}> {
+  const runtime = await getRuntimePaymentConfig();
+  if (runtime.activeGateway === PaymentGateway.FLUTTERWAVE) {
+    const flw = await initializeFlutterwaveTransaction(params);
+    return {
+      provider: PaymentGateway.FLUTTERWAVE,
+      checkoutUrl: flw.checkoutUrl,
+      monnifyTransactionRef: null,
+      enabledPaymentMethods: ['CARD', 'BANK_TRANSFER', 'USSD'],
+    };
+  }
+
+  const mon = await initializeMonnifyTransaction({
+    amount: params.amount,
+    customerName: params.customerName,
+    customerEmail: params.customerEmail,
+    paymentReference: params.paymentReference,
+    paymentDescription: params.paymentDescription,
+    redirectUrl: params.redirectUrl,
+    metadata: params.metadata,
+  });
+
+  return {
+    provider: PaymentGateway.MONNIFY,
+    checkoutUrl: mon.checkoutUrl,
+    monnifyTransactionRef: mon.transactionReference,
+    enabledPaymentMethods: mon.enabledPaymentMethod,
+  };
+}
 
 const couponValidateSchema = z.object({
   couponCode: z.string().min(2).max(64),
@@ -180,13 +231,17 @@ async function resolveValidCoupon(
  * Student billing summary: balance, installments paid (up to 2), and special payment requests.
  */
 router.get('/summary', requireAuth, async (req: Request, res: Response) => {
-  const summary = await getStudentBillingSummary(req.user!.id);
+  const [summary, paymentConfig] = await Promise.all([
+    getStudentBillingSummary(req.user!.id),
+    getRuntimePaymentConfig(),
+  ]);
   if (!summary) {
     res.status(404).json({ error: 'User not found.' });
     return;
   }
 
   res.json({
+    activeGateway: paymentConfig.activeGateway,
     emailVerified: Boolean(summary.user.emailVerifiedAt),
     enrollmentStatus: summary.user.enrollmentStatus,
     courseStartDate: summary.user.courseStartDate,
@@ -403,12 +458,13 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
 
       const scholarshipAmount = summary.remainingBalanceNgn;
       const paymentReference = generatePaymentReference();
-      const monnifyResult = await initializeMonnifyTransaction({
+      const gatewayResult = await initializeActiveGatewayCheckout({
         amount: scholarshipAmount,
         customerName: user.fullName,
         customerEmail: user.email,
+        customerPhone: user.phoneNumber || undefined,
         paymentReference,
-        paymentDescription: `ExtremeSolutions Academy Scholarship Seat — ${targetCohort.name}`,
+        paymentDescription: `ExtremeSolutions Academy Scholarship Seat - ${targetCohort.name}`,
         redirectUrl: `${env.APP_URL}/checkout`,
         metadata: {
           userId: user.id,
@@ -421,8 +477,9 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
         data: {
           userId: user.id,
           cohortId: targetCohort.id,
+          provider: gatewayResult.provider,
           paymentReference,
-          monnifyTransactionRef: monnifyResult.transactionReference,
+          monnifyTransactionRef: gatewayResult.monnifyTransactionRef,
           expectedAmountNgn: scholarshipAmount,
           discountAmountNgn: 0,
           status: TransactionStatus.INITIALIZED,
@@ -432,9 +489,10 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
 
       res.status(201).json({
         transactionId: tx.id,
+        provider: gatewayResult.provider,
         paymentReference: tx.paymentReference,
-        monnifyTransactionRef: monnifyResult.transactionReference,
-        checkoutUrl: monnifyResult.checkoutUrl,
+        monnifyTransactionRef: gatewayResult.monnifyTransactionRef,
+        checkoutUrl: gatewayResult.checkoutUrl,
         amountNgn: scholarshipAmount,
         discountNgn: 0,
       });
@@ -458,12 +516,13 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
       }
 
       const tx = specialReq.generatedTransaction;
-      const monnifyResult = await initializeMonnifyTransaction({
+      const gatewayResult = await initializeActiveGatewayCheckout({
         amount: tx.expectedAmountNgn,
         customerName: user.fullName,
         customerEmail: user.email,
+        customerPhone: user.phoneNumber || undefined,
         paymentReference: tx.paymentReference,
-        paymentDescription: `ExtremeSolutions Academy Approved Special Payment — ${cohort.name}`,
+        paymentDescription: `ExtremeSolutions Academy Approved Special Payment - ${cohort.name}`,
         redirectUrl: `${env.APP_URL}/checkout`,
         metadata: {
           userId: user.id,
@@ -474,14 +533,18 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
 
       await prisma.transaction.update({
         where: { id: tx.id },
-        data: { monnifyTransactionRef: monnifyResult.transactionReference },
+        data: {
+          provider: gatewayResult.provider,
+          monnifyTransactionRef: gatewayResult.monnifyTransactionRef,
+        },
       });
 
       res.status(200).json({
         transactionId: tx.id,
+        provider: gatewayResult.provider,
         paymentReference: tx.paymentReference,
-        monnifyTransactionRef: monnifyResult.transactionReference,
-        checkoutUrl: monnifyResult.checkoutUrl,
+        monnifyTransactionRef: gatewayResult.monnifyTransactionRef,
+        checkoutUrl: gatewayResult.checkoutUrl,
         amountNgn: tx.expectedAmountNgn,
         discountNgn: 0,
       });
@@ -616,12 +679,13 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
       chargeAmountNgn = maxPayableNgn;
     }
 
-    const monnifyResult = await initializeMonnifyTransaction({
+    const gatewayResult = await initializeActiveGatewayCheckout({
       amount: chargeAmountNgn,
       customerName: user.fullName,
       customerEmail: user.email,
+      customerPhone: user.phoneNumber || undefined,
       paymentReference,
-      paymentDescription: `ExtremeSolutions Academy Tuition — ${cohort.name}`,
+      paymentDescription: `ExtremeSolutions Academy Tuition - ${cohort.name}`,
       redirectUrl: `${env.APP_URL}/checkout`,
       metadata: {
         userId: user.id,
@@ -636,8 +700,9 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
       data: {
         userId: user.id,
         cohortId: cohort.id,
+        provider: gatewayResult.provider,
         paymentReference,
-        monnifyTransactionRef: monnifyResult.transactionReference,
+        monnifyTransactionRef: gatewayResult.monnifyTransactionRef,
         expectedAmountNgn: chargeAmountNgn,
         discountAmountNgn: discountNgn,
         couponId,
@@ -648,17 +713,18 @@ router.post('/initialize', requireAuth, async (req: Request, res: Response) => {
 
     res.status(201).json({
       transactionId: transaction.id,
+      provider: gatewayResult.provider,
       paymentReference: transaction.paymentReference,
-      monnifyTransactionRef: monnifyResult.transactionReference,
-      checkoutUrl: monnifyResult.checkoutUrl,
+      monnifyTransactionRef: gatewayResult.monnifyTransactionRef,
+      checkoutUrl: gatewayResult.checkoutUrl,
       amountNgn: chargeAmountNgn,
       discountNgn,
-      enabledPaymentMethods: monnifyResult.enabledPaymentMethod,
+      enabledPaymentMethods: gatewayResult.enabledPaymentMethods,
     });
   } catch (err) {
     console.error('[Payment Initialize Error]', err);
     res.status(502).json({
-      error: 'Unable to initialize Monnify checkout right now. Please try again or contact support.',
+      error: 'Unable to initialize payment checkout right now. Please try again or contact support.',
     });
   }
 });
@@ -672,8 +738,10 @@ router.get('/my-transactions', requireAuth, async (req: Request, res: Response) 
     orderBy: { createdAt: 'desc' },
     select: {
       id: true,
+      provider: true,
       paymentReference: true,
       monnifyTransactionRef: true,
+      gatewayTransactionId: true,
       expectedAmountNgn: true,
       discountAmountNgn: true,
       amountPaid: true,
@@ -729,7 +797,7 @@ async function notifyPaymentConfirmed(params: {
 }
 
 /**
- * Reconciles any pending INITIALIZED transactions for the authenticated student directly with Monnify.
+ * Reconciles any pending INITIALIZED transactions for the authenticated student directly with the gateway (Flutterwave or Monnify).
  */
 router.post('/sync-pending', requireAuth, async (req: Request, res: Response) => {
   try {
@@ -737,7 +805,6 @@ router.post('/sync-pending', requireAuth, async (req: Request, res: Response) =>
       where: {
         userId: req.user!.id,
         status: TransactionStatus.INITIALIZED,
-        monnifyTransactionRef: { not: null },
       },
       orderBy: { createdAt: 'desc' },
       take: 5,
@@ -746,13 +813,38 @@ router.post('/sync-pending', requireAuth, async (req: Request, res: Response) =>
 
     let verifiedCount = 0;
     for (const tx of pendingTxs) {
-      if (!tx.monnifyTransactionRef) continue;
       try {
-        const queryResult = await verifyMonnifyTransaction(tx.monnifyTransactionRef);
         const expectedAmount = tx.expectedAmountNgn ?? (tx.cohort.tuitionAmountNgn || env.TUITION_AMOUNT_NGN);
-        if (queryResult.paymentStatus === 'PAID' && Number(queryResult.amountPaid) >= expectedAmount) {
-          const paidAmt = Math.round(Number(queryResult.amountPaid));
-          const method = queryResult.paymentMethod || 'MONNIFY';
+        let isPaid = false;
+        let paidAmt = 0;
+        let method = tx.provider === PaymentGateway.FLUTTERWAVE ? 'FLUTTERWAVE' : 'MONNIFY';
+        let gatewayTransactionId: string | undefined;
+
+        if (tx.provider === PaymentGateway.FLUTTERWAVE) {
+          const flwResult = await verifyFlutterwaveByReference(tx.paymentReference);
+          if (
+            flwResult.status === 'successful' &&
+            flwResult.currency.toUpperCase() === 'NGN' &&
+            flwResult.amount >= expectedAmount
+          ) {
+            isPaid = true;
+            paidAmt = Math.round(flwResult.amount);
+            method = flwResult.paymentType
+              ? `FLUTTERWAVE_${flwResult.paymentType.toUpperCase()}`
+              : 'FLUTTERWAVE';
+            gatewayTransactionId = flwResult.transactionId;
+          }
+        } else {
+          if (!tx.monnifyTransactionRef) continue;
+          const queryResult = await verifyMonnifyTransaction(tx.monnifyTransactionRef);
+          if (queryResult.paymentStatus === 'PAID' && Number(queryResult.amountPaid) >= expectedAmount) {
+            isPaid = true;
+            paidAmt = Math.round(Number(queryResult.amountPaid));
+            method = queryResult.paymentMethod || 'MONNIFY';
+          }
+        }
+
+        if (isPaid) {
           const effectiveStartDate =
             tx.user.courseStartDate ?? new Date(Date.now() + 72 * 60 * 60 * 1000);
           const claimed = await prisma.$transaction(async (db) => {
@@ -762,6 +854,7 @@ router.post('/sync-pending', requireAuth, async (req: Request, res: Response) =>
                 status: TransactionStatus.PAID,
                 amountPaid: paidAmt,
                 paymentMethod: method,
+                ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
                 verifiedAt: new Date(),
               },
             });
@@ -814,17 +907,27 @@ router.post('/sync-pending', requireAuth, async (req: Request, res: Response) =>
 });
 
 /**
- * Student redirect verification endpoint (IDOR-protected + server-to-server Monnify query).
- * Handles clean paymentReference, monnifyTransactionRef, or Monnify double-query-param redirects.
+ * Student redirect verification endpoint (IDOR-protected + server-to-server Flutterwave or Monnify query).
+ * Handles clean paymentReference, tx_ref + transactionId (Flutterwave), or monnifyTransactionRef.
  */
 router.post('/verify/:reference', requireAuth, async (req: Request, res: Response) => {
   try {
     const rawParam = decodeURIComponent(String(req.params.reference || '')).trim();
     const cleanRef = rawParam.split('?')[0].split('&')[0].trim();
+    const bodyTransactionId =
+      typeof req.body?.transactionId === 'string' || typeof req.body?.transactionId === 'number'
+        ? String(req.body.transactionId).trim()
+        : typeof req.query?.transactionId === 'string'
+          ? req.query.transactionId.trim()
+          : '';
 
     let tx = await prisma.transaction.findFirst({
       where: {
-        OR: [{ paymentReference: cleanRef }, { monnifyTransactionRef: cleanRef }],
+        OR: [
+          { paymentReference: cleanRef },
+          { monnifyTransactionRef: cleanRef },
+          { gatewayTransactionId: cleanRef },
+        ],
       },
       include: { user: true, cohort: true, specialRequest: true },
     });
@@ -835,7 +938,6 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
         where: {
           userId: req.user!.id,
           status: TransactionStatus.INITIALIZED,
-          monnifyTransactionRef: { not: null },
         },
         orderBy: { createdAt: 'desc' },
         include: { user: true, cohort: true, specialRequest: true },
@@ -857,17 +959,51 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
       return;
     }
 
-    if (!tx.monnifyTransactionRef) {
-      res.status(400).json({ error: 'Transaction reference has not been initialized with Monnify.' });
-      return;
+    const expectedAmount = tx.expectedAmountNgn ?? (tx.cohort.tuitionAmountNgn || env.TUITION_AMOUNT_NGN);
+    let isPaid = false;
+    let paidAmt = 0;
+    let method = tx.provider === PaymentGateway.FLUTTERWAVE ? 'FLUTTERWAVE' : 'MONNIFY';
+    let gatewayTransactionId: string | undefined;
+    let remoteStatus = 'PENDING';
+
+    if (tx.provider === PaymentGateway.FLUTTERWAVE) {
+      const flwResult = bodyTransactionId
+        ? await verifyFlutterwaveById(bodyTransactionId)
+        : await verifyFlutterwaveByReference(tx.paymentReference);
+      remoteStatus = flwResult.status.toUpperCase() || 'PENDING';
+
+      if (flwResult.txRef && flwResult.txRef !== tx.paymentReference) {
+        res.status(400).json({ error: 'Transaction reference mismatch.' });
+        return;
+      }
+
+      if (
+        flwResult.status === 'successful' &&
+        flwResult.currency.toUpperCase() === 'NGN' &&
+        flwResult.amount >= expectedAmount
+      ) {
+        isPaid = true;
+        paidAmt = Math.round(flwResult.amount);
+        method = flwResult.paymentType
+          ? `FLUTTERWAVE_${flwResult.paymentType.toUpperCase()}`
+          : 'FLUTTERWAVE';
+        gatewayTransactionId = flwResult.transactionId;
+      }
+    } else {
+      if (!tx.monnifyTransactionRef) {
+        res.status(400).json({ error: 'Transaction reference has not been initialized with Monnify.' });
+        return;
+      }
+      const queryResult = await verifyMonnifyTransaction(tx.monnifyTransactionRef);
+      remoteStatus = queryResult.paymentStatus || 'PENDING';
+      if (queryResult.paymentStatus === 'PAID' && Number(queryResult.amountPaid) >= expectedAmount) {
+        isPaid = true;
+        paidAmt = Math.round(Number(queryResult.amountPaid));
+        method = queryResult.paymentMethod || 'MONNIFY';
+      }
     }
 
-    const queryResult = await verifyMonnifyTransaction(tx.monnifyTransactionRef);
-    const expectedAmount = tx.expectedAmountNgn ?? (tx.cohort.tuitionAmountNgn || env.TUITION_AMOUNT_NGN);
-
-    if (queryResult.paymentStatus === 'PAID' && Number(queryResult.amountPaid) >= expectedAmount) {
-      const paidAmt = Math.round(Number(queryResult.amountPaid));
-      const method = queryResult.paymentMethod || 'MONNIFY';
+    if (isPaid) {
       const effectiveStartDate =
         tx.user.courseStartDate ?? new Date(Date.now() + 72 * 60 * 60 * 1000);
 
@@ -878,6 +1014,7 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
             status: TransactionStatus.PAID,
             amountPaid: paidAmt,
             paymentMethod: method,
+            ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
             verifiedAt: new Date(),
           },
         });
@@ -927,7 +1064,7 @@ router.post('/verify/:reference', requireAuth, async (req: Request, res: Respons
     }
 
     res.json({
-      status: queryResult.paymentStatus || 'PENDING',
+      status: remoteStatus,
       verified: false,
     });
   } catch (err) {

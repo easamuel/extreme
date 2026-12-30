@@ -44,6 +44,7 @@ interface SpecialRequestItem {
 }
 
 interface BillingSummary {
+  activeGateway?: 'MONNIFY' | 'FLUTTERWAVE';
   emailVerified: boolean;
   enrollmentStatus: string;
   courseStartDate?: string | null;
@@ -79,8 +80,10 @@ type PaymentTab = 'installment' | 'coupon' | 'special';
 export const CheckoutPage: React.FC = () => {
   const { user, refreshUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const rawCallbackRef = searchParams.get('paymentReference');
+  const rawCallbackRef = searchParams.get('paymentReference') || searchParams.get('tx_ref');
   const callbackRef = rawCallbackRef ? rawCallbackRef.split('?')[0].split('&')[0].trim() : null;
+  const callbackTransactionId = searchParams.get('transaction_id')?.trim() || null;
+  const callbackStatus = searchParams.get('status')?.trim().toLowerCase() || null;
 
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
@@ -181,15 +184,23 @@ export const CheckoutPage: React.FC = () => {
     };
   }, [user, refreshUser, loadBilling]);
 
-  // Verify Monnify redirect callback
+  // Verify Flutterwave or Monnify redirect callback
   useEffect(() => {
     if (!callbackRef) return;
+    if (callbackStatus === 'cancelled') {
+      setMessage('Payment was cancelled. You can retry whenever you are ready.');
+      setSearchParams({}, { replace: true });
+      return;
+    }
     let active = true;
     setVerifying(true);
     setError('');
     apiRequest<{ status: string; verified: boolean }>(
       `/payments/verify/${encodeURIComponent(callbackRef)}`,
-      { method: 'POST' }
+      {
+        method: 'POST',
+        body: JSON.stringify(callbackTransactionId ? { transactionId: callbackTransactionId } : {}),
+      }
     )
       .then(async (res) => {
         if (!active) return;
@@ -216,7 +227,7 @@ export const CheckoutPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [callbackRef, refreshUser, loadBilling, setSearchParams]);
+  }, [callbackRef, callbackTransactionId, callbackStatus, refreshUser, loadBilling, setSearchParams]);
 
   // Auto-sync any pending INITIALIZED transactions on load (if no callbackRef is running)
   useEffect(() => {
@@ -404,6 +415,7 @@ export const CheckoutPage: React.FC = () => {
           : 'None';
 
   const hasPendingTx = transactions.some((tx) => tx.status === 'INITIALIZED');
+  const gatewayLabel = summary?.activeGateway === 'FLUTTERWAVE' ? 'Flutterwave' : 'Monnify';
 
   return (
     <div className="min-h-[80vh] bg-[#f8fafc] py-8 sm:py-12 px-4 sm:px-6 lg:px-8">
@@ -434,7 +446,7 @@ export const CheckoutPage: React.FC = () => {
           <div className="p-5 sm:p-7 space-y-5">
             {verifying && (
               <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-medium text-slate-700">
-                Verifying payment with Monnify...
+                Verifying payment with {gatewayLabel}...
               </div>
             )}
             {message && (
@@ -549,10 +561,10 @@ export const CheckoutPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* Pending Monnify Payment Reconciliation Bar */}
+                {/* Pending Payment Reconciliation Bar */}
                 {hasPendingTx && !isFullyPaid && (
                   <div className="rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 flex items-center justify-between gap-3">
-                    <span className="text-xs text-slate-700">Already paid via Monnify?</span>
+                    <span className="text-xs text-slate-700">Already paid via {gatewayLabel}?</span>
                     <button
                       type="button"
                       onClick={handleSyncPending}
@@ -602,13 +614,13 @@ export const CheckoutPage: React.FC = () => {
                     >
                       <CreditCard className="w-4 h-4 text-[#00ff88]" />
                       {loadingInit
-                        ? 'Opening Monnify Checkout...'
-                        : `Pay ${formatNgn(remainingBalanceNgn)} Once via Monnify`}
+                        ? `Opening ${gatewayLabel} Checkout...`
+                        : `Pay ${formatNgn(remainingBalanceNgn)} Once via ${gatewayLabel}`}
                     </button>
 
                     <p className="text-[11px] text-slate-500">
-                      Pay only via Monnify on this platform. Never transfer money into any personal
-                      bank account.
+                      Pay only via {gatewayLabel} on this platform. Never transfer money into any
+                      personal bank account.
                     </p>
                   </div>
                 )}
@@ -756,7 +768,7 @@ export const CheckoutPage: React.FC = () => {
                         >
                           <CreditCard className="w-4 h-4 text-[#00ff88]" />
                           {loadingInit
-                            ? 'Connecting to Monnify...'
+                            ? `Connecting to ${gatewayLabel}...`
                             : remainingBalanceNgn === 0
                               ? 'Activate Enrollment'
                               : `Pay ${formatNgn(Number(customAmount) || remainingBalanceNgn)}`}
@@ -862,7 +874,7 @@ export const CheckoutPage: React.FC = () => {
                             >
                               <CreditCard className="w-4 h-4" />
                               {loadingInit
-                                ? 'Opening Monnify...'
+                                ? `Opening ${gatewayLabel}...`
                                 : `Pay Approved ${formatNgn(approvedSpecial.requestedAmountNgn)}`}
                             </button>
                           </div>
@@ -937,7 +949,7 @@ export const CheckoutPage: React.FC = () => {
                     <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                       <span className="inline-flex items-center gap-1.5">
                         <ShieldCheck className="w-3.5 h-3.5 text-[#00994d]" />
-                        Secured by Monnify
+                        Secured by {gatewayLabel}
                       </span>
                       <span>academy@extremesolutions.com.ng</span>
                     </div>

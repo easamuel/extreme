@@ -1,5 +1,5 @@
-import { env } from '../config/env';
 import { verifyHmacSha512Signature } from '../utils/crypto';
+import { getRuntimePaymentConfig } from './payment-config.service';
 
 interface CachedToken {
   accessToken: string;
@@ -17,12 +17,13 @@ export async function getMonnifyAccessToken(): Promise<string> {
     return cachedToken.accessToken;
   }
 
-  if (!env.MONNIFY_API_KEY || !env.MONNIFY_SECRET_KEY) {
+  const { monnify } = await getRuntimePaymentConfig();
+  if (!monnify.apiKey || !monnify.secretKey) {
     throw new Error('Monnify credentials are not configured.');
   }
 
-  const basicAuth = Buffer.from(`${env.MONNIFY_API_KEY}:${env.MONNIFY_SECRET_KEY}`).toString('base64');
-  const response = await fetch(`${env.MONNIFY_BASE_URL}/api/v1/auth/login`, {
+  const basicAuth = Buffer.from(`${monnify.apiKey}:${monnify.secretKey}`).toString('base64');
+  const response = await fetch(`${monnify.baseUrl}/api/v1/auth/login`, {
     method: 'POST',
     headers: {
       Authorization: `Basic ${basicAuth}`,
@@ -82,6 +83,7 @@ export interface InitMonnifyPaymentResult {
 export async function initializeMonnifyTransaction(
   params: InitMonnifyPaymentParams
 ): Promise<InitMonnifyPaymentResult> {
+  const { monnify } = await getRuntimePaymentConfig();
   const token = await getMonnifyAccessToken();
 
   const payload = {
@@ -91,13 +93,13 @@ export async function initializeMonnifyTransaction(
     paymentReference: params.paymentReference,
     paymentDescription: params.paymentDescription,
     currencyCode: 'NGN',
-    contractCode: env.MONNIFY_CONTRACT_CODE,
+    contractCode: monnify.contractCode,
     redirectUrl: params.redirectUrl,
     paymentMethods: ['CARD', 'ACCOUNT_TRANSFER', 'USSD'],
     metaData: params.metadata ?? {},
   };
 
-  const response = await fetch(`${env.MONNIFY_BASE_URL}/api/v1/merchant/transactions/init-transaction`, {
+  const response = await fetch(`${monnify.baseUrl}/api/v1/merchant/transactions/init-transaction`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -144,11 +146,12 @@ export interface MonnifyQueryResult {
 export async function verifyMonnifyTransaction(
   transactionReference: string
 ): Promise<MonnifyQueryResult> {
+  const { monnify } = await getRuntimePaymentConfig();
   const token = await getMonnifyAccessToken();
   const encodedRef = encodeURIComponent(transactionReference);
 
   const response = await fetch(
-    `${env.MONNIFY_BASE_URL}/api/v2/merchant/transactions/query?transactionReference=${encodedRef}`,
+    `${monnify.baseUrl}/api/v2/merchant/transactions/query?transactionReference=${encodedRef}`,
     {
       method: 'GET',
       headers: {
@@ -176,9 +179,10 @@ export async function verifyMonnifyTransaction(
 /**
  * Verifies the `monnify-signature` header using HMAC-SHA512 + crypto.timingSafeEqual.
  */
-export function isValidMonnifyWebhookSignature(
+export async function isValidMonnifyWebhookSignature(
   rawBody: Buffer | string,
   signatureHeader: string | undefined
-): boolean {
-  return verifyHmacSha512Signature(rawBody, signatureHeader, env.MONNIFY_SECRET_KEY);
+): Promise<boolean> {
+  const { monnify } = await getRuntimePaymentConfig();
+  return verifyHmacSha512Signature(rawBody, signatureHeader, monnify.secretKey);
 }

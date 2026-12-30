@@ -7,6 +7,10 @@ import {
   verifyMonnifyTransaction,
 } from '../services/monnify.service';
 import {
+  isValidFlutterwaveWebhookHash,
+  verifyFlutterwaveById,
+} from '../services/flutterwave.service';
+import {
   sendEnrollmentActivationEmail,
   sendPaymentAdminAlertEmail,
 } from '../services/email.service';
@@ -36,7 +40,7 @@ router.post('/monnify', webhookRateLimiter, async (req: Request, res: Response) 
       : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}));
 
     const signatureHeader = req.header('monnify-signature');
-    if (!isValidMonnifyWebhookSignature(rawBody, signatureHeader)) {
+    if (!(await isValidMonnifyWebhookSignature(rawBody, signatureHeader))) {
       res.status(401).json({ error: 'Invalid webhook signature.' });
       return;
     }
@@ -168,6 +172,167 @@ router.post('/monnify', webhookRateLimiter, async (req: Request, res: Response) 
     res.status(200).json({ received: true, activated: true });
   } catch (err) {
     console.error('[Monnify Webhook Error]', err);
+    res.status(500).json({ error: 'Webhook processing failed.' });
+  }
+});
+
+interface FlutterwaveWebhookBody {
+  event?: string;
+  data?: {
+    id?: number | string;
+    tx_ref?: string;
+    flw_ref?: string;
+    amount?: number;
+    currency?: string;
+    status?: string;
+    payment_type?: string;
+  };
+}
+
+/**
+ * Production-grade Flutterwave Webhook handler.
+ * Verifies `verif-hash`, re-queries Flutterwave API server-to-server, and activates idempotently.
+ */
+router.post('/flutterwave', webhookRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const rawBody = Buffer.isBuffer(req.body)
+      ? req.body
+      : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}));
+
+    const verifHash = req.header('verif-hash');
+    if (!(await isValidFlutterwaveWebhookHash(verifHash))) {
+      res.status(401).json({ error: 'Invalid Flutterwave webhook signature.' });
+      return;
+    }
+
+    let payload: FlutterwaveWebhookBody;
+    try {
+      payload = JSON.parse(rawBody.toString('utf8')) as FlutterwaveWebhookBody;
+    } catch {
+      res.status(400).json({ error: 'Malformed JSON payload.' });
+      return;
+    }
+
+    if (payload.event !== 'charge.completed' || !payload.data?.tx_ref || !payload.data?.id) {
+      res.status(200).json({ received: true, ignored: true });
+      return;
+    }
+
+    const txRef = String(payload.data.tx_ref).trim();
+    const flwTxId = String(payload.data.id).trim();
+
+    const tx = await prisma.transaction.findUnique({
+      where: { paymentReference: txRef },
+      include: { user: true, cohort: true, specialRequest: true },
+    });
+
+    if (!tx) {
+      res.status(404).json({ error: 'Referenced transaction not found.' });
+      return;
+    }
+
+    if (tx.status === TransactionStatus.PAID) {
+      res.status(200).json({ received: true, idempotent: true });
+      return;
+    }
+
+    // Mandatory server-to-server re-verification with Flutterwave API
+    const verified = await verifyFlutterwaveById(flwTxId);
+    const requiredAmount = tx.expectedAmountNgn ?? (tx.cohort.tuitionAmountNgn || env.TUITION_AMOUNT_NGN);
+
+    if (
+      verified.status !== 'successful' ||
+      verified.currency.toUpperCase() !== 'NGN' ||
+      verified.txRef !== tx.paymentReference ||
+      Number(verified.amount) < requiredAmount
+    ) {
+      await prisma.transaction.update({
+        where: { id: tx.id },
+        data: {
+          gatewayTransactionId: flwTxId,
+          status: TransactionStatus.FAILED,
+          rawWebhookPayload: payload as unknown as object,
+        },
+      });
+      res.status(200).json({ received: true, verified: false });
+      return;
+    }
+
+    const paidAmt = Math.round(Number(verified.amount));
+    const method = verified.paymentType ? `FLUTTERWAVE_${verified.paymentType.toUpperCase()}` : 'FLUTTERWAVE';
+    const effectiveStartDate =
+      tx.user.courseStartDate ?? new Date(Date.now() + 72 * 60 * 60 * 1000);
+
+    const activated = await prisma.$transaction(async (db) => {
+      const claim = await db.transaction.updateMany({
+        where: { id: tx.id, status: TransactionStatus.INITIALIZED },
+        data: {
+          gatewayTransactionId: verified.transactionId,
+          amountPaid: paidAmt,
+          paymentMethod: method,
+          status: TransactionStatus.PAID,
+          rawWebhookPayload: payload as unknown as object,
+          verifiedAt: new Date(),
+        },
+      });
+      if (claim.count === 0) return false;
+
+      await db.user.update({
+        where: { id: tx.userId },
+        data: {
+          enrollmentStatus: EnrollmentStatus.ACTIVE,
+          accessBlockedReason: null,
+          ...(tx.user.courseStartDate ? {} : { courseStartDate: effectiveStartDate }),
+        },
+      });
+      if (tx.couponId) {
+        await db.coupon.update({
+          where: { id: tx.couponId },
+          data: { usedCount: { increment: 1 } },
+        });
+      }
+      if (tx.specialRequest) {
+        await db.specialPaymentRequest.update({
+          where: { id: tx.specialRequest.id },
+          data: { status: SpecialRequestStatus.PAID },
+        });
+      }
+      return true;
+    });
+
+    if (!activated) {
+      res.status(200).json({ received: true, idempotent: true });
+      return;
+    }
+
+    sendEnrollmentActivationEmail({
+      to: tx.user.email,
+      fullName: tx.user.fullName,
+      cohortName: tx.cohort.name,
+      paymentReference: tx.paymentReference,
+      amountPaidNgn: paidAmt,
+      courseStartDate: effectiveStartDate,
+    }).catch((err) => console.error('[Flutterwave Webhook Welcome Email Error]', err));
+
+    const admins = await prisma.user.findMany({
+      where: { role: UserRole.ADMIN },
+      select: { email: true },
+    });
+    for (const admin of admins) {
+      sendPaymentAdminAlertEmail({
+        to: admin.email,
+        studentName: tx.user.fullName,
+        studentEmail: tx.user.email,
+        cohortName: tx.cohort.name,
+        paymentReference: tx.paymentReference,
+        amountPaidNgn: paidAmt,
+        paymentMethod: method,
+      }).catch((err) => console.error('[Flutterwave Webhook Admin Email Error]', err));
+    }
+
+    res.status(200).json({ received: true, activated: true });
+  } catch (err) {
+    console.error('[Flutterwave Webhook Error]', err);
     res.status(500).json({ error: 'Webhook processing failed.' });
   }
 });

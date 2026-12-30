@@ -22,6 +22,12 @@ const envSchema = z.object({
   MONNIFY_SECRET_KEY: z.string().default(''),
   MONNIFY_CONTRACT_CODE: z.string().default(''),
   MONNIFY_BASE_URL: z.string().url().default('https://sandbox.monnify.com'),
+
+  // Flutterwave (v3 Standard)
+  FLUTTERWAVE_PUBLIC_KEY: z.string().default(''),
+  FLUTTERWAVE_SECRET_KEY: z.string().default(''),
+  FLUTTERWAVE_WEBHOOK_HASH: z.string().default(''),
+
   TUITION_AMOUNT_NGN: z.coerce.number().int().positive().default(150000),
 
   // Transactional Email (SMTP)

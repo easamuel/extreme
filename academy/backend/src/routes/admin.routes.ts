@@ -9,6 +9,7 @@ import {
   CommunicationChannel,
   DiscountType,
   EnrollmentStatus,
+  PaymentGateway,
   ScholarshipApplicationStatus,
   SpecialRequestStatus,
   SubmissionStatus,
@@ -50,6 +51,12 @@ import {
 } from '../services/email.service';
 import { dispatchWhatsAppMessage } from '../services/whatsapp.service';
 import { getStudentBillingSummary } from './payments.routes';
+import { clearMonnifyTokenCache } from '../services/monnify.service';
+import {
+  getAdminPaymentGatewayView,
+  getRuntimePaymentConfig,
+  updatePaymentGatewayConfig,
+} from '../services/payment-config.service';
 
 const router = Router();
 
@@ -3050,6 +3057,84 @@ router.post('/scholarship-applications/:id/review', async (req: Request, res: Re
   }).catch((err) => console.error('[Scholarship Approval Email]', err));
 
   res.json({ application: updated, approvedUserId });
+});
+
+/**
+ * Payment Gateways (Flutterwave & Monnify) Admin Configuration + Live Switch
+ */
+const paymentGatewayUpdateSchema = z.object({
+  activeGateway: z.nativeEnum(PaymentGateway).optional(),
+  flutterwavePublicKey: z.string().max(300).optional(),
+  flutterwaveSecretKey: z.string().max(300).optional(),
+  flutterwaveWebhookHash: z.string().max(300).optional(),
+  monnifyApiKey: z.string().max(300).optional(),
+  monnifySecretKey: z.string().max(300).optional(),
+  monnifyContractCode: z.string().max(120).optional(),
+  monnifyBaseUrl: z.string().url().max(240).optional().or(z.literal('')),
+});
+
+router.get('/payment-gateways', async (_req: Request, res: Response) => {
+  const gateway = await getAdminPaymentGatewayView();
+  res.json({ gateway });
+});
+
+router.put('/payment-gateways', async (req: Request, res: Response) => {
+  const parsed = paymentGatewayUpdateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const fieldErrors = parsed.error.flatten().fieldErrors;
+    const first = Object.values(fieldErrors).flat().find(Boolean) || 'Invalid payment gateway settings.';
+    res.status(400).json({ error: first });
+    return;
+  }
+
+  const payload = parsed.data;
+  const current = await getRuntimePaymentConfig();
+
+  const nextActive = payload.activeGateway ?? current.activeGateway;
+  const nextFlwSecret = (payload.flutterwaveSecretKey || '').trim() || current.flutterwave.secretKey;
+  const nextMonApi = (payload.monnifyApiKey || '').trim() || current.monnify.apiKey;
+  const nextMonSecret = (payload.monnifySecretKey || '').trim() || current.monnify.secretKey;
+  const nextMonContract = (payload.monnifyContractCode || '').trim() || current.monnify.contractCode;
+
+  if (nextActive === PaymentGateway.FLUTTERWAVE && !nextFlwSecret) {
+    res.status(400).json({
+      error: 'Enter your Flutterwave Secret Key before switching the live gateway to Flutterwave.',
+    });
+    return;
+  }
+
+  if (nextActive === PaymentGateway.MONNIFY && (!nextMonApi || !nextMonSecret || !nextMonContract)) {
+    res.status(400).json({
+      error: 'Monnify API Key, Secret Key, and Contract Code are required before switching to Monnify.',
+    });
+    return;
+  }
+
+  const gateway = await updatePaymentGatewayConfig({
+    activeGateway: payload.activeGateway,
+    flutterwavePublicKey: payload.flutterwavePublicKey,
+    flutterwaveSecretKey: payload.flutterwaveSecretKey,
+    flutterwaveWebhookHash: payload.flutterwaveWebhookHash,
+    monnifyApiKey: payload.monnifyApiKey,
+    monnifySecretKey: payload.monnifySecretKey,
+    monnifyContractCode: payload.monnifyContractCode,
+    monnifyBaseUrl: payload.monnifyBaseUrl || undefined,
+    adminId: req.user!.id,
+  });
+
+  if (
+    payload.monnifyApiKey ||
+    payload.monnifySecretKey ||
+    payload.monnifyContractCode ||
+    payload.monnifyBaseUrl
+  ) {
+    clearMonnifyTokenCache();
+  }
+
+  res.json({
+    message: 'Payment gateway settings saved successfully.',
+    gateway,
+  });
 });
 
 export default router;

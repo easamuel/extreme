@@ -33,6 +33,7 @@ import {
 import { TRACK_LABELS, Track, useAuth } from '../context/AuthContext';
 import { AdminTrackChangePanel } from '../components/AdminTrackChangePanel';
 import { AdminScholarshipApplicationsPanel } from '../components/AdminScholarshipApplicationsPanel';
+import { AdminPaymentGatewaysPanel } from '../components/AdminPaymentGatewaysPanel';
 import { ApiError, apiRequest, formatNgn, uploadClassVideoFile, uploadSlideFile } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { QuizPreviewModal } from '../components/QuizPreviewModal';
@@ -273,6 +274,7 @@ interface TutorRow {
 type AdminTab =
   | 'dashboard'
   | 'ledger'
+  | 'paymentGateways'
   | 'chats'
   | 'specialRequests'
   | 'coupons'
@@ -1541,6 +1543,11 @@ export const AdminDashboardPage: React.FC = () => {
           icon: Mail,
           badge: pendingSpecialCount || undefined,
         },
+        {
+          key: 'paymentGateways',
+          label: 'Payment Gateways',
+          icon: ShieldCheck,
+        },
       ],
     },
     {
@@ -1552,6 +1559,7 @@ export const AdminDashboardPage: React.FC = () => {
   const tabTitles: Record<AdminTab, string> = {
     dashboard: 'Admin Dashboard',
     ledger: 'Financial Ledger',
+    paymentGateways: 'Payment Gateways',
     chats: 'Live Support Chats',
     specialRequests: 'Special Payment Requests',
     coupons: 'Coupons & Scholarships',
@@ -2049,12 +2057,15 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
 
+        {/* TAB: PAYMENT GATEWAYS */}
+        {tab === 'paymentGateways' && <AdminPaymentGatewaysPanel />}
+
         {/* TAB 1: FINANCIAL LEDGER */}
         {tab === 'ledger' && (
           <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200">
               <h2 className="text-sm font-bold text-[#0a192f] uppercase tracking-wider">
-                Monnify Transaction Ledger &amp; Manual Override
+                Payment Transaction Ledger &amp; Manual Override
               </h2>
             </div>
             <div className="overflow-x-auto">
