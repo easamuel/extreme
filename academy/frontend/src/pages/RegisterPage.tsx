@@ -17,7 +17,7 @@ const VALID_TRACKS: Track[] = [
 ];
 
 const TRACK_OPTIONS: Array<{ value: Track; title: string }> = [
-  { value: 'AI_SOFTWARE_DEVELOPMENT', title: 'AI Software Development' },
+  { value: 'AI_SOFTWARE_DEVELOPMENT', title: 'AI Engineering' },
   { value: 'AI_AUTOMATION', title: 'AI Automation' },
   { value: 'PRODUCT_MANAGEMENT', title: 'Product Management' },
   { value: 'NO_CODE_WEB_DEVELOPMENT', title: 'No-Code Web Development' },
@@ -28,7 +28,10 @@ const TRACK_OPTIONS: Array<{ value: Track; title: string }> = [
 
 export const RegisterPage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const queryTrack = searchParams.get('track') as Track | null;
+  const rawQueryTrack = searchParams.get('track');
+  const queryTrack = (
+    rawQueryTrack === 'AI_ENGINEERING' ? 'AI_SOFTWARE_DEVELOPMENT' : rawQueryTrack
+  ) as Track | null;
   const hasPreselectedTrack = Boolean(queryTrack && VALID_TRACKS.includes(queryTrack));
   const initialTrack: Track = hasPreselectedTrack ? queryTrack! : 'AI_SOFTWARE_DEVELOPMENT';
 

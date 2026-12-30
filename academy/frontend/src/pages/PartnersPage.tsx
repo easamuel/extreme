@@ -70,8 +70,8 @@ export const PartnersPage: React.FC = () => {
           <div className="mt-5 space-y-4 text-base sm:text-lg leading-relaxed text-slate-600 max-w-3xl">
             <p>
               ExtremeSolutions Academy trains aspiring builders across Nigeria and Africa through
-              live classes, 1-on-1 mentorship and weekly real-world projects in AI Software
-              Development, AI Automation, Product Management, No-Code Web Development, Frontend
+              live classes, 1-on-1 mentorship and weekly real-world projects in AI Engineering,
+              AI Automation, Product Management, No-Code Web Development, Frontend
               Development and Backend Development.
             </p>
             <p>

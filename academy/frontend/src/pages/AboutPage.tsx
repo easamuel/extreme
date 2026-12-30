@@ -144,7 +144,7 @@ export const AboutPage: React.FC = () => {
               </p>
               <p>
                 Instead of stopping at theory, you build real projects week by week across the six
-                programmes we teach: AI Software Development, AI Automation, Product Management,
+                programmes we teach: AI Engineering, AI Automation, Product Management,
                 No-Code Web Development, Frontend Development and Backend Development. You practise
                 how real teams plan, build, review and ship work.
               </p>

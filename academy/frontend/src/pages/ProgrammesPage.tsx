@@ -16,7 +16,7 @@ export const ProgrammesPage: React.FC = () => {
     <div className="bg-white text-[#0a192f]">
       <SeoHead
         title="Programmes | ExtremeSolutions Academy"
-        description="Explore ExtremeSolutions Academy programmes in AI Software Development, AI Automation, Product Management, No-Code Web Development, Frontend, and Backend Engineering."
+        description="Explore ExtremeSolutions Academy programmes in AI Engineering, AI Automation, Product Management, No-Code Web Development, Frontend, and Backend Engineering."
         path="/programmes"
         jsonLd={{
           '@context': 'https://schema.org',

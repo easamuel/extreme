@@ -184,7 +184,7 @@ const nextCohortScholarshipSchema = z.object({
 });
 
 const SCHOLARSHIP_TRACK_LABELS: Record<Track, string> = {
-  AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+  AI_SOFTWARE_DEVELOPMENT: 'AI Engineering',
   AI_AUTOMATION: 'AI Automation',
   PRODUCT_MANAGEMENT: 'Product Management',
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',
@@ -408,7 +408,7 @@ router.post('/register', authRateLimiter, async (req: Request, res: Response) =>
 
     // Send mandatory email verification link immediately on registration
     const trackLabels: Record<Track, string> = {
-      AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+      AI_SOFTWARE_DEVELOPMENT: 'AI Engineering',
       AI_AUTOMATION: 'AI Automation',
       PRODUCT_MANAGEMENT: 'Product Management',
       NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',

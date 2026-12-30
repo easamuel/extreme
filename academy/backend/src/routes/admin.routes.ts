@@ -2055,7 +2055,7 @@ router.post('/tutors/:id/resend-invite', async (req: Request, res: Response) => 
 });
 
 const ADMIN_TRACK_LABELS: Record<Track, string> = {
-  AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+  AI_SOFTWARE_DEVELOPMENT: 'AI Engineering',
   AI_AUTOMATION: 'AI Automation',
   PRODUCT_MANAGEMENT: 'Product Management',
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',

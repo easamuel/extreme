@@ -14,7 +14,7 @@ import {
 } from '../services/email.service';
 
 const TRACK_LABELS_MAP: Record<Track, string> = {
-  AI_SOFTWARE_DEVELOPMENT: 'AI Software Development',
+  AI_SOFTWARE_DEVELOPMENT: 'AI Engineering',
   AI_AUTOMATION: 'AI Automation',
   PRODUCT_MANAGEMENT: 'Product Management',
   NO_CODE_WEB_DEVELOPMENT: 'No-Code Web Development',

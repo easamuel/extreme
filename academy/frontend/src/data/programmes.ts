@@ -25,15 +25,15 @@ export interface ProgrammeDetail {
 export const PROGRAMMES_DATA: ProgrammeDetail[] = [
   {
     id: 'AI_SOFTWARE_DEVELOPMENT',
-    slug: 'ai-software-development',
-    title: 'AI Software Development',
+    slug: 'ai-engineering',
+    title: 'AI Engineering',
     level: 'Beginner to Intermediate',
     duration: '10 Weeks Intensive',
     tutorSupport: 'Daily Tutor Check-Ins & Direct Code Reviews',
     overview:
       'Learn how to design, build, and deploy practical software powered by modern AI models. Move beyond basic prompts into structured API outputs, document retrieval systems, tool execution, and reliable production engineering.',
     whoCanTake: [
-      'Developers who want to transition into applied AI software engineering',
+      'Developers who want to transition into applied AI engineering',
       'Computer science students and technical graduates building modern AI products',
       'Founders and technical builders automating real workflows with language models',
       'Anyone comfortable with basic programming logic ready to build production AI tools',

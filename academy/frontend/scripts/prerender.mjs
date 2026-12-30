@@ -10,7 +10,7 @@ const ssrDir = path.join(rootDir, 'dist-ssr');
 const PUBLIC_ROUTES = [
   '/',
   '/programmes',
-  '/programmes/ai-software-development',
+  '/programmes/ai-engineering',
   '/programmes/ai-automation',
   '/programmes/product-management',
   '/programmes/no-code-web-development',

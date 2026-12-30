@@ -35,7 +35,7 @@ export const GUIDES_DATA: GuideArticle[] = [
     author: 'ExtremeSolutions Academy team',
     opening: [
       'If you want to learn a tech skill in Nigeria in 2027, the best starting point is not the trendiest title on X. It is a skill that lets you build something useful for real people, and that fits how you think.',
-      'Right now, six practical tracks stand out for beginners and career-switchers: Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development and Product Management.',
+      'Right now, six practical tracks stand out for beginners and career-switchers: Frontend Development, Backend Development, AI Engineering, AI Automation, No-Code Web Development and Product Management.',
       'Below is a plain breakdown of what each one actually involves, what you will build, and how to pick one without wasting three months jumping between tutorials.',
     ],
     sections: [
@@ -58,13 +58,13 @@ export const GUIDES_DATA: GuideArticle[] = [
         programmeLink: { label: 'Backend Development', to: '/programmes/backend-development' },
       },
       {
-        heading: '3. AI Software Development',
+        heading: '3. AI Engineering',
         paragraphs: [
-          'AI (Artificial Intelligence) software development is not about typing prompts into a chat box. It is about building real applications that use AI models to answer questions from company documents, extract structured data or trigger tools reliably.',
+          'AI (Artificial Intelligence) engineering is not about typing prompts into a chat box. It is about building real applications that use AI models to answer questions from company documents, extract structured data or trigger tools reliably.',
           'You learn how to connect LLM (Large Language Model) APIs to real software, test outputs and keep apps dependable when real users rely on them.',
           'Pick this if you want to build modern software products that combine regular engineering with AI features.',
         ],
-        programmeLink: { label: 'AI Software Development', to: '/programmes/ai-software-development' },
+        programmeLink: { label: 'AI Engineering', to: '/programmes/ai-engineering' },
       },
       {
         heading: '4. AI Automation',
@@ -100,7 +100,7 @@ export const GUIDES_DATA: GuideArticle[] = [
         ],
         bullets: [
           'Enjoy visuals and screens? Start with Frontend Development or No-Code Web Development.',
-          'Enjoy logic, databases and systems? Start with Backend Development or AI Software Development.',
+          'Enjoy logic, databases and systems? Start with Backend Development or AI Engineering.',
           'Enjoy fixing messy business workflows? Start with AI Automation.',
           'Enjoy planning, research and guiding teams? Start with Product Management.',
         ],
@@ -325,7 +325,7 @@ export const GUIDES_DATA: GuideArticle[] = [
           'No-Code Web Development: Great if you want to build real websites, portals and dashboards quickly using visual tools and databases.',
           'AI Automation: Great if you notice repetitive office work and want to build automated systems that save businesses hours every week.',
           'Frontend or Backend Development: Great if you are ready to learn coding properly from scratch and build web and mobile applications.',
-          'AI Software Development: Great if you want to combine coding with modern AI tools to build smart software products.',
+          'AI Engineering: Great if you want to combine coding with modern AI tools to build smart software products.',
         ],
         programmeLink: { label: 'Explore all six programmes', to: '/programmes' },
       },

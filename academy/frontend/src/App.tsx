@@ -156,6 +156,10 @@ export const AppShell: React.FC = () => {
             <Route path="/" element={<LandingPage />} />
             <Route path="/academy" element={<LandingPage />} />
             <Route path="/programmes" element={<ProgrammesPage />} />
+            <Route
+              path="/programmes/ai-software-development"
+              element={<Navigate to="/programmes/ai-engineering" replace />}
+            />
             <Route path="/programmes/:slug" element={<CourseDetailPage />} />
             <Route path="/platform" element={<PlatformPage />} />
             <Route path="/how-it-works" element={<HowItWorksPage />} />

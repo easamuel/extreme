@@ -38,7 +38,7 @@ async function main() {
   const cohortDefs: Array<{ code: string; name: string; track: Track }> = [
     {
       code: 'ES-AI-2027-C01',
-      name: 'Cohort 01 — AI Software Development',
+      name: 'Cohort 01 - AI Engineering',
       track: Track.AI_SOFTWARE_DEVELOPMENT,
     },
     {

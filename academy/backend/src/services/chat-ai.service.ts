@@ -13,7 +13,7 @@ Verified Facts:
 - Programmes (12 weeks total — 10 weeks of guided learning + 2 weeks of capstone project, assessment, and career readiness):
   1. Frontend Development (HTML, CSS, JavaScript, React)
   2. Backend Development (APIs, databases, server architecture)
-  3. AI Software Development (building AI-powered software products)
+  3. AI Engineering (building AI-powered software products)
   4. AI Automation (automating business workflows with AI tools)
   5. No-Code Web Development (building web apps and business sites without coding)
   6. Product Management (product strategy, roadmapping, and shipping digital products)
@@ -54,9 +54,9 @@ function deterministicFallbackReply(
     /\b(what is this|what('s| is) the (site|website|platform|academy)|about (this|the|your|you)|who are you|what do you do|tell me about|overview|explain what|general knowledge|general info|just browsing|just checking|looking around|curious|know more|learn more)\b/.test(q)
   ) {
     if (lastAiReply.includes('ExtremeSolutions Academy is an online tech training')) {
-      return 'To put it simply: you pick one practical track (like Frontend, Backend, AI Software, AI Automation, No-Code, Product Management, or Social Media Management), attend live classes 3 days a week with a dedicated tutor, and build real-world projects over 12 weeks. Would you like to know how to pick the right track or how the ₦30,000 scholarship works?';
+      return 'To put it simply: you pick one practical track (like Frontend, Backend, AI Engineering, AI Automation, No-Code, Product Management, or Social Media Management), attend live classes 3 days a week with a dedicated tutor, and build real-world projects over 12 weeks. Would you like to know how to pick the right track or how the ₦30,000 scholarship works?';
     }
-    return 'ExtremeSolutions Academy is an online tech training platform where beginners and career-switchers learn practical digital skills through live classes, 1-on-1 mentorship, and real-world projects. We teach Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development, Product Management, and Social Media Management. Are you thinking of learning a skill yourself, or just exploring how it works?';
+    return 'ExtremeSolutions Academy is an online tech training platform where beginners and career-switchers learn practical digital skills through live classes, 1-on-1 mentorship, and real-world projects. We teach Frontend Development, Backend Development, AI Engineering, AI Automation, No-Code Web Development, Product Management, and Social Media Management. Are you thinking of learning a skill yourself, or just exploring how it works?';
   }
 
   // 4. Scholarship (₦30,000, 50 seats, next cohort)
@@ -66,12 +66,12 @@ function deterministicFallbackReply(
 
   // 5. Beginner / Which track to choose / No coding experience
   if (/\b(beginner|no experience|never coded|scratch|which (course|track|program)|help me choose|recommend|best (course|track)|don'?t know where to start|new to tech|career switch)\b/.test(q)) {
-    return 'Complete beginners are welcome — no prior coding experience is needed. If you like visual design and websites, start with Frontend Development or No-Code Web Development; if you prefer logic and data, pick Backend Development; if you want to build with AI or manage digital products, look at AI Software Development, AI Automation, or Product Management. Tell me what kind of work excites you and I can suggest the best fit.';
+    return 'Complete beginners are welcome, no prior coding experience is needed. If you like visual design and websites, start with Frontend Development or No-Code Web Development; if you prefer logic and data, pick Backend Development; if you want to build with AI or manage digital products, look at AI Engineering, AI Automation, or Product Management. Tell me what kind of work excites you and I can suggest the best fit.';
   }
 
   // 6. Programmes / Courses / Tracks
-  if (/\b(course|program|programme|track|offer|teach|learn|skill|frontend|backend|no-?code|product management|social media|ai automation|ai software)\b/.test(q)) {
-    return 'We run 7 structured 12-week programmes: Frontend Development, Backend Development, AI Software Development, AI Automation, No-Code Web Development, Product Management, and Social Media Management. Every programme includes live classes 3 days a week, a dedicated tutor, and real-world projects. Visit /programmes to compare them or /scholarship to enrol.';
+  if (/\b(course|program|programme|track|offer|teach|learn|skill|frontend|backend|no-?code|product management|social media|ai automation|ai software|ai engineering)\b/.test(q)) {
+    return 'We run 7 structured 12-week programmes: Frontend Development, Backend Development, AI Engineering, AI Automation, No-Code Web Development, Product Management, and Social Media Management. Every programme includes live classes 3 days a week, a dedicated tutor, and real-world projects. Visit /programmes to compare them or /scholarship to enrol.';
   }
 
   // 7. Tuition / Price / Payment / Instalments
